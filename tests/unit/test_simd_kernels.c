@@ -444,9 +444,50 @@ static void test_long_matches(void) {
     if (!ok) g_failures++;
 }
 
+/* --- LoongArch instruction semantics the ports rely on --- */
+
+#if defined(ZXC_USE_LSX)
+static void test_lsx_semantics(void) {
+    printf("LSX semantics: vshuf.b, vilvl.d, vpickev, vmskltz, vbitsel\n");
+    uint8_t lo[16];
+    uint8_t hi[16];
+    uint8_t idx[16];
+    uint8_t got[16];
+    for (int i = 0; i < 16; i++) {
+        lo[i] = (uint8_t)(0x40 + i);
+        hi[i] = (uint8_t)(0x80 + i);
+    }
+    /* vshuf.b(a, b, idx): 0..15 from b, 16..31 from a. Undefined past 31
+     * (QEMU wraps, hardware may zero), so not asserted. */
+    for (int base = 0; base < 32; base += 16) {
+        for (int i = 0; i < 16; i++) idx[i] = (uint8_t)(31 - (base + i));
+        __lsx_vst(__lsx_vshuf_b(__lsx_vld(hi, 0), __lsx_vld(lo, 0), __lsx_vld(idx, 0)), got, 0);
+        for (int i = 0; i < 16; i++) {
+            const int k = idx[i];
+            KT_CHECK(got[i] == (k < 16 ? lo[k] : hi[k - 16]), "vshuf.b idx=%d", k);
+        }
+    }
+    __lsx_vst(__lsx_vilvl_d(__lsx_vld(hi, 0), __lsx_vld(lo, 0)), got, 0);
+    KT_CHECK(memcmp(got, lo, 8) == 0 && memcmp(got + 8, hi, 8) == 0, "vilvl.d order");
+    __lsx_vst(__lsx_vpickev_b(__lsx_vld(hi, 0), __lsx_vld(lo, 0)), got, 0);
+    for (int i = 0; i < 8; i++)
+        KT_CHECK(got[i] == lo[2 * i] && got[8 + i] == hi[2 * i], "vpickev.b order");
+    for (int i = 0; i < 16; i++) idx[i] = (i & 1) ? 0xFF : 0;
+    __lsx_vst(__lsx_vbitsel_v(__lsx_vld(lo, 0), __lsx_vld(hi, 0), __lsx_vld(idx, 0)), got, 0);
+    for (int i = 0; i < 16; i++) KT_CHECK(got[i] == ((i & 1) ? hi[i] : lo[i]), "vbitsel.v");
+    for (int i = 0; i < 16; i++) {
+        ZXC_MEMSET(idx, 0x7F, 16);
+        idx[i] = 0x80;
+        KT_CHECK(zxc_lsx_movemask_b(__lsx_vld(idx, 0)) == (1U << i), "movemask bit %d", i);
+    }
+}
+#endif
+
 int kt_run(void);
 int kt_run(void) {
-#if defined(ZXC_USE_AVX512)
+#if defined(ZXC_USE_LSX)
+    const char* const tier = "LSX";
+#elif defined(ZXC_USE_AVX512)
     const char* const tier = "AVX-512";
 #elif defined(ZXC_USE_AVX2)
     const char* const tier = "AVX2";
@@ -460,6 +501,9 @@ int kt_run(void) {
     const char* const tier = "scalar";
 #endif
     printf("=== SIMD kernels against their scalar definition (%s) ===\n", tier);
+#if defined(ZXC_USE_LSX)
+    test_lsx_semantics();
+#endif
     test_wild_copies();
     test_overlap_copies();
     test_fill_run();
