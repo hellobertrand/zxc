@@ -21,6 +21,9 @@
 #elif defined(KT_TIER_AVX2)
 #define ZXC_FUNCTION_SUFFIX _kt_avx2
 #define ZXC_PRIMARY__kt_avx2 1
+#elif defined(KT_TIER_LASX)
+#define ZXC_FUNCTION_SUFFIX _kt_lasx
+#define ZXC_PRIMARY__kt_lasx 1
 #else
 #define ZXC_FUNCTION_SUFFIX _kt_base
 #define ZXC_PRIMARY__kt_base 1
@@ -483,9 +486,34 @@ static void test_lsx_semantics(void) {
 }
 #endif
 
+#if defined(ZXC_USE_LASX)
+static void test_lasx_semantics(void) {
+    printf("LASX semantics: xvshuf.b lanes, 32-bit movemask\n");
+    uint8_t tab[32];
+    uint8_t idx[32];
+    uint8_t got[32];
+    for (int i = 0; i < 32; i++) {
+        tab[i] = (uint8_t)(0x40 + i);
+        idx[i] = (uint8_t)(15 - (i & 15));
+    }
+    /* xvshuf.b stays within its 128-bit lane. */
+    const __m256i t = __lasx_xvld(tab, 0);
+    __lasx_xvst(__lasx_xvshuf_b(t, t, __lasx_xvld(idx, 0)), got, 0);
+    for (int i = 0; i < 32; i++)
+        KT_CHECK(got[i] == tab[(i & 16) + idx[i]], "xvshuf.b lane, byte %d", i);
+    for (int i = 0; i < 32; i++) {
+        ZXC_MEMSET(idx, 0x7F, 32);
+        idx[i] = 0x80;
+        KT_CHECK(zxc_lasx_movemask_b(__lasx_xvld(idx, 0)) == (1U << i), "movemask bit %d", i);
+    }
+}
+#endif
+
 int kt_run(void);
 int kt_run(void) {
-#if defined(ZXC_USE_LSX)
+#if defined(ZXC_USE_LASX)
+    const char* const tier = "LASX";
+#elif defined(ZXC_USE_LSX)
     const char* const tier = "LSX";
 #elif defined(ZXC_USE_AVX512)
     const char* const tier = "AVX-512";
@@ -503,6 +531,9 @@ int kt_run(void) {
     printf("=== SIMD kernels against their scalar definition (%s) ===\n", tier);
 #if defined(ZXC_USE_LSX)
     test_lsx_semantics();
+#endif
+#if defined(ZXC_USE_LASX)
+    test_lasx_semantics();
 #endif
     test_wild_copies();
     test_overlap_copies();

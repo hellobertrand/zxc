@@ -15,6 +15,13 @@
 int kt_run_kt_base(void);
 #endif
 
+#if defined(__loongarch64) && defined(KT_HAVE_LASX)
+int kt_run_kt_lasx(void);
+#if defined(__linux__)
+#include <sys/auxv.h>
+#endif
+#endif
+
 #if defined(__x86_64__) && defined(KT_HAVE_AVX2)
 #include <cpuid.h>
 int kt_run_kt_avx2(void);
@@ -64,6 +71,15 @@ int main(void) {
     else
         printf("=== AVX-512: not on this CPU, skipped ===\n");
 #endif
+#endif
+#if defined(__loongarch64) && defined(KT_HAVE_LASX)
+#if defined(__linux__)
+    // The dispatcher's probe: HWCAP_LOONGARCH_LASX.
+    if (getauxval(AT_HWCAP) & (1UL << 5))
+        failed |= kt_run_kt_lasx();
+    else
+#endif
+        printf("=== LASX: not on this CPU, skipped ===\n");
 #endif
     return failed ? 1 : 0;
 #endif
