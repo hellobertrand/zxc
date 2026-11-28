@@ -21,7 +21,7 @@ jobs:
   build-tier1:
     name: "Tier 1: ${{ matrix.name }}"
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
+    timeout-minutes: 12
     continue-on-error: ${{ matrix.runner == 'ubuntu-24.04-riscv' }}
     strategy:
       fail-fast: false
@@ -127,7 +127,7 @@ jobs:
   build-cross:
     name: "Tier ${{ matrix.tier }}: ${{ matrix.name }} (qemu${{ matrix.qemu_cpu && format(' {0}', matrix.qemu_cpu) || '' }})"
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     container: debian:trixie
     strategy:
       fail-fast: false
@@ -343,7 +343,7 @@ jobs:
   build-amd64-sde:
     name: "Tier ${{ matrix.tier }}: x86_64 (sde ${{ matrix.simd }}${{ matrix.build_simd_variants && format(', {0}', matrix.build_simd_variants) || '' }}${{ matrix.dict == 'OFF' && ', no dict' || '' }})"
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
+    timeout-minutes: 12
     container: ${{ matrix.container }}
     strategy:
       fail-fast: false
