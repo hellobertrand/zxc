@@ -8,6 +8,11 @@
 /* Each vector kernel against a scalar definition of its result. The kernels
  * are static: the codec sources are compiled into this file, with its flags. */
 
+// MAP_ANONYMOUS: glibc before 2.39 hides it under strict _POSIX_C_SOURCE.
+#if defined(__linux__) && !defined(_DEFAULT_SOURCE)
+#define _DEFAULT_SOURCE
+#endif
+
 #if defined(__GNUC__) || defined(__clang__)
 
 #define ZXC_FUNCTION_SUFFIX _kt
