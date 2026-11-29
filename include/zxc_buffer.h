@@ -437,17 +437,21 @@ ZXC_EXPORT int64_t zxc_compress_block(zxc_cctx* cctx, const void* src, size_t sr
  * zxc_compress_block(), read back by zxc_decompress_block() with
  * @p *src_size as the decompressed size.
  *
- * The input is parsed once and the parse cut to fit, so this costs about one
- * zxc_compress_block() of a few times @p dst_capacity, not a search compressing
- * the input over and over. A RAW block is written when it would hold at least
- * as much input as a compressed one; with a checksum enabled, its 4 bytes count
- * within @p dst_capacity.
+ * A window of the input is parsed once and the parse cut to fit, so a call
+ * costs about one zxc_compress_block() of a little more input than the block
+ * ends up holding (4x @p dst_capacity on a context's first call, then sized
+ * from the previous call's ratio), not a search compressing the input over
+ * and over. Highly compressible data takes a few larger parses. A RAW block is
+ * written when it would hold more input than a compressed one, or as much in
+ * fewer bytes; with a checksum enabled, its 4 bytes count within
+ * @p dst_capacity.
  *
  * @param[in,out] cctx         Reusable compression context; a dictionary attached
  *                             to it applies, as for zxc_compress_block().
  * @param[in]     src          Source data.
  * @param[in,out] src_size     In: bytes available in @p src (more than
- *                             @ref ZXC_BLOCK_SIZE_MAX are ignored). Out, on
+ *                             @ref ZXC_BLOCK_SIZE_MAX, or than a static
+ *                             context's block size, are ignored). Out, on
  *                             success: bytes the block holds, > 0.
  * @param[out]    dst          Destination buffer.
  * @param[in]     dst_capacity Output size to fill: the block written never
@@ -456,10 +460,10 @@ ZXC_EXPORT int64_t zxc_compress_block(zxc_cctx* cctx, const void* src, size_t sr
  * @note @p src and @p dst must not overlap (same contract as memcpy).
  *
  * @return Compressed block size (> 0, at most @p dst_capacity), or a negative
- *         @ref zxc_error_t: @ref ZXC_ERROR_DST_TOO_SMALL when @p dst_capacity
- *         cannot hold a block header plus one byte (plus a checksum when
- *         enabled); @ref ZXC_ERROR_BAD_BLOCK_SIZE on a static context whose
- *         pinned block size differs from what the input needs.
+ *         @ref zxc_error_t: @ref ZXC_ERROR_NULL_INPUT on a NULL pointer or a
+ *         zero size; @ref ZXC_ERROR_DST_TOO_SMALL when @p dst_capacity cannot
+ *         hold a block header plus one byte (plus a checksum when enabled);
+ *         @ref ZXC_ERROR_MEMORY when growing the context's buffers fails.
  */
 ZXC_EXPORT int64_t zxc_compress_block_destsize(zxc_cctx* cctx, const void* src, size_t* src_size,
                                                void* dst, size_t dst_capacity);

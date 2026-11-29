@@ -2057,9 +2057,6 @@ typedef struct {
     uint32_t* lit_freq_acc;            /**< Trainer hook: when non-NULL, the SPL encoder
                                             accumulates post-LZ literal byte frequencies here
                                             (256 entries). NULL outside dictionary training. */
-    uint32_t destsize_ratio_q8;        /**< zxc_compress_chunk_destsize(): input bytes its last
-                                            block held per output byte, in 1/256 (0 = none
-                                            yet). Sizes the next parse window. */
 
     // Block-size derived parameters (computed once at init).
     size_t chunk_size;    /**< Effective block size in bytes. */
@@ -2259,6 +2256,9 @@ int zxc_compress_chunk_wrapper(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT
 /**
  * @brief Fixed-output twin of zxc_compress_chunk_wrapper(): compresses as much
  *        of @p src as fits in @p dst_cap bytes into one block.
+ *
+ * Parses all of @p src once; a block holding all of it means more might have
+ * fit, so the caller sizes the input and grows it.
  *
  * @param[in,out] ctx         Compression context, carved for all of @p src.
  * @param[in]     src         Input, prefixed by the dictionary content when one is active.

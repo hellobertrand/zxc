@@ -1135,6 +1135,9 @@ struct zxc_cctx_s {
     int init_level;                        /* level a static workspace was carved for */
     int huf_cached;                        /* inner carries the table below */
     uint8_t huf_cache[ZXC_HUF_TABLE_SIZE]; /* last table attached */
+    uint32_t destsize_ratio_q8;            /* input per output byte of the last full
+                                              zxc_compress_block_destsize(), in 1/256
+                                              (0 = none yet) */
 };
 
 /**
@@ -2044,28 +2047,80 @@ int64_t zxc_compress_block_at(zxc_cctx* cctx, const void* RESTRICT src, const si
                                        block_index, NULL);
 }
 
+/** @brief First input window, in output sizes, when no earlier call gives a ratio. */
+#define ZXC_DESTSIZE_FIRST_WINDOW 4
+/** @brief Cap on the remembered ratio, in output sizes: a burst of highly
+ *         compressible data must not make the next calls parse megabytes. */
+#define ZXC_DESTSIZE_MAX_RATIO 16
+
 /**
  * @brief Compresses as much of @p src as fits in @p dst_capacity bytes into a
  *        single block.
  *
- * Public API; full contract in @c zxc_buffer.h. Inputs above
- * @c ZXC_BLOCK_SIZE_MAX are clamped to it: a block holds no more.
+ * Public API; full contract in @c zxc_buffer.h. Hands
+ * zxc_compress_chunk_destsize() a window of the input: 1.25x what the last call
+ * held for the same output (adjacent units compress alike), or 4x the output on
+ * a first call. When the block holds the whole window, a larger one is tried,
+ * sized from the ratio just seen. The context is carved, and a dictionary copy
+ * made, for the window only. Inputs above @c ZXC_BLOCK_SIZE_MAX, or above a
+ * static context's pinned block, are clamped to it.
  */
 int64_t zxc_compress_block_destsize(zxc_cctx* cctx, const void* RESTRICT src,
                                     size_t* RESTRICT src_size, void* RESTRICT dst,
                                     const size_t dst_capacity) {
     if (UNLIKELY(!cctx || !src || !src_size || *src_size == 0 || !dst || dst_capacity == 0))
         return ZXC_ERROR_NULL_INPUT;
-    const size_t avail = (*src_size < ZXC_BLOCK_SIZE_MAX) ? *src_size : ZXC_BLOCK_SIZE_MAX;
+    size_t avail = (*src_size < ZXC_BLOCK_SIZE_MAX) ? *src_size : ZXC_BLOCK_SIZE_MAX;
+    // A static context holds no dictionary and no block above its pinned one.
+    if (cctx->owns_workspace && avail > cctx->last_block_size) avail = cctx->last_block_size;
 
-    zxc_cctx_opts_t carve = zxc_cparams_resolve(&cctx->params);
-    const size_t min_bs = zxc_block_size_ceil(avail);
-    if (carve.block_size < min_bs) carve.block_size = min_bs;
+    const zxc_cctx_opts_t o = zxc_cparams_resolve(&cctx->params);
+    size_t win = avail;
+    if (dst_capacity < avail) {
+        uint64_t want = (uint64_t)dst_capacity * ZXC_DESTSIZE_FIRST_WINDOW;
+        if (cctx->destsize_ratio_q8) {
+            const uint64_t need = ((uint64_t)dst_capacity * cctx->destsize_ratio_q8) >> 8;
+            want = need + need / 4 + 1;
+        }
+        if (want < avail) win = (size_t)want;
+    }
 
+    size_t fit_all = 0;  // longest window held whole so far
     size_t consumed = 0;
-    const int64_t res = zxc_compress_block_resolved(cctx, src, avail, dst, dst_capacity, carve,
-                                                    &cctx->params, 0, &consumed);
-    if (res > 0) *src_size = consumed;
+    int64_t res;
+    for (;;) {
+        zxc_cctx_opts_t carve = o;
+        const size_t min_bs = zxc_block_size_ceil(win);
+        if (carve.block_size < min_bs) carve.block_size = min_bs;
+        res = zxc_compress_block_resolved(cctx, src, win, dst, dst_capacity, carve, &cctx->params,
+                                          0, &consumed);
+        if (UNLIKELY(res <= 0)) return res;
+        if (consumed < win || win == avail) break;
+        // All of it fitted: more might. Here dst_capacity < avail <= 2 MiB.
+        fit_all = win;
+        const size_t need = (size_t)((uint64_t)win * dst_capacity / (uint64_t)res);
+        size_t grow = need + need / 4;
+        if (grow < win * 2) grow = win * 2;
+        win = (grow < avail) ? grow : avail;
+    }
+    if (consumed < fit_all) {
+        // A larger window can parse into a shorter cut (the lazy parser
+        // strides differently) than a smaller one held whole: take that one.
+        zxc_cctx_opts_t carve = o;
+        const size_t min_bs = zxc_block_size_ceil(fit_all);
+        if (carve.block_size < min_bs) carve.block_size = min_bs;
+        res = zxc_compress_block_resolved(cctx, src, fit_all, dst, dst_capacity, carve,
+                                          &cctx->params, 0, &consumed);
+        if (UNLIKELY(res <= 0)) return res;
+    }
+
+    // Only a block that filled the output tells how compressible the data is.
+    if (consumed < avail) {
+        const uint64_t q8 = ((uint64_t)consumed << 8) / dst_capacity;
+        const uint64_t q8_max = (uint64_t)ZXC_DESTSIZE_MAX_RATIO << 8;
+        cctx->destsize_ratio_q8 = (uint32_t)(q8 < q8_max ? q8 : q8_max);
+    }
+    *src_size = consumed;
     return res;
 }
 

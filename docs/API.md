@@ -788,26 +788,31 @@ ZXC_EXPORT int64_t zxc_compress_block_destsize(
 Fixed-output compression: compresses as much of `src` as fits in
 `dst_capacity` bytes into a single block, under the same context configuration
 as `zxc_compress_block()`. On input, `*src_size` is the number of bytes
-available (anything above `ZXC_BLOCK_SIZE_MAX` is ignored); on success it holds
+available (anything above `ZXC_BLOCK_SIZE_MAX`, or above a static context's
+block size, is ignored); on success it holds
 the length of the prefix the block encodes, which is also its decompressed size
 for `zxc_decompress_block()` / `zxc_decompress_block_safe()`.
 
 For containers whose units have a fixed compressed size, such as a filesystem
-filling each cluster with as much data as it takes. The input is parsed once
-and the staged sequence list cut to fit, the cut sized without writing, so a
-call costs about one `zxc_compress_block()` of a little more than the input it
-ends up holding, instead of a search compressing the input again and again. The
-context remembers the ratio of its last call to size the next parse window.
+filling each cluster with as much data as it takes. A window of the input is
+parsed once and the staged sequence list cut to fit, the cut sized without
+writing, so a call costs about one `zxc_compress_block()` of a little more than
+the input it ends up holding, instead of a search compressing the input again
+and again. The window is 4x `dst_capacity` on a context's first call, then 1.25x
+what the previous call held (capped at 16x `dst_capacity`); when the block holds
+all of it, a larger window is parsed, so highly compressible data takes a few
+parses. The context is grown, and a dictionary copied, for the window only.
 
-A RAW block is written when it would hold at least as much input as a
-compressed one, as on incompressible data. With `ZXC_C_CHECKSUM`, the 4-byte
-checksum counts within `dst_capacity`.
+A RAW block is written when it would hold more input than a compressed one (as
+on incompressible data), or as much in fewer bytes. With `ZXC_C_CHECKSUM`, the
+4-byte checksum counts within `dst_capacity`.
 
 **Returns**: compressed block size (> 0, at most `dst_capacity`) on success, or
 negative `zxc_error_t`. `ZXC_ERROR_NULL_INPUT` for a NULL pointer, a zero
 `*src_size` or a zero `dst_capacity`; `ZXC_ERROR_DST_TOO_SMALL` when
 `dst_capacity` cannot hold a block header plus one byte (plus the checksum when
-enabled). `*src_size` is left untouched on error.
+enabled); `ZXC_ERROR_MEMORY` when growing the context's buffers fails.
+`*src_size` is left untouched on error.
 
 ### `zxc_decompress_block`
 

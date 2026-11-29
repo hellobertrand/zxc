@@ -2705,14 +2705,11 @@ int zxc_compress_chunk_wrapper(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT
 // It parses once instead, then cuts the staged sequence list: any prefix of it,
 // plus some literals of the next run, encodes a prefix of the input. Sizing a
 // cut costs no parse (zxc_spl_emit() / zxc_pak_emit() with a NULL dst), so the
-// search for the longest cut that fits only pays the parse once per window.
+// search for the longest cut that fits only pays the parse once. How much
+// input to parse is the caller's choice (zxc_compress_block_destsize()).
 
-/** @brief Size probes per parse window. Each costs a section sizing, no parse. */
+/** @brief Size probes per parse. Each costs a section sizing, no parse. */
 #define ZXC_DESTSIZE_MAX_PROBES 24
-/** @brief Parse windows per call: each next one is parsed again, larger. */
-#define ZXC_DESTSIZE_MAX_WINDOWS 4
-/** @brief First window, in output sizes, when no earlier call gives a ratio. */
-#define ZXC_DESTSIZE_FIRST_WINDOW 4
 
 /**
  * @brief A cut of the staged sequence list: its first @c seq sequences, then
@@ -2892,11 +2889,10 @@ static zxc_destsize_cut_t zxc_destsize_search(zxc_cctx_t* RESTRICT ctx, const in
  * @brief Compresses as much of @p chunk as fits in @p dst_cap bytes into one
  *        block: the fixed-output twin of zxc_compress_chunk_wrapper().
  *
- * Parses a window, searches the longest cut that fits, and parses a larger
- * window when even all of it fits. The window is 1.25x what the previous call
- * held for the same output, adjacent units compressing alike, or 4x the output
- * on a first call. A RAW block is written instead when it would hold at least
- * as much input.
+ * Parses all of @p chunk once, then searches the longest cut of the parse that
+ * fits. A RAW block is written instead when it would hold more input, or as
+ * much in fewer bytes. The caller picks how much input to hand in: a cut
+ * holding all of it means more might have fit.
  *
  * @param[in,out] ctx         Compression context, carved for the whole input.
  * @param[in]     chunk       Input, prefixed by the dictionary content when one is active.
@@ -2923,57 +2919,40 @@ int zxc_compress_chunk_destsize(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRIC
     const size_t raw_fit =
         (avail < cap - ZXC_BLOCK_HEADER_SIZE) ? avail : cap - ZXC_BLOCK_HEADER_SIZE;
 
-    zxc_destsize_cut_t best = {0, 0, 0, 0, 0};
+    uint32_t n_seq = 0;
+    size_t n_lit = 0, n_ext = 0;
+    uint16_t max_off = 0;
+    int rc = pak ? zxc_pak_parse(ctx, chunk, src_sz, &n_seq, &n_lit, &n_ext)
+                 : zxc_spl_parse(ctx, chunk, src_sz, &n_seq, &n_lit, &n_ext, &max_off);
+    if (UNLIKELY(rc != ZXC_OK)) return rc;
     size_t best_sz = 0;
-    size_t win;
-    if (ctx->destsize_ratio_q8) {
-        const uint64_t need = ((uint64_t)cap * ctx->destsize_ratio_q8) >> 8;
-        const uint64_t want = need + need / 4 + 1;
-        win = (want < avail) ? (size_t)want : avail;
-    } else {
-        win = (avail / ZXC_DESTSIZE_FIRST_WINDOW < cap) ? avail : cap * ZXC_DESTSIZE_FIRST_WINDOW;
-    }
-
-    for (int w = 0; w < ZXC_DESTSIZE_MAX_WINDOWS; w++) {
-        uint32_t n_seq = 0;
-        size_t n_lit = 0, n_ext = 0;
-        uint16_t max_off = 0;
-        int rc = pak ? zxc_pak_parse(ctx, chunk, dict_sz + win, &n_seq, &n_lit, &n_ext)
-                     : zxc_spl_parse(ctx, chunk, dict_sz + win, &n_seq, &n_lit, &n_ext, &max_off);
-        if (UNLIKELY(rc != ZXC_OK)) return rc;
-
-        best = zxc_destsize_search(ctx, pak, n_seq, n_lit, n_ext, cap, &best_sz, &rc);
-        if (UNLIKELY(rc != ZXC_OK)) return rc;
-
-        // A larger window only helps when this one fitted whole.
-        if (best.in < win || win == avail) break;
-        const size_t need = (best_sz > 0) ? (size_t)((uint64_t)win * cap / best_sz) : avail;
-        size_t grow = need + need / 4;
-        if (grow < win * 2) grow = win * 2;
-        win = (grow < avail) ? grow : avail;
-    }
+    zxc_destsize_cut_t best =
+        zxc_destsize_search(ctx, pak, n_seq, n_lit, n_ext, cap, &best_sz, &rc);
+    if (UNLIKELY(rc != ZXC_OK)) return rc;
 
     // No compressed cut beats a RAW block. On match-poor data the lazy parser
     // strides further the longer it finds nothing, then scans the last stretch
     // of its input densely; that tail can still shrink a block just above the
-    // capacity, as zxc_compress_block() would find, while a longer window
+    // capacity, as zxc_compress_block() would find, while a longer input
     // leaves it past any cut that fits. One more parse, only here.
     const size_t near = raw_fit + raw_fit / 128 + 1;
-    if (best.in <= raw_fit && avail > raw_fit && win > near) {
-        uint32_t n_seq = 0;
-        size_t n_lit = 0, n_ext = 0;
-        uint16_t max_off = 0;
-        int rc = pak ? zxc_pak_parse(ctx, chunk, dict_sz + near, &n_seq, &n_lit, &n_ext)
-                     : zxc_spl_parse(ctx, chunk, dict_sz + near, &n_seq, &n_lit, &n_ext, &max_off);
+    if (best.in <= raw_fit && avail > near) {
+        n_seq = 0;
+        n_lit = n_ext = 0;
+        max_off = 0;
+        rc = pak ? zxc_pak_parse(ctx, chunk, dict_sz + near, &n_seq, &n_lit, &n_ext)
+                 : zxc_spl_parse(ctx, chunk, dict_sz + near, &n_seq, &n_lit, &n_ext, &max_off);
         if (UNLIKELY(rc != ZXC_OK)) return rc;
         best = zxc_destsize_search(ctx, pak, n_seq, n_lit, n_ext, cap, &best_sz, &rc);
         if (UNLIKELY(rc != ZXC_OK)) return rc;
     }
 
+    // RAW holds raw_fit bytes in ZXC_BLOCK_HEADER_SIZE + raw_fit. When all the
+    // input fits either way (best.in == avail == raw_fit), the smaller wins.
     size_t w = 0;
     size_t in;
     int res;
-    if (best.in > raw_fit) {
+    if (best.in > raw_fit || (best.in == avail && best_sz < ZXC_BLOCK_HEADER_SIZE + avail)) {
         res = pak ? zxc_pak_emit(ctx, best.seq, best.lit, best.extras, dst, cap, &w)
                   : zxc_spl_emit(ctx, best.seq, best.lit, best.extras, best.max_off, dst, cap, &w);
         in = best.in;
@@ -2982,7 +2961,6 @@ int zxc_compress_chunk_destsize(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRIC
         in = raw_fit;
     }
     if (UNLIKELY(res != ZXC_OK)) return res;
-    ctx->destsize_ratio_q8 = (uint32_t)(((uint64_t)in << 8) / cap);
 
     if (cksum) {
         zxc_store_le32(dst + w,

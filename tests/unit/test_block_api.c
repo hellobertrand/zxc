@@ -1217,17 +1217,19 @@ int test_block_api_destsize(void) {
     static const gen_fn gens[] = {gen_lz_data, gen_random_data, gen_split_data, gen_num_data};
     static const char* const gen_names[] = {"lz", "random", "split", "num"};
 
+    const size_t whole = (size_t)zxc_compress_block_bound(SRC_SIZE);
     uint8_t* src = (uint8_t*)malloc(SRC_SIZE);
     uint8_t* out = (uint8_t*)malloc(SRC_SIZE);
+    uint8_t* ref_buf = (uint8_t*)malloc(whole + ZXC_BLOCK_CHECKSUM_SIZE);
     zxc_dctx* dctx = zxc_create_dctx();
-    if (!src || !out || !dctx) {
+    if (!src || !out || !ref_buf || !dctx) {
         printf("FAILED: allocation\n");
         free(src);
         free(out);
+        free(ref_buf);
         zxc_free_dctx(dctx);
         return 0;
     }
-    const size_t whole = (size_t)zxc_compress_block_bound(SRC_SIZE);
     const size_t caps[] = {8, 9, 13, 100, 4096, 65536, whole + ZXC_BLOCK_CHECKSUM_SIZE};
 
     int failures = 0, runs = 0;
@@ -1271,11 +1273,22 @@ int test_block_api_destsize(void) {
                                    gen_names[g], level, ck, cap, (long long)d, in);
                             failures++;
                         }
-                        // Room for the whole input as one block: all of it goes in.
-                        if (cap >= whole + (ck ? ZXC_BLOCK_CHECKSUM_SIZE : 0) && in != SRC_SIZE) {
-                            printf("  [FAIL] %s L%d ck%d cap %zu: held %zu of %d\n", gen_names[g],
-                                   level, ck, cap, in, SRC_SIZE);
-                            failures++;
+                        // Room for the whole input as one block: all of it goes in,
+                        // compressed when it shrinks, as zxc_compress_block() does.
+                        if (cap >= whole + (ck ? ZXC_BLOCK_CHECKSUM_SIZE : 0)) {
+                            const int64_t ref = zxc_compress_block(cctx, src, SRC_SIZE, ref_buf,
+                                                                   whole + ZXC_BLOCK_CHECKSUM_SIZE);
+                            if (in != SRC_SIZE) {
+                                printf("  [FAIL] %s L%d ck%d cap %zu: held %zu of %d\n",
+                                       gen_names[g], level, ck, cap, in, SRC_SIZE);
+                                failures++;
+                            } else if (ref <= 0 || w > ref) {
+                                printf(
+                                    "  [FAIL] %s L%d ck%d: whole input in %lld bytes, "
+                                    "zxc_compress_block() takes %lld\n",
+                                    gen_names[g], level, ck, (long long)w, (long long)ref);
+                                failures++;
+                            }
                         }
                         // Random data does not shrink: a RAW block filling the capacity.
                         if (g == 1 && cap < SRC_SIZE && in != cap - floor) {
@@ -1293,6 +1306,7 @@ int test_block_api_destsize(void) {
 done:
     free(src);
     free(out);
+    free(ref_buf);
     zxc_free_dctx(dctx);
     if (failures > 0) {
         printf("FAILED: %d of %d sub-tests failed\n", failures, runs);
@@ -1422,6 +1436,108 @@ done:
     free(both);
     free(dst);
     free(out);
+    zxc_free_dctx(dctx);
+    if (failures > 0) {
+        printf("FAILED\n");
+        return 0;
+    }
+    printf("PASS\n\n");
+    return 1;
+}
+
+/* Fixed-output compression across calls and contexts: an input that fits
+ * whole is still compressed; a static context takes a prefix of an input above
+ * its pinned block instead of refusing it; a burst of highly compressible data
+ * does not leave the next call parsing far more than it can hold. */
+int test_block_api_destsize_ctx(void) {
+    printf("=== TEST: Block API - zxc_compress_block_destsize contexts ===\n");
+
+    enum { BIG = 1024 * 1024, SMALL = 1000, CAP = 4096, PINNED = 64 * 1024 };
+    uint8_t* src = (uint8_t*)malloc(BIG);
+    uint8_t* dst = (uint8_t*)malloc(CAP);
+    uint8_t* out = (uint8_t*)malloc(PINNED);
+    zxc_cctx* cctx = zxc_create_cctx();
+    zxc_dctx* dctx = zxc_create_dctx();
+    void* ws = NULL;
+    int failures = 0;
+    if (!src || !dst || !out || !cctx || !dctx) {
+        printf("FAILED: allocation\n");
+        failures++;
+        goto done;
+    }
+
+    // A small compressible input, room to spare: a compressed block, not RAW.
+    gen_lz_data(src, SMALL);
+    for (int level = 1; level <= 7; level++) {
+        size_t in = SMALL;
+        zxc_cctx_set_param(cctx, ZXC_C_LEVEL, level);
+        const int64_t w = zxc_compress_block_destsize(cctx, src, &in, dst, CAP);
+        if (w <= 0 || in != SMALL || w >= SMALL || dst[0] == 0) {
+            printf("  [FAIL] L%d: %d compressible bytes in %lld (in=%zu, type %u)\n", level, SMALL,
+                   (long long)w, in, w > 0 ? dst[0] : 0);
+            failures++;
+        } else if (zxc_decompress_block_safe(dctx, dst, (size_t)w, out, in) != (int64_t)in ||
+                   memcmp(out, src, in) != 0) {
+            printf("  [FAIL] L%d: small input round trip\n", level);
+            failures++;
+        }
+    }
+    if (!failures) printf("  [PASS] input fitting whole is compressed, levels 1-7\n");
+
+    // Static context pinned at 64 KiB, handed 1 MiB of compressible data.
+    {
+        const int before = failures;
+        const size_t ws_sz = zxc_static_cctx_workspace_size(PINNED, ZXC_LEVEL_DEFAULT);
+        ws = malloc(ws_sz);
+        zxc_cctx* stat = ws ? zxc_init_static_cctx(ws, ws_sz, PINNED, ZXC_LEVEL_DEFAULT) : NULL;
+        gen_lz_data(src, BIG);
+        size_t in = BIG;
+        const int64_t w = stat ? zxc_compress_block_destsize(stat, src, &in, dst, CAP) : -1;
+        if (w <= 0 || in == 0 || in > PINNED) {
+            printf("  [FAIL] static context: w=%lld in=%zu\n", (long long)w, in);
+            failures++;
+        } else if (zxc_decompress_block_safe(dctx, dst, (size_t)w, out, in) != (int64_t)in ||
+                   memcmp(out, src, in) != 0) {
+            printf("  [FAIL] static context: round trip\n");
+            failures++;
+        }
+        if (failures == before) printf("  [PASS] static context takes a prefix of its block\n");
+    }
+
+    // 1 MiB of zeros, then mixed data: the call after the zeros holds about
+    // as much as a fresh context does.
+    {
+        const int before = failures;
+        memset(src, 0, BIG / 2);
+        gen_num_data(src + BIG / 2, BIG / 2);
+        zxc_cctx* fresh = zxc_create_cctx();
+        zxc_cctx_set_param(cctx, ZXC_C_LEVEL, 3);
+        zxc_cctx_set_param(fresh, ZXC_C_LEVEL, 3);
+        size_t pos = 0, in = BIG;
+        while (fresh && pos < BIG / 2) {
+            in = BIG - pos;
+            if (zxc_compress_block_destsize(cctx, src + pos, &in, dst, CAP) <= 0) break;
+            pos += in;
+        }
+        size_t in_after = BIG - pos, in_fresh = BIG - pos;
+        const int64_t w1 = zxc_compress_block_destsize(cctx, src + pos, &in_after, dst, CAP);
+        const int64_t w2 =
+            fresh ? zxc_compress_block_destsize(fresh, src + pos, &in_fresh, dst, CAP) : -1;
+        if (w1 <= 0 || w2 <= 0 || in_after * 100 < in_fresh * 95) {
+            printf("  [FAIL] after zeros: held %zu, a fresh context %zu\n", in_after, in_fresh);
+            failures++;
+        }
+        zxc_free_cctx(fresh);
+        if (failures == before)
+            printf("  [PASS] a compressible burst leaves the next call alone\n");
+    }
+
+done:
+    free(src);
+    free(dst);
+    free(out);
+    free(ws);
+    zxc_free_cctx(cctx);
     zxc_free_dctx(dctx);
     if (failures > 0) {
         printf("FAILED\n");
