@@ -110,6 +110,10 @@ int zxc_decompress_chunk_wrapper_safe_neon32(const zxc_cctx_t* RESTRICT ctx,
 int zxc_compress_chunk_wrapper_default(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src,
                                        const size_t src_sz, uint8_t* RESTRICT dst,
                                        const size_t dst_cap, const uint64_t block_index);
+int zxc_compress_chunk_destsize_default(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src,
+                                        const size_t src_sz, uint8_t* RESTRICT dst,
+                                        const size_t dst_cap, const uint64_t block_index,
+                                        size_t* RESTRICT consumed);
 
 // Huffman prototypes (variant TUs of zxc_huffman.c). Compressor and decompressor
 // variants bind to the matching suffixed symbol at compile time, so the hot path
@@ -146,10 +150,22 @@ int zxc_compress_chunk_wrapper_avx2(zxc_cctx_t* RESTRICT ctx, const uint8_t* RES
 int zxc_compress_chunk_wrapper_avx512(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src,
                                       const size_t src_sz, uint8_t* RESTRICT dst,
                                       const size_t dst_cap, const uint64_t block_index);
+int zxc_compress_chunk_destsize_avx2(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src,
+                                     const size_t src_sz, uint8_t* RESTRICT dst,
+                                     const size_t dst_cap, const uint64_t block_index,
+                                     size_t* RESTRICT consumed);
+int zxc_compress_chunk_destsize_avx512(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src,
+                                       const size_t src_sz, uint8_t* RESTRICT dst,
+                                       const size_t dst_cap, const uint64_t block_index,
+                                       size_t* RESTRICT consumed);
 #elif defined(__arm__) || defined(_M_ARM)
 int zxc_compress_chunk_wrapper_neon32(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src,
                                       const size_t src_sz, uint8_t* RESTRICT dst,
                                       const size_t dst_cap, const uint64_t block_index);
+int zxc_compress_chunk_destsize_neon32(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src,
+                                       const size_t src_sz, uint8_t* RESTRICT dst,
+                                       const size_t dst_cap, const uint64_t block_index,
+                                       size_t* RESTRICT consumed);
 #endif
 
 #ifdef ZXC_DISPATCH_ENTROPY
@@ -539,6 +555,39 @@ int zxc_compress_chunk_wrapper(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT
                                const size_t src_sz, uint8_t* RESTRICT dst, const size_t dst_cap,
                                const uint64_t block_index) {
     return zxc_variants()->compress(ctx, src, src_sz, dst, dst_cap, block_index);
+}
+
+/**
+ * @brief Fixed-output compression dispatcher: the destsize entry of the selected
+ *        tier.
+ *
+ * Kept out of zxc_variant_set_t for the reason the `_safe` decoder is: only a
+ * caller of zxc_compress_block_destsize() should link it.
+ */
+int zxc_compress_chunk_destsize(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src,
+                                const size_t src_sz, uint8_t* RESTRICT dst, const size_t dst_cap,
+                                const uint64_t block_index, size_t* RESTRICT consumed) {
+#if !defined(ZXC_ONLY_DEFAULT) && !defined(ZXC_ENCODER_DEFAULT)
+    const zxc_variant_set_t* const v = zxc_variants();
+#if defined(__x86_64__) || defined(_M_X64)
+#ifndef ZXC_NO_AVX512
+    if (v == &zxc_variants_avx512)
+        return zxc_compress_chunk_destsize_avx512(ctx, src, src_sz, dst, dst_cap, block_index,
+                                                  consumed);
+#endif
+    if (v == &zxc_variants_avx2)
+        return zxc_compress_chunk_destsize_avx2(ctx, src, src_sz, dst, dst_cap, block_index,
+                                                consumed);
+#elif defined(__arm__) || defined(_M_ARM)
+    if (v == &zxc_variants_neon32)
+        return zxc_compress_chunk_destsize_neon32(ctx, src, src_sz, dst, dst_cap, block_index,
+                                                  consumed);
+#else
+    (void)v;
+#endif
+#endif
+    return zxc_compress_chunk_destsize_default(ctx, src, src_sz, dst, dst_cap, block_index,
+                                               consumed);
 }
 
 // ============================================================================
@@ -1888,12 +1937,15 @@ static int64_t zxc_decompress_oneshot(const uint8_t* src, const size_t src_size,
  * dictionary in @p opts, [dict | block] is assembled in the cctx-owned bounce
  * buffer before encoding. Inner buffers are re-initialised when the effective
  * block size grows or a level raise needs the opt_scratch region; a static
- * context, which cannot grow, refuses a source above its pinned block.
+ * context, which cannot grow, refuses a source above its pinned block. With
+ * @p consumed, compresses as much of @p src as fits instead
+ * (zxc_compress_chunk_destsize()) and stores the input bytes it holds there.
  */
 static int64_t zxc_compress_block_resolved(zxc_cctx* cctx, const void* RESTRICT src,
                                            const size_t src_size, void* RESTRICT dst,
                                            const size_t dst_capacity, const zxc_cctx_opts_t o,
-                                           const zxc_cparams_t* opts, const uint64_t block_index) {
+                                           const zxc_cparams_t* opts, const uint64_t block_index,
+                                           size_t* RESTRICT consumed) {
     // When a dictionary is active, offset_bits must accommodate dict + block.
     const uint8_t* b_dict = opts ? (const uint8_t*)opts->dict : NULL;
     const size_t b_dict_size = ZXC_OPTS_DICT_SIZE(opts);
@@ -1945,11 +1997,17 @@ static int64_t zxc_compress_block_resolved(zxc_cctx* cctx, const void* RESTRICT 
         if (cctx->inner.dict_snap) cctx->inner.dict_snap->input_gen = dict_gen;
         zxc_dict_buffer_load(&cctx->inner, b_dict, b_dict_size, dict_gen);
         ZXC_MEMCPY(combined + b_dict_size, src, src_size);
-        res = zxc_compress_chunk_wrapper(&cctx->inner, combined, b_dict_size + src_size,
-                                         (uint8_t*)dst, dst_capacity, block_index);
+        res = consumed
+                  ? zxc_compress_chunk_destsize(&cctx->inner, combined, b_dict_size + src_size,
+                                                (uint8_t*)dst, dst_capacity, block_index, consumed)
+                  : zxc_compress_chunk_wrapper(&cctx->inner, combined, b_dict_size + src_size,
+                                               (uint8_t*)dst, dst_capacity, block_index);
     } else {
-        res = zxc_compress_chunk_wrapper(&cctx->inner, (const uint8_t*)src, src_size, (uint8_t*)dst,
-                                         dst_capacity, block_index);
+        res = consumed
+                  ? zxc_compress_chunk_destsize(&cctx->inner, (const uint8_t*)src, src_size,
+                                                (uint8_t*)dst, dst_capacity, block_index, consumed)
+                  : zxc_compress_chunk_wrapper(&cctx->inner, (const uint8_t*)src, src_size,
+                                               (uint8_t*)dst, dst_capacity, block_index);
     }
     if (UNLIKELY(res < 0)) return res;
     return (int64_t)res;
@@ -1983,7 +2041,32 @@ int64_t zxc_compress_block_at(zxc_cctx* cctx, const void* RESTRICT src, const si
     if (carve.block_size < min_bs) carve.block_size = min_bs;
 
     return zxc_compress_block_resolved(cctx, src, src_size, dst, dst_capacity, carve, cp,
-                                       block_index);
+                                       block_index, NULL);
+}
+
+/**
+ * @brief Compresses as much of @p src as fits in @p dst_capacity bytes into a
+ *        single block.
+ *
+ * Public API; full contract in @c zxc_buffer.h. Inputs above
+ * @c ZXC_BLOCK_SIZE_MAX are clamped to it: a block holds no more.
+ */
+int64_t zxc_compress_block_destsize(zxc_cctx* cctx, const void* RESTRICT src,
+                                    size_t* RESTRICT src_size, void* RESTRICT dst,
+                                    const size_t dst_capacity) {
+    if (UNLIKELY(!cctx || !src || !src_size || *src_size == 0 || !dst || dst_capacity == 0))
+        return ZXC_ERROR_NULL_INPUT;
+    const size_t avail = (*src_size < ZXC_BLOCK_SIZE_MAX) ? *src_size : ZXC_BLOCK_SIZE_MAX;
+
+    zxc_cctx_opts_t carve = zxc_cparams_resolve(&cctx->params);
+    const size_t min_bs = zxc_block_size_ceil(avail);
+    if (carve.block_size < min_bs) carve.block_size = min_bs;
+
+    size_t consumed = 0;
+    const int64_t res = zxc_compress_block_resolved(cctx, src, avail, dst, dst_capacity, carve,
+                                                    &cctx->params, 0, &consumed);
+    if (res > 0) *src_size = consumed;
+    return res;
 }
 
 /**

@@ -2057,6 +2057,9 @@ typedef struct {
     uint32_t* lit_freq_acc;            /**< Trainer hook: when non-NULL, the SPL encoder
                                             accumulates post-LZ literal byte frequencies here
                                             (256 entries). NULL outside dictionary training. */
+    uint32_t destsize_ratio_q8;        /**< zxc_compress_chunk_destsize(): input bytes its last
+                                            block held per output byte, in 1/256 (0 = none
+                                            yet). Sizes the next parse window. */
 
     // Block-size derived parameters (computed once at init).
     size_t chunk_size;    /**< Effective block size in bytes. */
@@ -2252,6 +2255,23 @@ int zxc_decompress_chunk_wrapper_safe(const zxc_cctx_t* RESTRICT ctx, const uint
 int zxc_compress_chunk_wrapper(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src,
                                const size_t src_sz, uint8_t* RESTRICT dst, const size_t dst_cap,
                                const uint64_t block_index);
+
+/**
+ * @brief Fixed-output twin of zxc_compress_chunk_wrapper(): compresses as much
+ *        of @p src as fits in @p dst_cap bytes into one block.
+ *
+ * @param[in,out] ctx         Compression context, carved for all of @p src.
+ * @param[in]     src         Input, prefixed by the dictionary content when one is active.
+ * @param[in]     src_sz      Size of @p src, that prefix included.
+ * @param[out]    dst         Destination buffer.
+ * @param[in]     dst_cap     Output size to fill, the checksum included when enabled.
+ * @param[in]     block_index Checksum seed.
+ * @param[out]    consumed    Input bytes the block holds, the prefix excluded.
+ * @return Bytes written (> 0), or a negative @ref zxc_error_t.
+ */
+int zxc_compress_chunk_destsize(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src,
+                                const size_t src_sz, uint8_t* RESTRICT dst, const size_t dst_cap,
+                                const uint64_t block_index, size_t* RESTRICT consumed);
 
 /** @brief @ref zxc_compress_block, its checksum seeded with @p block_index (public entry: 0). */
 int64_t zxc_compress_block_at(zxc_cctx* cctx, const void* RESTRICT src, size_t src_size,
