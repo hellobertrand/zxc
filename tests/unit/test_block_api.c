@@ -1466,7 +1466,7 @@ int test_block_api_destsize_ctx(void) {
         const int64_t w = zxc_compress_block_destsize(cctx, src, &in, dst, CAP);
         if (w <= 0 || in != SMALL || w >= SMALL || dst[0] == 0) {
             printf("  [FAIL] L%d: %d compressible bytes in %lld (in=%zu, type %u)\n", level, SMALL,
-                   (long long)w, in, w > 0 ? dst[0] : 0);
+                   (long long)w, in, (unsigned)(w > 0 ? dst[0] : 0));
             failures++;
         } else if (zxc_decompress_block_safe(dctx, dst, (size_t)w, out, in) != (int64_t)in ||
                    memcmp(out, src, in) != 0) {
