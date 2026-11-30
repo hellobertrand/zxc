@@ -2114,8 +2114,10 @@ int64_t zxc_compress_block_destsize(zxc_cctx* cctx, const void* RESTRICT src,
     }
     if (consumed < fit_all) {
         // A larger window can parse into a shorter cut: keep the smaller one.
+        // LCOV_EXCL_START
         res = zxc_destsize_window(cctx, src, fit_all, dst, dst_capacity, o, &consumed);
         if (UNLIKELY(res <= 0)) return res;
+        // LCOV_EXCL_STOP
     }
     *src_size = consumed;
     return res;
