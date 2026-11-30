@@ -2257,9 +2257,6 @@ int zxc_compress_chunk_wrapper(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT
  * @brief Fixed-output twin of zxc_compress_chunk_wrapper(): compresses as much
  *        of @p src as fits in @p dst_cap bytes into one block.
  *
- * Parses all of @p src once; a block holding all of it means more might have
- * fit, so the caller sizes the input and grows it.
- *
  * @param[in,out] ctx         Compression context, carved for all of @p src.
  * @param[in]     src         Input, prefixed by the dictionary content when one is active.
  * @param[in]     src_sz      Size of @p src, that prefix included.

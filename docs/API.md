@@ -796,16 +796,24 @@ for `zxc_decompress_block()` / `zxc_decompress_block_safe()`.
 For containers whose units have a fixed compressed size, such as a filesystem
 filling each cluster with as much data as it takes. A window of the input is
 parsed once and the staged sequence list cut to fit, the cut sized without
-writing, so a call costs about one `zxc_compress_block()` of a little more than
-the input it ends up holding, instead of a search compressing the input again
-and again. The window is 4x `dst_capacity` on a context's first call, then 1.25x
-what the previous call held (capped at 16x `dst_capacity`); when the block holds
-all of it, a larger window is parsed, so highly compressible data takes a few
-parses. The context is grown, and a dictionary copied, for the window only.
+writing, instead of a search compressing the input again and again. The window
+is 3× `dst_capacity` (2× at levels 1-2), so a call costs about one
+`zxc_compress_block()` of that window. At levels 6-7, whose optimal parser
+prices literals from its whole input, a cheaper level-5 pass over that window
+first estimates the cut, and the window parsed ends a little past it. When the block holds the whole window,
+larger ones are parsed, sized from the ratio seen, so data compressing better
+than that takes two or three parses; on data that hardly compresses, one more
+parse checks the input just above what a RAW block holds. The output depends
+only on the arguments and the context's parameters, never on earlier calls, so
+the same input gives the same blocks on any context (reproducible images).
 
-A RAW block is written when it would hold more input than a compressed one (as
-on incompressible data), or as much in fewer bytes. With `ZXC_C_CHECKSUM`, the
-4-byte checksum counts within `dst_capacity`.
+A RAW block is written unless a compressed one holds more input, or as much in
+fewer bytes than that input (the rule `zxc_compress_block()` follows). With
+`ZXC_C_CHECKSUM`, the 4-byte checksum counts within `dst_capacity`.
+
+The context is grown, and a dictionary copied, for the windows parsed only: up
+to `min(*src_size, ZXC_BLOCK_SIZE_MAX)` on highly compressible data, which is
+the size to budget with `zxc_estimate_cctx_memory()`.
 
 **Returns**: compressed block size (> 0, at most `dst_capacity`) on success, or
 negative `zxc_error_t`. `ZXC_ERROR_NULL_INPUT` for a NULL pointer, a zero
@@ -896,7 +904,9 @@ compress blocks of `src_size` bytes at the given `level`, with a dictionary of
 `src_size` is the block size the context is carved for: `ZXC_C_BLOCK_SIZE` for
 `zxc_compress_cctx()`; for `zxc_compress_block()`, the larger of
 `ZXC_C_BLOCK_SIZE` and the largest input, since the context keeps the largest
-buffers it carved.
+buffers it carved; for `zxc_compress_block_destsize()`, the larger of
+`ZXC_C_BLOCK_SIZE` and the largest `*src_size` handed in (capped at
+`ZXC_BLOCK_SIZE_MAX`), as highly compressible data may need all of it parsed.
 
 The estimate covers all per-chunk working buffers (chain table, literals,
 sequence/token/offset/extras buffers), the fixed hash tables and match-split

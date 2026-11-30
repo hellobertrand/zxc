@@ -1775,8 +1775,8 @@ static ZXC_NOINLINE int zxc_lz77_lazy_parse_spl_l5(zxc_cctx_t* RESTRICT ctx,
  * Two parsers feed the same serialiser, zxc_spl_emit(). Levels 6 and 7 hand the
  * whole parse to zxc_lz77_optimal_parse_spl(); levels 3 to 5 run an instance of
  * zxc_lz77_lazy_parse_spl_impl(), with the search depth, lazy attempts and hash
- * step taken from zxc_get_lz77_params(). Match splitting then runs on the whole
- * parse; its output is still a valid sequence list, so any prefix of it is too.
+ * step taken from zxc_get_lz77_params(). Any prefix of the staged sequences is
+ * itself a valid sequence list.
  *
  * @param[in,out] ctx            Compression context: hash and chain tables, buffers, level.
  * @param[in]     src            Input, prefixed by the dictionary content when one is active.
@@ -1850,12 +1850,8 @@ static int zxc_spl_parse(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, 
 
 /**
  * @brief Encodes the first @p seq_c sequences and @p lit_c literals staged by
- *        zxc_spl_parse() as one SPL block: picks each section's encoding, then
- *        writes them.
- *
- * Read-only on the staged streams, so it can run again on a shorter prefix of
- * them (zxc_compress_chunk_destsize()). With a NULL @p dst it only sizes the
- * block: every section size is known before anything is written.
+ *        zxc_spl_parse() as one SPL block. Leaves the staged streams intact;
+ *        with a NULL @p dst, only sizes the block.
  *
  * @param[in,out] ctx        Compression context holding the staged streams.
  * @param[in]     seq_c      Sequences to encode.
@@ -2527,11 +2523,7 @@ static int zxc_pak_parse(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, 
                                             lit_c, extras_c);
 }
 
-/**
- * @brief Writes the first @p seq_c sequences and @p lit_c literals staged by
- *        zxc_pak_parse() as one PAK block. Read-only on the staged streams; with
- *        a NULL @p dst it only sizes the block.
- */
+/** @brief PAK twin of zxc_spl_emit(). */
 static int zxc_pak_emit(const zxc_cctx_t* RESTRICT ctx, const uint32_t seq_c, const size_t lit_c,
                         const size_t extras_c, uint8_t* RESTRICT dst, const size_t dst_cap,
                         size_t* RESTRICT const out_sz) {
@@ -2699,16 +2691,10 @@ int zxc_compress_chunk_wrapper(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT
 // FIXED-OUTPUT COMPRESSION
 // ============================================================================
 //
-// zxc_compress_chunk_destsize() fits as much input as it can into a given
-// output size. A block's sections are only sized once the whole block is
-// parsed, so it cannot stop the encoder when the output fills up, as LZ4 does.
-// It parses once instead, then cuts the staged sequence list: any prefix of it,
-// plus some literals of the next run, encodes a prefix of the input. Sizing a
-// cut costs no parse (zxc_spl_emit() / zxc_pak_emit() with a NULL dst), so the
-// search for the longest cut that fits only pays the parse once. How much
-// input to parse is the caller's choice (zxc_compress_block_destsize()).
+// Parse once, then search the longest prefix of the staged sequences that fits:
+// sizing a prefix (an emit with a NULL dst) costs no parse.
 
-/** @brief Size probes per parse. Each costs a section sizing, no parse. */
+/** @brief Size probes per parse. */
 #define ZXC_DESTSIZE_MAX_PROBES 24
 
 /**
@@ -2723,11 +2709,7 @@ typedef struct {
     uint16_t max_off; /**< Widest biased offset kept (SPL). */
 } zxc_destsize_cut_t;
 
-/**
- * @brief Bytes a cut takes with every section stored raw, header and padding
- *        aside: an upper bound of its coded size, since an RLE or Huffman
- *        section is only picked when smaller, and the search's yardstick.
- */
+/** @brief Size of a cut with every section stored raw: an upper bound of its coded size. */
 static ZXC_ALWAYS_INLINE size_t zxc_destsize_raw_cost(const zxc_destsize_cut_t* RESTRICT c,
                                                       const int pak) {
     if (pak) return c->lit + (size_t)c->seq * sizeof(uint32_t) + c->extras;
@@ -2736,11 +2718,7 @@ static ZXC_ALWAYS_INLINE size_t zxc_destsize_raw_cost(const zxc_destsize_cut_t* 
 
 /**
  * @brief The longest cut of the staged sequences whose raw cost stays within
- *        @p budget.
- *
- * Walks the sequences in order. A match is kept whole or not at all; the
- * literals before it may be cut anywhere, so the cut can end inside a literal
- * run, which then becomes the block's trailing literals.
+ *        @p budget. Matches are kept whole; a literal run may be cut anywhere.
  */
 static zxc_destsize_cut_t zxc_destsize_find_cut(const zxc_cctx_t* RESTRICT ctx, const int pak,
                                                 const uint32_t n_seq, const size_t n_lit,
@@ -2815,13 +2793,8 @@ static ZXC_ALWAYS_INLINE int zxc_destsize_size(zxc_cctx_t* RESTRICT ctx, const i
 }
 
 /**
- * @brief Searches the raw-cost budget whose cut is the longest to fit @p cap.
- *
- * The coded size grows with the budget, if not strictly (a section may switch
- * encoding), so this brackets the largest budget that fits: the first guess is
- * the whole capacity, an upper bound of the coded size; then each probe
- * interpolates between the closest fitting and failing budgets, every other
- * probe bisecting so that the bracket always shrinks.
+ * @brief Searches the raw-cost budget whose cut is the longest to fit @p cap,
+ *        alternating interpolation and bisection.
  *
  * @return The longest fitting cut found, its coded size in @p best_sz; an empty
  *         cut (in == 0) when nothing fits.
@@ -2886,22 +2859,8 @@ static zxc_destsize_cut_t zxc_destsize_search(zxc_cctx_t* RESTRICT ctx, const in
 }
 
 /**
- * @brief Compresses as much of @p chunk as fits in @p dst_cap bytes into one
- *        block: the fixed-output twin of zxc_compress_chunk_wrapper().
- *
- * Parses all of @p chunk once, then searches the longest cut of the parse that
- * fits. A RAW block is written instead when it would hold more input, or as
- * much in fewer bytes. The caller picks how much input to hand in: a cut
- * holding all of it means more might have fit.
- *
- * @param[in,out] ctx         Compression context, carved for the whole input.
- * @param[in]     chunk       Input, prefixed by the dictionary content when one is active.
- * @param[in]     src_sz      Size of @p chunk, that prefix included.
- * @param[out]    dst         Destination buffer.
- * @param[in]     dst_cap     Output size to fill, the checksum included when enabled.
- * @param[in]     block_index Checksum seed.
- * @param[out]    consumed    Input bytes the block holds, the prefix excluded.
- * @return Bytes written (> 0), or a negative @ref zxc_error_t.
+ * @brief Fixed-output twin of zxc_compress_chunk_wrapper(): parses all of
+ *        @p chunk, then writes its longest cut that fits, or a RAW block.
  */
 // cppcheck-suppress unusedFunction
 int zxc_compress_chunk_destsize(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT chunk,
@@ -2930,11 +2889,8 @@ int zxc_compress_chunk_destsize(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRIC
         zxc_destsize_search(ctx, pak, n_seq, n_lit, n_ext, cap, &best_sz, &rc);
     if (UNLIKELY(rc != ZXC_OK)) return rc;
 
-    // No compressed cut beats a RAW block. On match-poor data the lazy parser
-    // strides further the longer it finds nothing, then scans the last stretch
-    // of its input densely; that tail can still shrink a block just above the
-    // capacity, as zxc_compress_block() would find, while a longer input
-    // leaves it past any cut that fits. One more parse, only here.
+    // No cut beats RAW: on match-poor data the lazy parser's stride differs
+    // with the input size, so retry on an input just above what RAW holds.
     const size_t near = raw_fit + raw_fit / 128 + 1;
     if (best.in <= raw_fit && avail > near) {
         n_seq = 0;
@@ -2947,12 +2903,11 @@ int zxc_compress_chunk_destsize(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRIC
         if (UNLIKELY(rc != ZXC_OK)) return rc;
     }
 
-    // RAW holds raw_fit bytes in ZXC_BLOCK_HEADER_SIZE + raw_fit. When all the
-    // input fits either way (best.in == avail == raw_fit), the smaller wins.
+    // Same rule as zxc_compress_chunk_wrapper(): keep a cut only if it beats RAW.
     size_t w = 0;
     size_t in;
     int res;
-    if (best.in > raw_fit || (best.in == avail && best_sz < ZXC_BLOCK_HEADER_SIZE + avail)) {
+    if (best.in > raw_fit || (best.in == raw_fit && best_sz < best.in)) {
         res = pak ? zxc_pak_emit(ctx, best.seq, best.lit, best.extras, dst, cap, &w)
                   : zxc_spl_emit(ctx, best.seq, best.lit, best.extras, best.max_off, dst, cap, &w);
         in = best.in;
