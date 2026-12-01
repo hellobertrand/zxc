@@ -427,6 +427,40 @@ ZXC_EXPORT int64_t zxc_compress_block(zxc_cctx* cctx, const void* src, size_t sr
                                       size_t dst_capacity);
 
 /**
+ * @brief Compresses as much of @p src as fits in @p dst_capacity bytes into a
+ *        single block: fixed-output compression.
+ *
+ * Same format as zxc_compress_block(); decode with zxc_decompress_block(),
+ * @p *src_size being the decompressed size. A call costs about one
+ * zxc_compress_block() of 3x @p dst_capacity of input (2x at levels 1-2, plus
+ * a level-5 pre-pass at levels 6-7), a few more on highly compressible data.
+ * The output depends only on the arguments and the context's parameters.
+ *
+ * A RAW block is written unless a compressed one holds more input, or as much
+ * in fewer bytes, as with zxc_compress_block(). An enabled checksum counts
+ * within @p dst_capacity. A heap context may grow up to
+ * min(@p *src_size, @ref ZXC_BLOCK_SIZE_MAX) (see zxc_estimate_cctx_memory()).
+ *
+ * @param[in,out] cctx         Reusable compression context; its dictionary applies.
+ * @param[in]     src          Source data.
+ * @param[in,out] src_size     In: bytes available in @p src, clamped to
+ *                             @ref ZXC_BLOCK_SIZE_MAX or a static context's
+ *                             block size. Out, on success: bytes the block holds.
+ * @param[out]    dst          Destination buffer.
+ * @param[in]     dst_capacity Maximum block size.
+ *
+ * @note @p src and @p dst must not overlap (same contract as memcpy).
+ *
+ * @return Compressed block size (> 0, at most @p dst_capacity), or a negative
+ *         @ref zxc_error_t: @ref ZXC_ERROR_NULL_INPUT on a NULL pointer or a
+ *         zero size; @ref ZXC_ERROR_DST_TOO_SMALL when @p dst_capacity cannot
+ *         hold a block header plus one byte (plus a checksum when enabled);
+ *         @ref ZXC_ERROR_MEMORY when growing the context's buffers fails.
+ */
+ZXC_EXPORT int64_t zxc_compress_block_destsize(zxc_cctx* cctx, const void* src, size_t* src_size,
+                                               void* dst, size_t dst_capacity);
+
+/**
  * @brief Decompresses a single block produced by zxc_compress_block().
  *
  * One format-conformant block per call: @p dst_capacity must not exceed
@@ -506,7 +540,7 @@ ZXC_EXPORT int64_t zxc_decompress_block_safe(zxc_dctx* dctx, const void* src, co
  *
  * @param[in] src_size  Block size: @ref ZXC_C_BLOCK_SIZE for zxc_compress_cctx();
  *                      the larger of it and the largest input for
- *                      zxc_compress_block().
+ *                      zxc_compress_block() or zxc_compress_block_destsize().
  * @param[in] level     Compression level (1..7).
  * @param[in] dict_size Size of the attached dictionary, or 0.
  * @return Estimated peak cctx memory in bytes, or 0 if @p src_size is 0 or too
