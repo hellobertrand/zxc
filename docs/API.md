@@ -773,6 +773,55 @@ invalid block size, a level a static workspace cannot serve, or a dictionary
 on a static context are refused earlier, by the setter that would install them
 (§9).
 
+### `zxc_compress_block_destsize`
+
+```c
+ZXC_EXPORT int64_t zxc_compress_block_destsize(
+    zxc_cctx*   cctx,
+    const void* src,
+    size_t*     src_size,
+    void*       dst,
+    size_t      dst_capacity
+);
+```
+
+Fixed-output compression: compresses as much of `src` as fits in
+`dst_capacity` bytes into a single block, under the same context configuration
+as `zxc_compress_block()`. On input, `*src_size` is the number of bytes
+available (anything above `ZXC_BLOCK_SIZE_MAX`, or above a static context's
+block size, is ignored); on success it holds
+the length of the prefix the block encodes, which is also its decompressed size
+for `zxc_decompress_block()` / `zxc_decompress_block_safe()`.
+
+For containers whose units have a fixed compressed size, such as a filesystem
+filling each cluster with as much data as it takes. A window of the input is
+parsed once and the staged sequence list cut to fit, the cut sized without
+writing, instead of a search compressing the input again and again. The window
+is 3× `dst_capacity` (2× at levels 1-2), so a call costs about one
+`zxc_compress_block()` of that window. At levels 6-7, whose optimal parser
+prices literals from its whole input, a cheaper level-5 pass over that window
+first estimates the cut, and the window parsed ends a little past it. When the block holds the whole window,
+larger ones are parsed, sized from the ratio seen, so data compressing better
+than that takes two or three parses; on data that hardly compresses, one more
+parse checks the input just above what a RAW block holds. The output depends
+only on the arguments and the context's parameters, never on earlier calls, so
+the same input gives the same blocks on any context (reproducible images).
+
+A RAW block is written unless a compressed one holds more input, or as much in
+fewer bytes than that input (the rule `zxc_compress_block()` follows). With
+`ZXC_C_CHECKSUM`, the 4-byte checksum counts within `dst_capacity`.
+
+The context is grown, and a dictionary copied, for the windows parsed only: up
+to `min(*src_size, ZXC_BLOCK_SIZE_MAX)` on highly compressible data, which is
+the size to budget with `zxc_estimate_cctx_memory()`.
+
+**Returns**: compressed block size (> 0, at most `dst_capacity`) on success, or
+negative `zxc_error_t`. `ZXC_ERROR_NULL_INPUT` for a NULL pointer, a zero
+`*src_size` or a zero `dst_capacity`; `ZXC_ERROR_DST_TOO_SMALL` when
+`dst_capacity` cannot hold a block header plus one byte (plus the checksum when
+enabled); `ZXC_ERROR_MEMORY` when growing the context's buffers fails.
+`*src_size` is left untouched on error.
+
 ### `zxc_decompress_block`
 
 ```c
@@ -855,7 +904,9 @@ compress blocks of `src_size` bytes at the given `level`, with a dictionary of
 `src_size` is the block size the context is carved for: `ZXC_C_BLOCK_SIZE` for
 `zxc_compress_cctx()`; for `zxc_compress_block()`, the larger of
 `ZXC_C_BLOCK_SIZE` and the largest input, since the context keeps the largest
-buffers it carved.
+buffers it carved; for `zxc_compress_block_destsize()`, the larger of
+`ZXC_C_BLOCK_SIZE` and the largest `*src_size` handed in (capped at
+`ZXC_BLOCK_SIZE_MAX`), as highly compressible data may need all of it parsed.
 
 The estimate covers all per-chunk working buffers (chain table, literals,
 sequence/token/offset/extras buffers), the fixed hash tables and match-split
@@ -2171,7 +2222,7 @@ for an identifier the loaded library predates.
 
 ## 14. Exported Symbols Summary
 
-The shared library exports **88 symbols** (verified with `nm -gU`):
+The shared library exports **89 symbols** (verified with `nm -gU`):
 
 | # | Symbol | API Layer | Header |
 |---|--------|-----------|--------|
@@ -2195,74 +2246,75 @@ The shared library exports **88 symbols** (verified with `nm -gU`):
 | 18 | `zxc_compress_block_bound` | Block | `zxc_buffer.h` |
 | 19 | `zxc_decompress_block_bound` | Block | `zxc_buffer.h` |
 | 20 | `zxc_compress_block` | Block | `zxc_buffer.h` |
-| 21 | `zxc_decompress_block` | Block | `zxc_buffer.h` |
-| 22 | `zxc_decompress_block_safe` | Block | `zxc_buffer.h` |
-| 23 | `zxc_estimate_cctx_memory` | Block | `zxc_buffer.h` |
-| 24 | `zxc_estimate_cctx_size` (deprecated) | Block | `zxc_buffer.h` |
-| 25 | `zxc_cparam_bounds` | Parameters | `zxc_opts.h` |
-| 26 | `zxc_dparam_bounds` | Parameters | `zxc_opts.h` |
-| 27 | `zxc_create_cctx` | Context | `zxc_buffer.h` |
-| 28 | `zxc_free_cctx` | Context | `zxc_buffer.h` |
-| 29 | `zxc_cctx_set_param` | Context | `zxc_buffer.h` |
-| 30 | `zxc_cctx_get_param` | Context | `zxc_buffer.h` |
-| 31 | `zxc_cctx_set_dict` | Context | `zxc_buffer.h` |
-| 32 | `zxc_cctx_set_progress` | Context | `zxc_buffer.h` |
-| 33 | `zxc_cctx_reset` | Context | `zxc_buffer.h` |
-| 34 | `zxc_compress_cctx` | Context | `zxc_buffer.h` |
-| 35 | `zxc_create_dctx` | Context | `zxc_buffer.h` |
-| 36 | `zxc_free_dctx` | Context | `zxc_buffer.h` |
-| 37 | `zxc_dctx_set_param` | Context | `zxc_buffer.h` |
-| 38 | `zxc_dctx_get_param` | Context | `zxc_buffer.h` |
-| 39 | `zxc_dctx_set_dict` | Context | `zxc_buffer.h` |
-| 40 | `zxc_dctx_set_progress` | Context | `zxc_buffer.h` |
-| 41 | `zxc_dctx_reset` | Context | `zxc_buffer.h` |
-| 42 | `zxc_decompress_dctx` | Context | `zxc_buffer.h` |
-| 43 | `zxc_decompress_inplace_dctx` | Context | `zxc_buffer.h` |
-| 44 | `zxc_static_cctx_workspace_size` | Static Context | `zxc_buffer.h` |
-| 45 | `zxc_init_static_cctx` | Static Context | `zxc_buffer.h` |
-| 46 | `zxc_static_dctx_workspace_size` | Static Context | `zxc_buffer.h` |
-| 47 | `zxc_init_static_dctx` | Static Context | `zxc_buffer.h` |
-| 48 | `zxc_stream_compress` | Streaming | `zxc_stream.h` |
-| 49 | `zxc_stream_decompress` | Streaming | `zxc_stream.h` |
-| 50 | `zxc_stream_get_decompressed_size` | Streaming | `zxc_stream.h` |
-| 51 | `zxc_stream_get_frame_info` | Streaming | `zxc_stream.h` |
-| 52 | `zxc_stream_get_last_frame_info` | Streaming | `zxc_stream.h` |
-| 53 | `zxc_cstream_create` | Push Streaming | `zxc_pstream.h` |
-| 54 | `zxc_cstream_free` | Push Streaming | `zxc_pstream.h` |
-| 55 | `zxc_cstream_compress` | Push Streaming | `zxc_pstream.h` |
-| 56 | `zxc_cstream_end` | Push Streaming | `zxc_pstream.h` |
-| 57 | `zxc_cstream_in_size` | Push Streaming | `zxc_pstream.h` |
-| 58 | `zxc_cstream_out_size` | Push Streaming | `zxc_pstream.h` |
-| 59 | `zxc_dstream_create` | Push Streaming | `zxc_pstream.h` |
-| 60 | `zxc_dstream_free` | Push Streaming | `zxc_pstream.h` |
-| 61 | `zxc_dstream_decompress` | Push Streaming | `zxc_pstream.h` |
-| 62 | `zxc_dstream_finished` | Push Streaming | `zxc_pstream.h` |
-| 63 | `zxc_dstream_in_size` | Push Streaming | `zxc_pstream.h` |
-| 64 | `zxc_dstream_out_size` | Push Streaming | `zxc_pstream.h` |
-| 65 | `zxc_seekable_open` | Seekable | `zxc_seekable.h` |
-| 66 | `zxc_seekable_open_reader` | Seekable | `zxc_seekable.h` |
-| 67 | `zxc_seekable_open_file` | Seekable | `zxc_stream.h` |
-| 68 | `zxc_seekable_get_num_blocks` | Seekable | `zxc_seekable.h` |
-| 69 | `zxc_seekable_get_decompressed_size` | Seekable | `zxc_seekable.h` |
-| 70 | `zxc_seekable_get_block_comp_size` | Seekable | `zxc_seekable.h` |
-| 71 | `zxc_seekable_get_block_decomp_size` | Seekable | `zxc_seekable.h` |
-| 72 | `zxc_seekable_decompress_range` | Seekable | `zxc_seekable.h` |
-| 73 | `zxc_seekable_decompress_range_mt` | Seekable | `zxc_seekable.h` |
-| 74 | `zxc_seekable_set_dict` | Seekable | `zxc_seekable.h` |
-| 75 | `zxc_seekable_set_checksum` | Seekable | `zxc_seekable.h` |
-| 76 | `zxc_seekable_free` | Seekable | `zxc_seekable.h` |
-| 77 | `zxc_write_seek_table` | Seekable | `zxc_seekable.h` |
-| 78 | `zxc_seek_table_size` | Seekable | `zxc_seekable.h` |
-| 79 | `zxc_dict_train` | Dictionary | `zxc_dict.h` |
-| 80 | `zxc_dict_train_content` | Dictionary | `zxc_dict.h` |
-| 81 | `zxc_dict_train_huf` | Dictionary | `zxc_dict.h` |
-| 82 | `zxc_dict_compute_id` | Dictionary | `zxc_dict.h` |
-| 83 | `zxc_dict_save` | Dictionary | `zxc_dict.h` |
-| 84 | `zxc_dict_load` | Dictionary | `zxc_dict.h` |
-| 85 | `zxc_dict_huf` | Dictionary | `zxc_dict.h` |
-| 86 | `zxc_dict_read_id` | Dictionary | `zxc_dict.h` |
-| 87 | `zxc_dict_save_bound` | Dictionary | `zxc_dict.h` |
-| 88 | `zxc_error_name` | Error | `zxc_error.h` |
+| 21 | `zxc_compress_block_destsize` | Block | `zxc_buffer.h` |
+| 22 | `zxc_decompress_block` | Block | `zxc_buffer.h` |
+| 23 | `zxc_decompress_block_safe` | Block | `zxc_buffer.h` |
+| 24 | `zxc_estimate_cctx_memory` | Block | `zxc_buffer.h` |
+| 25 | `zxc_estimate_cctx_size` (deprecated) | Block | `zxc_buffer.h` |
+| 26 | `zxc_cparam_bounds` | Parameters | `zxc_opts.h` |
+| 27 | `zxc_dparam_bounds` | Parameters | `zxc_opts.h` |
+| 28 | `zxc_create_cctx` | Context | `zxc_buffer.h` |
+| 29 | `zxc_free_cctx` | Context | `zxc_buffer.h` |
+| 30 | `zxc_cctx_set_param` | Context | `zxc_buffer.h` |
+| 31 | `zxc_cctx_get_param` | Context | `zxc_buffer.h` |
+| 32 | `zxc_cctx_set_dict` | Context | `zxc_buffer.h` |
+| 33 | `zxc_cctx_set_progress` | Context | `zxc_buffer.h` |
+| 34 | `zxc_cctx_reset` | Context | `zxc_buffer.h` |
+| 35 | `zxc_compress_cctx` | Context | `zxc_buffer.h` |
+| 36 | `zxc_create_dctx` | Context | `zxc_buffer.h` |
+| 37 | `zxc_free_dctx` | Context | `zxc_buffer.h` |
+| 38 | `zxc_dctx_set_param` | Context | `zxc_buffer.h` |
+| 39 | `zxc_dctx_get_param` | Context | `zxc_buffer.h` |
+| 40 | `zxc_dctx_set_dict` | Context | `zxc_buffer.h` |
+| 41 | `zxc_dctx_set_progress` | Context | `zxc_buffer.h` |
+| 42 | `zxc_dctx_reset` | Context | `zxc_buffer.h` |
+| 43 | `zxc_decompress_dctx` | Context | `zxc_buffer.h` |
+| 44 | `zxc_decompress_inplace_dctx` | Context | `zxc_buffer.h` |
+| 45 | `zxc_static_cctx_workspace_size` | Static Context | `zxc_buffer.h` |
+| 46 | `zxc_init_static_cctx` | Static Context | `zxc_buffer.h` |
+| 47 | `zxc_static_dctx_workspace_size` | Static Context | `zxc_buffer.h` |
+| 48 | `zxc_init_static_dctx` | Static Context | `zxc_buffer.h` |
+| 49 | `zxc_stream_compress` | Streaming | `zxc_stream.h` |
+| 50 | `zxc_stream_decompress` | Streaming | `zxc_stream.h` |
+| 51 | `zxc_stream_get_decompressed_size` | Streaming | `zxc_stream.h` |
+| 52 | `zxc_stream_get_frame_info` | Streaming | `zxc_stream.h` |
+| 53 | `zxc_stream_get_last_frame_info` | Streaming | `zxc_stream.h` |
+| 54 | `zxc_cstream_create` | Push Streaming | `zxc_pstream.h` |
+| 55 | `zxc_cstream_free` | Push Streaming | `zxc_pstream.h` |
+| 56 | `zxc_cstream_compress` | Push Streaming | `zxc_pstream.h` |
+| 57 | `zxc_cstream_end` | Push Streaming | `zxc_pstream.h` |
+| 58 | `zxc_cstream_in_size` | Push Streaming | `zxc_pstream.h` |
+| 59 | `zxc_cstream_out_size` | Push Streaming | `zxc_pstream.h` |
+| 60 | `zxc_dstream_create` | Push Streaming | `zxc_pstream.h` |
+| 61 | `zxc_dstream_free` | Push Streaming | `zxc_pstream.h` |
+| 62 | `zxc_dstream_decompress` | Push Streaming | `zxc_pstream.h` |
+| 63 | `zxc_dstream_finished` | Push Streaming | `zxc_pstream.h` |
+| 64 | `zxc_dstream_in_size` | Push Streaming | `zxc_pstream.h` |
+| 65 | `zxc_dstream_out_size` | Push Streaming | `zxc_pstream.h` |
+| 66 | `zxc_seekable_open` | Seekable | `zxc_seekable.h` |
+| 67 | `zxc_seekable_open_reader` | Seekable | `zxc_seekable.h` |
+| 68 | `zxc_seekable_open_file` | Seekable | `zxc_stream.h` |
+| 69 | `zxc_seekable_get_num_blocks` | Seekable | `zxc_seekable.h` |
+| 70 | `zxc_seekable_get_decompressed_size` | Seekable | `zxc_seekable.h` |
+| 71 | `zxc_seekable_get_block_comp_size` | Seekable | `zxc_seekable.h` |
+| 72 | `zxc_seekable_get_block_decomp_size` | Seekable | `zxc_seekable.h` |
+| 73 | `zxc_seekable_decompress_range` | Seekable | `zxc_seekable.h` |
+| 74 | `zxc_seekable_decompress_range_mt` | Seekable | `zxc_seekable.h` |
+| 75 | `zxc_seekable_set_dict` | Seekable | `zxc_seekable.h` |
+| 76 | `zxc_seekable_set_checksum` | Seekable | `zxc_seekable.h` |
+| 77 | `zxc_seekable_free` | Seekable | `zxc_seekable.h` |
+| 78 | `zxc_write_seek_table` | Seekable | `zxc_seekable.h` |
+| 79 | `zxc_seek_table_size` | Seekable | `zxc_seekable.h` |
+| 80 | `zxc_dict_train` | Dictionary | `zxc_dict.h` |
+| 81 | `zxc_dict_train_content` | Dictionary | `zxc_dict.h` |
+| 82 | `zxc_dict_train_huf` | Dictionary | `zxc_dict.h` |
+| 83 | `zxc_dict_compute_id` | Dictionary | `zxc_dict.h` |
+| 84 | `zxc_dict_save` | Dictionary | `zxc_dict.h` |
+| 85 | `zxc_dict_load` | Dictionary | `zxc_dict.h` |
+| 86 | `zxc_dict_huf` | Dictionary | `zxc_dict.h` |
+| 87 | `zxc_dict_read_id` | Dictionary | `zxc_dict.h` |
+| 88 | `zxc_dict_save_bound` | Dictionary | `zxc_dict.h` |
+| 89 | `zxc_error_name` | Error | `zxc_error.h` |
 
 No internal symbols leak into the public ABI. FMV dispatch variants
 (`_default`, `_neon32`, `_avx2`, `_avx512`) are compiled with
