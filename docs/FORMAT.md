@@ -692,12 +692,17 @@ decode-time premium and takes the minimum.
 Three further encoder-side choices are named here only because they are
 easily mistaken for wire requirements. The reference encoder nudges
 fitted code lengths toward a flatter tree at levels 6-7. At levels 1-5
-it may refuse matches closer than 32 bytes. At levels 3-5 it may re-emit
-a match longer than 19 bytes, which a SPL token would otherwise escape
-to an Extras varint, as a chain of inline matches of at most 19 bytes at
-the same offset, so that the decoder never takes that escape; it does so
-within a per-level cap, and only in blocks where the escape looks poorly
-predicted. These choices change which sequences an encoder emits, never
+it may refuse matches closer than 32 bytes. It may also re-emit a match
+longer than 19 bytes, which a SPL token would otherwise escape to an
+Extras varint, as a chain of inline matches of at most 19 bytes at the
+same offset, so that the decoder never takes that escape. By default it
+does so at levels 3-5, within a cap, and only in blocks where the escape
+looks poorly predicted. When asked to favor decode speed, it does so at
+levels 3-7 for every such match of up to 128 bytes at an offset of at
+least 32 bytes, shortest first, within a budget on the block's growth,
+so that data which compresses very well keeps most of its long matches
+whole. Levels 1-2 (PAK) never split. These choices change which
+sequences an encoder emits, never
 how they are encoded. The nudged lengths remain an ordinary canonical,
 Kraft-exact code, the result is an ordinary SPL or PAK block, and none
 of the choices is observable on the wire.
