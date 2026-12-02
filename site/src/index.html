@@ -67,6 +67,14 @@
   <li><strong>Documented format.</strong> The <a href="/docs/format/">wire format</a> (version {{FORMAT_VERSION}}) is specified in full, and public conformance vectors let others write independent decoders.</li>
 </ul>
 
+<h2 id="used-by">Used by</h2>
+
+<ul>
+  <li><a href="https://clickhouse.com/docs/reference/statements/create/table/codec">ClickHouse</a>, as the column codec <code>CODEC(ZXC)</code> (beta).</li>
+</ul>
+
+<p>If you use ZXC in a project, please say so in <a href="https://github.com/hellobertrand/zxc/discussions">GitHub Discussions</a>.</p>
+
 <h2 id="levels">Compression levels</h2>
 
 <p>Seven levels trade compression time for size. Decompression stays in the multi-GB/s range at every level. Level 3 is the default.</p>
@@ -79,7 +87,7 @@
 
 <h2 id="benchmarks">Benchmarks</h2>
 
-<p>ZXC is included in the two main open-source compression benchmark suites, <a href="https://github.com/inikep/lzbench">lzbench</a> and <a href="https://github.com/powturbo/TurboBench">TurboBench</a>, so the figures below can be reproduced with either tool alongside more than 70 other codecs. Benchmarks also run on every commit on x86_64 and ARM64 machines; see the <a href="https://github.com/hellobertrand/zxc/actions/workflows/benchmark.yml">latest results</a>.</p>
+<p>ZXC is included in the two main open-source compression benchmark suites, <a href="https://github.com/inikep/lzbench">lzbench</a> and <a href="https://github.com/powturbo/TurboBench">TurboBench</a>, so the figures below can be reproduced with either tool alongside more than 70 other codecs. Benchmarks also run on every commit on x86_64 and ARM64 machines; see the <a href="https://github.com/hellobertrand/zxc/actions/workflows/benchmark.yml">latest results</a>. The published figures are available as <a href="/benchmarks.json">JSON</a>.</p>
 
 <figure class="pareto">
   <a href="/assets/figures/bench-pareto-decompression.svg"><img src="/assets/figures/bench-pareto-decompression.svg" width="960" height="846" alt="Compression ratio against decompression speed for ZXC, LZ4, Zstandard, LZAV, Snappy and zlib, with the Pareto frontier, one panel per processor: Apple M3, Google Axion, AMD EPYC 9B45 and AMD EPYC 7B13. Every ZXC level sits on the frontier." loading="lazy"></a>
@@ -132,7 +140,7 @@
 <p>Which version each distribution currently ships is tracked by <a href="https://repology.org/project/zxc/versions">Repology</a>:</p>
 <p class="repology"><a href="https://repology.org/project/zxc/versions"><img src="https://repology.org/badge/vertical-allrepos/zxc.svg" referrerpolicy="no-referrer" alt="Packaging status of ZXC across distributions and package managers, from Repology." loading="lazy"></a></p>
 
-<p>To build from source you need CMake 3.14 or later and a C17 compiler (GCC, Clang or MSVC):</p>
+<p>To build from source you need CMake 3.21 or later and a C17 compiler (GCC, Clang or MSVC):</p>
 <pre class="code" data-lang="sh"><code>git clone https://github.com/hellobertrand/zxc.git
 cd zxc
 cmake -B build -DCMAKE_BUILD_TYPE=Release
@@ -184,7 +192,7 @@ zxc_free_dctx(d);</code></pre>
 
 <h2 id="bindings">Language bindings</h2>
 
-<p>The official bindings are maintained in the main repository and released with the library. They are published as <code>zxc-compress</code>, because the name <code>zxc</code> is taken on some registries.</p>
+<p>The official bindings are maintained in the main repository and released with the library. Those on crates.io, PyPI and npm are published as <code>zxc-compress</code>, because the name <code>zxc</code> is taken on some registries, and as <code>zxc-wasm</code> for WebAssembly.</p>
 
 <div class="table-scroll">
 <table>
@@ -194,7 +202,7 @@ zxc_free_dctx(d);</code></pre>
     <tr><td>Python</td><td><code>pip install zxc-compress</code></td><td><a href="https://pypi.org/project/zxc-compress">PyPI</a></td></tr>
     <tr><td>Node.js</td><td><code>npm install zxc-compress</code></td><td><a href="https://www.npmjs.com/package/zxc-compress">npm</a></td></tr>
     <tr><td>Go</td><td><code>go get github.com/hellobertrand/zxc/bindings/go</code></td><td><a href="https://github.com/hellobertrand/zxc/tree/main/bindings/go">source</a></td></tr>
-    <tr><td>WebAssembly</td><td>build with Emscripten</td><td><a href="https://github.com/hellobertrand/zxc/tree/main/bindings/wasm">source</a></td></tr>
+    <tr><td>WebAssembly</td><td><code>npm install zxc-wasm</code></td><td><a href="https://www.npmjs.com/package/zxc-wasm">npm</a></td></tr>
   </tbody>
 </table>
 </div>

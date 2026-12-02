@@ -61,9 +61,11 @@ and `src/_headers` (response headers, cache lifetimes).
 
 | To change | Edit |
 | --- | --- |
-| Benchmark figure, tables, levels table | `site/src/data/benchmarks.json` |
+| Benchmark figure, tables, levels table, `/benchmarks.json` | `site/src/data/benchmarks.json` |
 | Landing page copy | `site/src/index.html` |
+| `/llms.txt` | `site/src/llms.txt` |
 | Docs pages and their order | the Markdown in `docs/`, and the `DOCS` list in `build.mjs` |
 | Header, footer, `<head>` | `header()`, `footer()`, `layout()` in `build.mjs` |
 | Styles | `site/src/assets/site.css` (dark theme included) |
+| Icon | `src/assets/favicon.svg` and, for browsers without SVG icons, `favicon.ico` (16, 32 and 48 pixels) |
 | Social preview image | `tools/og.html`, then `python3 tools/render-images.py` |

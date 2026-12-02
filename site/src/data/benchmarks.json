@@ -4,6 +4,8 @@
   "corpus": "silesia.tar",
   "corpusBytes": 211947520,
   "tool": "lzbench 2.4.1",
+  "method": "MOREFLAGS=\"-march=native\", 512 KB blocks, checksums off, one thread",
+  "columns": ["codec", "compression MB/s", "decompression MB/s", "compressed size % of input"],
   "tiers": [
     { "id": "fast",    "name": "Fast",    "zxc": "zxc -1", "rival": "lz4 --fast -17" },
     { "id": "default", "name": "Default", "zxc": "zxc -3", "rival": "lz4" },

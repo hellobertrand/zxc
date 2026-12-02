@@ -381,7 +381,8 @@ function layout({ title, description, urlPath, body, active, jsonLd }) {
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="data:,">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:ital,wght@0,400;0,700;1,400&family=Noto+Sans+Mono:wght@400;700&display=swap">
@@ -501,7 +502,7 @@ const LEVEL_INFO = [
   [4, "Balanced", "General use, a little denser"],
   [5, "Compact", "Embedded and firmware"],
   [6, "Density", "Archives and read-mostly data; beats LZ4HC on both axes"],
-  [7, "Ultra", "When size dominates; smaller than zstd -1, decodes about 2&times; faster"],
+  [7, "Ultra", "When size dominates; smaller than zstd -1, decodes 2.2&times; to 2.9&times; faster"],
 ];
 
 function renderLevels(bench) {
@@ -514,6 +515,21 @@ function renderLevels(bench) {
     <thead><tr><th scope="col">Level</th><th scope="col">Name</th><th scope="col">Suited for</th><th scope="col" class="num">Size %</th><th scope="col" class="num">Decode MB/s</th><th scope="col" class="num">Encode MB/s</th></tr></thead>
     <tbody>${rows}</tbody>
   </table></div>`;
+}
+
+/** llms.txt: the whole documentation index and the first processor's results, as Markdown. */
+function renderLlms(template, bench, entries, version, formatVersion) {
+  const cpu = bench.cpus[0];
+  const rows = cpu.rows.map(([name, comp, dec, ratio]) => `| ${name} | ${fmt(comp)} | ${fmt(dec)} | ${ratio.toFixed(2)} |`);
+  const table = [
+    `${bench.corpus} on ${cpu.detail}; ${bench.tool}, zxc ${bench.zxcVersion}, single thread. Other processors: [benchmarks.json](${SITE_URL}/benchmarks.json).`,
+    "", "| Codec | Compression MB/s | Decompression MB/s | Size % |", "| --- | --- | --- | --- |", ...rows].join("\n");
+  const docs = entries.map((d) => `- [${d.title}](${SITE_URL}${d.href}): ${d.blurb}`).join("\n");
+  return template
+    .replaceAll("{{VERSION}}", version)
+    .replaceAll("{{FORMAT_VERSION}}", formatVersion)
+    .replace("{{DOCS}}", () => docs)
+    .replace("{{BENCH}}", () => table);
 }
 
 // ---------------------------------------------------------------------------
@@ -620,6 +636,7 @@ async function build() {
   // Static assets
   await cp(path.join(SRC, "assets"), path.join(OUT, "assets"), { recursive: true });
   await cp(path.join(SRC, "_headers"), path.join(OUT, "_headers"));
+  await cp(path.join(SRC, "assets/favicon.ico"), path.join(OUT, "favicon.ico"));
   if (existsSync(path.join(REPO, "docs/images"))) {
     await cp(path.join(REPO, "docs/images"), path.join(OUT, "docs/images"), { recursive: true });
   }
@@ -717,6 +734,10 @@ ${lists}
     `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
     pages.map((p) => `  <url><loc>${SITE_URL}${p}</loc><lastmod>${today}</lastmod></url>`).join("\n") +
     `\n</urlset>\n`);
+  await writeFile(path.join(OUT, "llms.txt"),
+    renderLlms(await readFile(path.join(SRC, "llms.txt"), "utf8"), bench, entries, version, formatVersion));
+  const { _comment, ...benchData } = bench;
+  await writeFile(path.join(OUT, "benchmarks.json"), JSON.stringify(benchData, null, 2) + "\n");
   await writeFile(path.join(OUT, "robots.txt"), `User-agent: *\nAllow: /\n\nSitemap: ${SITE_URL}/sitemap.xml\n`);
 
   console.log(`built ${pages.length} pages for ZXC ${version} (format v${formatVersion}) in ${Date.now() - t0} ms -> ${path.relative(process.cwd(), OUT) || "."}`);
@@ -726,7 +747,7 @@ ${lists}
 // Local preview server (no dependency)
 // ---------------------------------------------------------------------------
 const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml",
-  ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".xml": "application/xml", ".txt": "text/plain" };
+  ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".xml": "application/xml", ".txt": "text/plain; charset=utf-8", ".ico": "image/x-icon" };
 
 function serve(port = Number(process.env.PORT) || 8080) {
   createServer(async (req, res) => {

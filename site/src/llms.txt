@@ -1,0 +1,49 @@
+# ZXC
+
+> ZXC (libzxc) is a lossless compression library in C (C17, no dependencies, BSD 3-Clause) for data that is compressed once and read many times. The encoder does the work, so that decompression runs at several GB/s on ARM and x86. Current release: {{VERSION}}. Wire format: version {{FORMAT_VERSION}}.
+
+## When to use it
+
+- Firmware and OTA images, game assets, application bundles, packages, read-heavy storage.
+- Levels 1 to 7, default 3. Levels 1 to 6 decode faster than the LZ4 mode of matching ratio; level 7 is smaller than `zstd -1` and decodes 2.2 to 2.9 times faster.
+- Prefer LZ4 or Zstandard when compression speed matters: levels 6 and 7 compress at about 10 MB/s.
+- Prefer Zstandard when the size decides, for example below 0.4 to 0.6 GB/s of link bandwidth.
+
+## C API
+
+```c
+#include "zxc.h"
+
+size_t bound = zxc_compress_bound(src_size);
+int64_t csize = zxc_compress(src, src_size, dst, bound, ZXC_LEVEL_DEFAULT);
+int64_t n = zxc_decompress(dst, csize, out, out_cap);
+if (n < 0) fprintf(stderr, "zxc: %s\n", zxc_error_name((int)n));
+```
+
+- Sizes are returned as `int64_t`; a negative value is a `zxc_error_t`. Test it before converting to `size_t`.
+- `zxc_get_decompressed_size()` returns 0 for an invalid archive as well as an empty one.
+- Checksums are off by default on both sides, and `zxc_decompress()` never verifies them: set `ZXC_C_CHECKSUM` on a `zxc_cctx`, then `ZXC_D_CHECKSUM` on a `zxc_dctx`.
+- Seek tables, dictionaries, checksums and block size are set on a context (`zxc_cctx_set_param()`, `zxc_cctx_set_dict()`). Setters refuse an out-of-range value, they do not clamp; 0 restores the default.
+- Use one context per thread. The buffer, block and push APIs are single-threaded; only the `FILE*` API (`zxc_stream_compress()`, `zxc_stream_decompress()`) and `zxc_seekable_decompress_range_mt()` start worker threads.
+- `src` and `dst` must not overlap. To decode in a single buffer, use `zxc_decompress_inplace()` with `zxc_decompress_inplace_bound()`.
+- Random access needs a seek table (`ZXC_C_SEEKABLE`, or `zxc -S`), then `zxc_seekable_open()` and `zxc_seekable_decompress_range()`.
+- The block API (`zxc_compress_block()`) writes no file framing: `zxc_decompress()` and the CLI cannot read its output.
+- An archive made with a dictionary decodes only with the same dictionary.
+
+## Command line
+
+`zxc -5 FILE`, `zxc -d FILE.zxc`, `zxc -S` (seek table), `zxc --train` (dictionary), `zxc -b FILE` (benchmark), `tar -I 'zxc -5' -cf out.tar.zxc DIR`.
+
+## Install
+
+- C: `apt install libzxc-dev`, `brew install zxc`, `vcpkg install zxc`, Conan `zxc/[*]`; CMake target `zxc::zxc_lib`, pkg-config `libzxc`.
+- Rust: `cargo add zxc-compress`. Python: `pip install zxc-compress`. Node.js: `npm install zxc-compress`. WebAssembly: `npm install zxc-wasm`. Go: `go get github.com/hellobertrand/zxc/bindings/go`.
+
+## Documentation
+
+{{DOCS}}
+- [Source code](https://github.com/hellobertrand/zxc)
+
+## Benchmarks
+
+{{BENCH}}
