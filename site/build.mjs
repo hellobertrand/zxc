@@ -295,7 +295,7 @@ const ASSET_V = { css: "", js: "" };
 const META = { version: "", releaseDate: "", stars: null };
 
 // ---------------------------------------------------------------------------
-// Page chrome (GNU-style masthead, navigation bar and footer)
+// Page chrome (masthead with navigation, footer)
 // ---------------------------------------------------------------------------
 const NAV = [
   ["/", "About"],
@@ -307,7 +307,7 @@ const NAV = [
   ["/#help", "Help"],
 ];
 
-// One plain sentence, GNU style, with the GitHub star count: no button, no badge.
+// One plain sentence with the GitHub star count.
 // The count is refreshed by site.js and hidden until known, so the line reads fine without it.
 function starCount() {
   const n = META.stars === null ? "" : META.stars.toLocaleString("en-US");
@@ -321,13 +321,10 @@ function header(active) {
   return `<a class="skip" href="#main">Skip to content</a>
 <header class="masthead">
   <div class="inner">
-    <div>
-      <p class="site-name"><a href="/">ZXC</a></p>
-      <p class="site-tag">High-performance lossless compression, built for ultra-fast decode</p>
-    </div>
+    <p class="site-name"><a href="/"><img src="/assets/favicon.svg" width="28" height="28" alt="">ZXC</a></p>
+    <nav class="navbar" aria-label="Main"><ul>${links}</ul></nav>
     <p class="site-stars"><a class="github-button" href="${GH}" data-color-scheme="no-preference: light; light: light; dark: dark;" data-icon="octicon-star" data-show-count="true" aria-label="Star hellobertrand/zxc on GitHub">Star</a></p>
   </div>
-  <nav class="navbar" aria-label="Main"><ul>${links}</ul></nav>
 </header>`;
 }
 
@@ -336,6 +333,8 @@ function footer() {
   return `<footer class="footer">
   <div class="inner">
     <p><a href="#main">Back to top</a></p>
+    <p><a href="${GH}/security/policy">Security policy</a></p>
+    <p>Machine-readable: <a href="/llms.txt">llms.txt</a>, <a href="/benchmarks.json">benchmarks.json</a></p>
     <p>Copyright &copy; 2025 Bertrand Lebonnois and contributors.</p>
     <p>ZXC is free software, released under the BSD 3-Clause License. This site is generated from the <a href="${GH}">zxc repository</a>; please report problems with it on the <a href="${GH}/issues">issue tracker</a>.</p>
     <p>Updated: ${today} (ZXC ${esc(META.version)})</p>
@@ -349,15 +348,16 @@ function docBody(doc, { html, toc, title }, version) {
   const t = esc(title || doc.title);
   const meta = `<p class="doc-meta">ZXC ${esc(version)}. Generated from <a href="${GH}/blob/${BRANCH}/${doc.file}"><code>${esc(doc.file)}</code></a>; corrections are welcome as <a href="${GH}/edit/main/${doc.file}">pull requests</a>. ${starCount()}</p>`;
   const contents = doc.slug === "changelog" ? "" : contentsBlock(toc);
-  return `<div class="inner prose">
-${nodeNav(doc)}
-<hr>
+  const pagesNav = DOCS.map((d) => `<li><a href="/docs/${d.slug}/"${d === doc ? ' aria-current="page"' : ""}>${esc(d.title)}</a></li>`).join("");
+  return `<div class="inner doc">
+<aside class="side"><nav class="pages" aria-label="Documentation"><ul>${pagesNav}</ul></nav>${contents}</aside>
+<article class="prose">
 <h1>${t}</h1>
 ${meta}
-${contents}
 ${html}
 <hr>
 ${nodeNav(doc)}
+</article>
 </div>`;
 }
 
@@ -383,9 +383,6 @@ function layout({ title, description, urlPath, body, active, jsonLd }) {
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:ital,wght@0,400;0,700;1,400&family=Noto+Sans+Mono:wght@400;700&display=swap">
 <link rel="stylesheet" href="/assets/site.css?v=${ASSET_V.css}">
 <script src="/assets/site.js?v=${ASSET_V.js}" defer></script>
 <script src="https://buttons.github.io/buttons.js" async defer></script>
@@ -478,6 +475,19 @@ function renderFigure(bench) {
   </figure>`;
 }
 
+/** Headline figures of the landing page, from the first processor's results. */
+function renderHeroFacts(bench) {
+  const cpu = bench.cpus[0];
+  const L = benchLookup(cpu);
+  const zxc = L.get("zxc -3"), lz4 = L.get("lz4");
+  const facts = [
+    [`${(zxc.dec / lz4.dec).toFixed(2)}&times;`, `the decompression speed of LZ4, at level 3 on ${esc(cpu.label)}`],
+    [`${(zxc.dec / 1000).toFixed(0)} GB/s`, `decompressed on one thread, at level 3 on ${esc(cpu.label)}`],
+    [`${zxc.ratio.toFixed(2)}&#8239;%`, `of the original size at level 3, against ${lz4.ratio.toFixed(2)}&#8239;% for LZ4`],
+  ];
+  return `<dl class="facts">${facts.map(([n, t]) => `<div><dt>${n}</dt><dd>${t}</dd></div>`).join("")}</dl>`;
+}
+
 function renderBenchTables(bench) {
   return bench.cpus.map((c, i) => {
     const rows = c.rows.map(([name, comp, dec, ratio]) => {
@@ -553,7 +563,7 @@ function contentsBlock(toc) {
     else if (items.length) items[items.length - 1].kids.push(t);
   }
   const li = (t) => `<li><a href="#${esc(t.id)}">${esc(t.text)}</a>${t.kids && t.kids.length ? `<ul>${t.kids.map(li).join("")}</ul>` : ""}</li>`;
-  return `<div class="contents" id="contents"><h2>Table of Contents</h2><ul>${items.map(li).join("")}</ul></div>`;
+  return `<div class="contents" id="contents"><h2>On this page</h2><ul>${items.map(li).join("")}</ul></div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -653,6 +663,7 @@ async function build() {
     .replaceAll("{{BENCH_TOOL}}", esc(bench.tool))
     .replaceAll("{{RELEASE_DATE}}", releaseDate ? `, released on ${releaseDate}` : "")
     .replaceAll("{{STARS}}", () => starCount())
+    .replace("{{HERO_FACTS}}", () => renderHeroFacts(bench))
     .replace("{{BENCH_FIGURE}}", () => renderFigure(bench))
     .replace("{{BENCH_TABLES}}", () => renderBenchTables(bench))
     .replace("{{LEVELS_TABLE}}", () => renderLevels(bench));
@@ -699,11 +710,11 @@ async function build() {
     pages.push(DOXYGEN.href);
   }
 
-  // Docs index, grouped like a GNU manual directory
+  // Docs index, by group
   const groups = [...new Set(entries.map((d) => d.group))];
   const lists = groups.map((g) => `<h2>${esc(g)}</h2>
 <dl class="doclist">
-${entries.filter((d) => d.group === g).map((d) => `  <dt><a href="${d.href}"${d.newTab ? ' target="_blank" rel="noopener"' : ""}>${esc(d.title)}</a></dt>\n  <dd>${esc(d.blurb)}</dd>`).join("\n")}
+${entries.filter((d) => d.group === g).map((d) => `  <div><dt><a href="${d.href}"${d.newTab ? ' target="_blank" rel="noopener"' : ""}>${esc(d.title)}</a></dt>\n  <dd>${esc(d.blurb)}</dd></div>`).join("\n")}
 </dl>`).join("\n");
   await write("/docs/", layout({
     title: "Documentation",

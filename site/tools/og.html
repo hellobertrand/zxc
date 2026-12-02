@@ -2,30 +2,30 @@
 <!-- Source for src/assets/og.png (1200x630).
      Regenerate with: python3 tools/render-images.py (needs Playwright + Chromium). -->
 <html><head><meta charset="utf-8">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;700&family=Noto+Sans+Mono&display=swap">
 <style>
+@font-face { font-family: "Roboto"; font-weight: 100 900; src: url("../src/assets/fonts/roboto-latin-wght-normal.woff2") format("woff2"); }
+@font-face { font-family: "Roboto Mono"; font-weight: 100 700; src: url("../src/assets/fonts/roboto-mono-latin-wght-normal.woff2") format("woff2"); }
 html, body { margin: 0; }
-body { width: 1200px; height: 630px; box-sizing: border-box; background: #fff; color: #1a1a1a;
-  font-family: "Noto Sans", Arial, sans-serif; padding: 64px 80px; }
-.name { font-size: 72px; font-weight: bold; line-height: 1; }
-.tag { font-size: 28px; color: #555; margin-top: 8px; }
-hr { border: 0; border-top: 2px solid #ccc; margin: 44px 0 36px; }
-.rows { display: grid; gap: 18px; font-family: "Noto Sans Mono", monospace; font-size: 26px; }
-.row { display: grid; grid-template-columns: 170px 1fr 220px 130px; align-items: center; gap: 20px; }
-.hdr { font-family: "Noto Sans", Arial, sans-serif; font-size: 20px; color: #555; }
-.pair { margin-top: 10px; }
-.bar { height: 26px; background: #9a9a9a; }
+body { width: 1200px; height: 630px; box-sizing: border-box; background: #fff; color: #14181f; font-family: "Roboto", Arial, sans-serif; }
+.head { background: #0757b8; color: #fff; padding: 56px 80px 50px; }
+.name { display: flex; align-items: center; gap: 22px; font-size: 72px; font-weight: 700; line-height: 1; }
+.tag { font-size: 30px; color: #d3e5fb; margin-top: 18px; }
+.rows { display: grid; gap: 18px; font-family: "Roboto Mono", monospace; font-size: 26px; padding: 38px 80px 0; }
+.row { display: grid; grid-template-columns: 150px 1fr 200px 130px; align-items: center; gap: 20px; }
+.hdr { font-family: "Roboto", Arial, sans-serif; font-size: 20px; color: #57606a; }
+.pair { margin-top: 12px; }
+.bar { height: 30px; background: #9aa3ad; border-radius: 0 4px 4px 0; }
+.z { font-weight: 600; }
 .z .bar { background: #0969da; }
 .l .bar { background: #a475f9; }
 .s .bar { background: #bc4c00; }
-.v { text-align: right; }
-.cap { margin-top: 26px; font-size: 22px; color: #555; }
+.v { text-align: right; white-space: nowrap; }
+.cap { padding: 32px 80px 0; font-size: 22px; color: #57606a; }
 </style></head>
 <body>
-  <div class="head"><div class="name">ZXC</div><div class="tag">Lossless compression that decodes faster than LZ4, at a smaller size</div></div>
-  <hr>
+  <div class="head"><div class="name"><svg viewBox="0 0 32 32" width="72" height="72"><rect width="32" height="32" rx="6" fill="#fff"/><path fill="#0757b8" d="M8 7h16v4.6L14.2 20.6H24V25H8v-4.6l9.8-9H8z"/></svg>ZXC</div><div class="tag">Lossless compression that decodes faster than LZ4, at a smaller size</div></div>
   <div class="rows">
-    <div class="row hdr"><span></span><span>Decompression speed</span><span></span><span class="v" style="white-space:nowrap; justify-self:end">Size (% of original)</span></div>
+    <div class="row hdr"><span></span><span>Decompression speed</span><span></span><span class="v" style="justify-self:end">Size (% of original)</span></div>
     <div class="row z"><span>zxc -3</span><div class="bar" style="width:100%"></div><span class="v">11,006 MB/s</span><span class="v">46.65 %</span></div>
     <div class="row l"><span>lz4</span><div class="bar" style="width:44.9%"></div><span class="v">4,937 MB/s</span><span class="v">47.32 %</span></div>
     <div class="row z pair"><span>zxc -7</span><div class="bar" style="width:52.5%"></div><span class="v">5,773 MB/s</span><span class="v">33.09 %</span></div>

@@ -1,16 +1,17 @@
+<div class="hero">
+<div class="inner">
+  <h1>ZXC: lossless compression built for ultra-fast decode</h1>
+  <p>ZXC is a data compression library written in C, distributed as <strong>libzxc</strong>. It is designed for data that is compressed once and read many times: firmware images, game assets, application bundles, and content delivered to many devices. Levels 1 to 6 decode faster than the LZ4 mode of matching ratio, at equal or smaller size.</p>
+  <div class="actions"><a href="https://github.com/hellobertrand/zxc/releases/latest">Download {{VERSION}}</a><a href="/docs/">Documentation</a></div>
+  {{HERO_FACTS}}
+</div>
+</div>
+
 <div class="inner">
 
-<h1>ZXC: Lossless compression library for ultra-fast decode</h1>
-
-<p>ZXC is a lossless data compression library written in C, distributed as <strong>libzxc</strong>. It is designed for data that is compressed once and read many times: firmware images, game assets, application bundles, and content delivered to many devices. The encoder spends extra time up front so that decompression runs at several gigabytes per second on ARM and x86. Levels 1 to 6 decode faster than the LZ4 mode of matching ratio, at equal or smaller size.</p>
-
-<p>ZXC is free software, released under the <a href="https://opensource.org/license/bsd-3-clause">BSD 3-Clause License</a>. It has no dependencies, and official bindings exist for Rust, Python, Node.js and Go.</p>
-
-<p>Development happens on <a href="https://github.com/hellobertrand/zxc">GitHub</a>. {{STARS}}</p>
-
 <div class="release">
-  <p><strong>The current release is ZXC {{VERSION}}</strong>{{RELEASE_DATE}}.
-  See the <a href="/docs/changelog/">changelog</a> for what changed, and <a href="#download">Downloading ZXC</a> below.</p>
+  <p><strong>The current release is <a href="https://github.com/hellobertrand/zxc/releases/latest">ZXC {{VERSION}}</a></strong>{{RELEASE_DATE}}. See the <a href="/docs/changelog/">changelog</a> for what changed, and <a href="#download">Downloading ZXC</a> for packages.</p>
+  <p>ZXC is free software, released under the <a href="https://opensource.org/license/bsd-3-clause">BSD 3-Clause License</a>. It has no dependencies, and official bindings exist for Rust, Python, Node.js, Go and WebAssembly. Development happens on <a href="https://github.com/hellobertrand/zxc">GitHub</a>. {{STARS}}</p>
 </div>
 
 {{BENCH_FIGURE}}
@@ -55,7 +56,7 @@
 
 <h2 id="features">Features</h2>
 
-<ul>
+<ul class="cards">
   <li><strong>Seekable archives.</strong> An optional seek table gives O(1) random access to any block.</li>
   <li><strong>In-place decompression.</strong> Decode inside a single buffer with about 1&nbsp;% overhead instead of a second allocation.</li>
   <li><strong>Trained dictionaries.</strong> <code>zxc --train</code> builds a dictionary for small, similar payloads such as JSON documents, log lines or RPC messages.</li>
@@ -119,7 +120,7 @@
 
 <h2 id="download">Downloading ZXC</h2>
 
-<p>Source and binary archives for Linux, macOS and Windows are published on the <a href="https://github.com/hellobertrand/zxc/releases">releases page</a>. Each archive carries SLSA build provenance, which you can check with:</p>
+<p>Source and binary archives for Linux, macOS and Windows are attached to the <a href="https://github.com/hellobertrand/zxc/releases/latest">latest release</a>. Each archive carries SLSA build provenance, which you can check with:</p>
 <pre class="code" data-lang="sh"><code>gh attestation verify zxc-{{VERSION}}-linux-x86_64.tar.gz --repo hellobertrand/zxc</code></pre>
 
 <p>ZXC is also packaged by distributions and package managers:</p>
