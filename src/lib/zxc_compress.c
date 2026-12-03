@@ -1131,28 +1131,28 @@ static void zxc_byte_histogram(const uint8_t* RESTRICT src, const size_t n,
  * @brief Estimate per-block literal cost from the block's byte histogram passed
  *        through the actual length-limited Huffman builder.
  *
- * Strategy: run the same length-limited Huffman code construction the encoder
- * uses at this level, and report the weighted average code length. This is the
- * predicted bits/byte for Huffman-encoded literals on this distribution: no
- * calibration constants, no per-corpus tuning. The cap at 8 reflects that RAW
- * is always available at exactly that cost; if Huffman doesn't beat 8, the
- * encoder will pick RAW and 8 is the right price.
+ * Strategy: run the encoder's length-limited Huffman code construction, and
+ * report the weighted average code length. This is the predicted bits/byte for
+ * Huffman-encoded literals on this distribution: no calibration constants, no
+ * per-corpus tuning. The cap at 8 reflects that RAW is always available at
+ * exactly that cost; if Huffman doesn't beat 8, the encoder will pick RAW and 8
+ * is the right price.
  *
  * Every byte counts. A constant stride aliases with record-structured data
  * (issue #680), and any sample misses rare symbols, which set the price under
- * the 8-bit code cap of level 6.
+ * the 8-bit code cap. That cap holds at level 7 too: its own 11-bit one lowers
+ * literals against a match price that does not follow, and drops good matches.
  *
  * @param[in] src     Source buffer for the block.
  * @param[in] src_sz  Length of @p src in bytes.
  * @param[in] scratch Package-merge scratch (pre-allocated in the cctx for
  *                    level >= 6). May be `NULL`, in which case the builder
  *                    allocates its own working memory.
- * @param[in] level   Compression level (selects the code-length cap).
  * @return Estimated literal cost in bits, in `[1, 8]`.
  */
 // codeql[cpp/unused-static-function]: false positive
 static uint32_t zxc_opt_estimate_lit_bits(const uint8_t* RESTRICT src, const size_t src_sz,
-                                          void* RESTRICT scratch, const int level) {
+                                          void* RESTRICT scratch) {
     if (UNLIKELY(src_sz < ZXC_OPT_LIT_EST_MIN)) return CHAR_BIT;
 
     uint32_t hist[ZXC_HUF_NUM_SYMBOLS];
@@ -1160,7 +1160,7 @@ static uint32_t zxc_opt_estimate_lit_bits(const uint8_t* RESTRICT src, const siz
 
     uint8_t code_len[ZXC_HUF_NUM_SYMBOLS];
     if (UNLIKELY(zxc_huf_build_code_lengths(hist, code_len, scratch,
-                                            zxc_huf_enc_max_code_len(level)) != ZXC_OK))
+                                            ZXC_HUF_MAX_CODE_LEN_DENSITY) != ZXC_OK))
         return CHAR_BIT;
 
     // Weighted sum of code lengths = predicted Huffman bits; divide by the
@@ -1277,8 +1277,7 @@ static int zxc_lz77_optimal_parse_spl(zxc_cctx_t* RESTRICT ctx, const uint8_t* R
     const size_t n_bm_words = ZXC_BITMAP_WORDS(block_sz + 1);
 
     // Per-block literal cost (block data only, not the dict prefix):
-    const uint32_t lit_cost =
-        zxc_opt_estimate_lit_bits(src_base, block_sz, ctx->opt_scratch, level);
+    const uint32_t lit_cost = zxc_opt_estimate_lit_bits(src_base, block_sz, ctx->opt_scratch);
 
     uint32_t* const dp = (uint32_t*)ctx->opt_scratch;
     uint16_t* const parent_len = (uint16_t*)(ctx->opt_scratch + sz_dp);
