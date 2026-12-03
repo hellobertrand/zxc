@@ -32,8 +32,8 @@ static const pin_t k_pinned[PIN_N_LEVELS] = {
     {0x424864B0A99731CBULL, 173864}, /* level 3 */
     {0x87D3C44BDE492C01ULL, 171758}, /* level 4 */
     {0x94A86B43DDE7F561ULL, 139528}, /* level 5 */
-    {0xC1FEBE4D18A42B2AULL, 130401}, /* level 6 */
-    {0xB30932DF2B576440ULL, 111912}, /* level 7 */
+    {0xA7D688B1C1DF484DULL, 128695}, /* level 6 */
+    {0xCB8380638DA352FDULL, 109680}, /* level 7 */
 };
 
 /* Same inputs and block sizes with ZXC_C_FAVOR_DECODE_SPEED at its default budget
@@ -44,8 +44,8 @@ static const pin_t k_pinned_dspeed[PIN_N_LEVELS] = {
     {0x3240D05EDF52F291ULL, 190958}, /* level 3 */
     {0x4170011D228B49EDULL, 189063}, /* level 4 */
     {0xE6E13B1EDF6699ACULL, 145321}, /* level 5 */
-    {0x582816D48049A8B5ULL, 138637}, /* level 6 */
-    {0xD516E3A9383E3F81ULL, 119796}, /* level 7 */
+    {0xAA13ECF7A807B58BULL, 136880}, /* level 6 */
+    {0x5F8A107DC500171AULL, 117229}, /* level 7 */
 };
 
 /* Same inputs in 4 KB blocks, with a dictionary trained on them. */
@@ -56,7 +56,7 @@ static const pin_t k_pinned_dict[PIN_N_LEVELS] = {
     {0x944E79B1BFCCE382ULL, 89757},  /* level 4 */
     {0x821667D37CCE1EB4ULL, 81039},  /* level 5 */
     {0xF625C75A1E0D6E6CULL, 77422},  /* level 6 */
-    {0x01267CB60CF4A48AULL, 76637},  /* level 7 */
+    {0x2693F846E454EA21ULL, 76065},  /* level 7 */
 };
 
 /* Own splitmix64: the shared test PRNG stays untouched for the tests that run
@@ -253,4 +253,56 @@ int test_encoder_output_pinned(void) {
     free(dict);
     if (ok && same) printf("PASS\n\n");
     return ok && same;
+}
+
+/* Records of noise led by a low-entropy byte; every other one repeats part of an
+ * earlier record. */
+static void pin_gen_led_records(uint8_t* buf, const size_t n, const size_t stride) {
+    static const uint8_t k_lead[3] = {0x40, 0x20, 0x02};
+    const size_t dist = 17 * 16 * stride;
+    for (size_t i = 0; i < n; i++) {
+        if (i % stride == 0)
+            buf[i] = k_lead[(i / stride) % 3];
+        else if (i >= dist && (i / 16) % 2 == 0 && i % 16 < 11)
+            buf[i] = buf[i - dist];
+        else
+            buf[i] = (uint8_t)pin_rand();
+    }
+}
+
+/* Issue #680: literals priced on a constant stride saw only the lead byte, so
+ * levels 6-7 rejected short matches that level 5 takes. */
+int test_encoder_record_data(void) {
+    printf("=== TEST: Encoder - levels 6-7 keep short matches in record data ===\n");
+
+    static const size_t k_strides[] = {3, 12, 16, 43, 128, 129};
+    const size_t n = ZXC_BLOCK_SIZE_DEFAULT;
+    const size_t cap = zxc_compress_bound(n);
+    uint8_t* const src = (uint8_t*)test_malloc(n);
+    uint8_t* const comp = (uint8_t*)test_malloc(cap);
+    zxc_cctx* const cctx = zxc_create_cctx();
+    int ok = cctx != NULL;
+
+    g_pin_rng = 0x5A58432D50494E32ULL;
+    for (size_t s = 0; ok && s < sizeof(k_strides) / sizeof(k_strides[0]); s++) {
+        pin_gen_led_records(src, n, k_strides[s]);
+        int64_t ref = 0;
+        for (int level = 5; ok && level <= PIN_N_LEVELS; level++) {
+            const int64_t c = zxc_cctx_set_param(cctx, ZXC_C_LEVEL, level) == ZXC_OK
+                                  ? zxc_compress_cctx(cctx, src, n, comp, cap)
+                                  : ZXC_ERROR_BAD_PARAM;
+            if (level == 5) ref = c;
+            if (c <= 0 || c > ref) {
+                printf("  [FAIL] stride %zu, level %d: %lld bytes, level 5 %lld\n", k_strides[s],
+                       level, (long long)c, (long long)ref);
+                ok = 0;
+            }
+        }
+    }
+
+    zxc_free_cctx(cctx);
+    free(src);
+    free(comp);
+    if (ok) printf("PASS\n\n");
+    return ok;
 }

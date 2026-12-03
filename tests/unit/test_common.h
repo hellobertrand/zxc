@@ -375,6 +375,7 @@ int test_header_checksum_single_bit(void);
 
 /* Encoder output */
 int test_encoder_output_pinned(void);
+int test_encoder_record_data(void);
 
 /* Misc */
 int test_error_name(void);

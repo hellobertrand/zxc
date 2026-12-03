@@ -173,6 +173,7 @@ static const test_entry_t g_tests[] = {
 
     /* --- Encoder output --- */
     TEST_CASE(test_encoder_output_pinned),
+    TEST_CASE(test_encoder_record_data),
 
     /* --- Misc --- */
     TEST_CASE(test_error_name),
