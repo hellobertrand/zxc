@@ -16,8 +16,10 @@
 
 size_t bound = zxc_compress_bound(src_size);
 int64_t csize = zxc_compress(src, src_size, dst, bound, ZXC_LEVEL_DEFAULT);
-int64_t n = zxc_decompress(dst, csize, out, out_cap);
-if (n < 0) fprintf(stderr, "zxc: %s\n", zxc_error_name((int)n));
+if (csize < 0) return (int)csize; /* zxc_error_name() gives the text */
+
+int64_t n = zxc_decompress(dst, (size_t)csize, out, out_cap);
+if (n < 0) return (int)n;
 ```
 
 - Sizes are returned as `int64_t`; a negative value is a `zxc_error_t`. Test it before converting to `size_t`.

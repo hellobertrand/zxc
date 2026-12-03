@@ -227,7 +227,7 @@ figure.pareto img { display: block; width: 100%; border-radius: 8px; border: 1px
   table.spec td { border: 0; padding: 0; }
   table.spec td:first-child { white-space: normal; padding: 0; }
 }
-@media (max-width: 22rem) {
+@media (max-width: 26rem) {
   .gh-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
-@media print { .masthead, .side, .copy, .skip, figure.bench fieldset { display: none; } a { color: inherit; } pre.code { white-space: pre-wrap; } }
+@media print { .masthead, .side, .copy, .skip, figure.bench fieldset { display: none; } .doc { display: block; } a { color: inherit; } pre.code { white-space: pre-wrap; } }

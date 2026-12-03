@@ -172,10 +172,12 @@ zxc -b input_file</code></pre>
 
 size_t bound = zxc_compress_bound(src_size);
 int64_t csize = zxc_compress(src, src_size, dst, bound, ZXC_LEVEL_DEFAULT);
+if (csize &lt; 0)
+    return (int)csize; /* zxc_error_name() gives the text */
 
-int64_t n = zxc_decompress(dst, csize, out, out_cap);
+int64_t n = zxc_decompress(dst, (size_t)csize, out, out_cap);
 if (n &lt; 0)
-    fprintf(stderr, "zxc: %s\n", zxc_error_name((int)n));</code></pre>
+    return (int)n;</code></pre>
 
 <p>Checksums, seek tables, dictionaries and threads are set on a reusable context:</p>
 <pre class="code" data-lang="c"><code>zxc_cctx *c = zxc_create_cctx();
