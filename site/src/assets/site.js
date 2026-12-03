@@ -26,6 +26,15 @@
     });
   }
 
+  // Narrow screens: close the menu after following a link to the same page,
+  // or when the window becomes wide enough for the full row.
+  var menu = document.getElementById("menu");
+  if (menu && menu.hidePopover) {
+    var closeMenu = function () { if (menu.matches(":popover-open")) menu.hidePopover(); };
+    menu.addEventListener("click", function (e) { if (e.target.closest("a")) closeMenu(); });
+    window.matchMedia("(max-width: 70rem)").addEventListener("change", closeMenu);
+  }
+
   // GitHub star count: refresh the build-time figure,
   // at most once an hour per browser.
   var stars = document.querySelectorAll("[data-gh-stars]");
