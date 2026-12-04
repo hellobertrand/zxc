@@ -533,7 +533,7 @@ ZXC_EXPORT int64_t zxc_decompress_block_safe(zxc_dctx* dctx, const void* src, co
  * @brief Estimates peak compression memory for a block size, level and dictionary.
  *
  * Counts the working buffers, hash tables and padding. Level >= 6 adds the
- * optimal-parser scratch (~8.125 x the block size). A dictionary carves the
+ * optimal-parser scratch (~8.125 x the block size + ~94 KiB). A dictionary carves the
  * buffers for [dict | block] and adds its copy and the seeded-table snapshot
  * (~160 KB + 3 x @p dict_size). Replacing a dictionary briefly holds two
  * copies, not counted.
@@ -877,7 +877,7 @@ ZXC_EXPORT int64_t zxc_decompress_inplace_dctx(zxc_dctx* dctx, void* buffer,
  *                        [@ref ZXC_BLOCK_SIZE_MIN, @ref ZXC_BLOCK_SIZE_MAX]).
  * @param[in] level       Compression level (1..7); levels at or above
  *                        @ref ZXC_LEVEL_DENSITY add the optimal-parser
- *                        scratch (~8.125 x block_size).
+ *                        scratch (~8.125 x block_size + ~94 KiB).
  * @return Workspace size in bytes, or 0 if either argument is invalid.
  */
 ZXC_EXPORT size_t zxc_static_cctx_workspace_size(const size_t block_size, const int level);

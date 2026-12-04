@@ -766,8 +766,7 @@ static_assert(ZXC_DICT_SIZE_MAX <= ZXC_LZ_MAX_DIST, "a dictionary must stay with
 /** @} */
 
 /** @name Optimal Parser Tuning (level >= 6)
- *  @brief Static prices and complexity guards used by the level-6 optimal
- *         LZ77 parser DP.
+ *  @brief Prices and complexity guards of the level 6-7 optimal LZ77 parser.
  *  @{ */
 /** @brief Price (bits) of a sequence's 2-byte offset. */
 #define ZXC_OPT_OFF_COST ((uint32_t)(2U * CHAR_BIT))

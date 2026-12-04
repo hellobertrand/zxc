@@ -1156,8 +1156,9 @@ static size_t zxc_opt_code_j(const uint32_t* RESTRICT hist, const size_t n, cons
  *        for a section with this histogram: RAW, a per-block code, or the
  *        dictionary's. No calibration constants, no per-corpus tuning.
  *
- * The per-block code is built under the 8-bit ceiling at level 7 too, whose
- * own 11-bit one prices no better.
+ * The per-block code is built under the 8-bit ceiling at level 7 too: the
+ * emitter's 11-bit one priced worse on average. The cost: a block whose
+ * literals span all 256 values gets 8 bits for each, however skewed.
  *
  * @param[in]  ctx     Compression context (dictionary table).
  * @param[in]  hist    Count of each byte value.

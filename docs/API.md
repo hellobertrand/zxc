@@ -911,7 +911,7 @@ buffers it carved; for `zxc_compress_block_destsize()`, the larger of
 The estimate covers all per-chunk working buffers (chain table, literals,
 sequence/token/offset/extras buffers), the fixed hash tables and match-split
 histograms, and the cache-line alignment padding. At `level >= 6` it also
-includes the optimal parser's scratch (~8.125 × the block size), allocated once
+includes the optimal parser's scratch (~8.125 × the block size + ~94 KiB), allocated once
 and reused. With a dictionary, the buffers are carved for the dictionary and the
 block together, and the estimate adds the context's copy of the dictionary and
 the snapshot of the match tables seeded from it (~160 KB + 3 × `dict_size`,
@@ -1286,7 +1286,7 @@ wrapper plus every persistent sub-buffer the library would partition.
 (non-power-of-two `block_size`, out-of-range level, ...).
 
 **Note**: level 6 (`ZXC_LEVEL_DENSITY`) adds the optimal-parser scratch
-(~8.125 × `block_size`, at least ~213 KiB); levels 1–5 share the same workspace size.
+(~8.125 × `block_size` + ~94 KiB, at least ~213 KiB); levels 1–5 share the same workspace size.
 
 ### `zxc_init_static_cctx`
 
@@ -1398,9 +1398,9 @@ workspace, work, literal, token and PivCo buffers included):
 | `block_size` | level 1-5 cctx | level 6-7 cctx | dctx |
 |---|---|---|---|
 | 4 KB        | ~307 KB         | ~519 KB       | ~16 KB  |
-| 64 KB       | ~489 KB         | ~1.0 MB       | ~208 KB |
+| 64 KB       | ~489 KB         | ~1.1 MB       | ~208 KB |
 | 512 KB      | ~1.8 MB         | ~5.9 MB       | ~1.6 MB |
-| 2 MB        | ~6.3 MB         | ~22.5 MB      | ~6.4 MB |
+| 2 MB        | ~6.3 MB         | ~22.6 MB      | ~6.4 MB |
 
 (Exact figures depend on architecture and alignment padding; always query
 `zxc_static_*_workspace_size` rather than hard-coding.)
