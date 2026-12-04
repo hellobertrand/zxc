@@ -452,7 +452,7 @@ ZXC_EXPORT int64_t zxc_compress_block(zxc_cctx* cctx, const void* src, size_t sr
  * @note @p src and @p dst must not overlap (same contract as memcpy).
  *
  * @return Compressed block size (> 0, at most @p dst_capacity), or a negative
- *         @ref zxc_error_t: @ref ZXC_ERROR_NULL_INPUT on a NULL pointer or a
+ *         @ref zxc_error_t code: @ref ZXC_ERROR_NULL_INPUT on a NULL pointer or a
  *         zero size; @ref ZXC_ERROR_DST_TOO_SMALL when @p dst_capacity cannot
  *         hold a block header plus one byte (plus a checksum when enabled);
  *         @ref ZXC_ERROR_MEMORY when growing the context's buffers fails.

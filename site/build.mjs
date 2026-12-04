@@ -295,39 +295,48 @@ const ASSET_V = { css: "", js: "" };
 const META = { version: "", releaseDate: "", stars: null };
 
 // ---------------------------------------------------------------------------
-// Page chrome (GNU-style masthead, navigation bar and footer)
+// Page chrome (masthead with navigation, footer)
 // ---------------------------------------------------------------------------
 const NAV = [
-  ["/", "About"],
-  ["/docs/", "Documentation"],
-  ["/#download", "Download"],
   ["/#benchmarks", "Benchmarks"],
+  ["/docs/", "Docs"],
+  ["/docs/format/", "Format"],
+  ["/#bindings", "Bindings"],
+  ["/#used-by", "Used by"],
+  null, // separator
+  ["/#download", "Download"],
   ["/docs/changelog/", "Changelog"],
-  [GH, "Source code"],
   ["/#help", "Help"],
+  [GH, "Source (GitHub)"],
 ];
 
-// One plain sentence, GNU style, with the GitHub star count: no button, no badge.
-// The count is refreshed by site.js and hidden until known, so the line reads fine without it.
-function starCount() {
+const GH_MARK = `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>`;
+const STAR_ICON = `<svg viewBox="0 0 16 16" width="14" height="14" role="img" aria-label="stars"><path fill="currentColor" d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z"/></svg>`;
+
+// The GitHub star count: refreshed by site.js, hidden until known.
+function starFigure(before = "", after = "") {
   const n = META.stars === null ? "" : META.stars.toLocaleString("en-US");
-  const count = `<span class="gh-stars" data-gh-stars${META.stars === null ? " hidden" : ""}> (<svg viewBox="0 0 16 16" width="14" height="14" role="img" aria-label="stars"><path fill="currentColor" d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z"/></svg> <span data-gh-stars-n>${n}</span> so far)</span>`;
-  return `If ZXC is useful to you, a <a href="${GH}">star on GitHub</a> helps others find it${count}.`;
+  return `<span class="gh-stars" data-gh-stars${META.stars === null ? " hidden" : ""}>${before}${STAR_ICON} <span data-gh-stars-n>${n}</span>${after}</span>`;
+}
+
+// One plain sentence, which reads fine without the count.
+function starCount() {
+  return `If ZXC is useful to you, a <a href="${GH}">star on GitHub</a> helps others find it${starFigure(" (", " so far)")}.`;
 }
 
 function header(active) {
-  const links = NAV.map(([href, label]) =>
-    `<li><a href="${href}"${active === href ? ' aria-current="page"' : ""}>${label}</a></li>`).join("");
+  const current = (href) => (active === href ? ' aria-current="page"' : "");
+  const links = NAV.map((item) => (item
+    ? `<li><a href="${item[0]}"${current(item[0])}>${item[1]}</a></li>`
+    : '<li class="sep" aria-hidden="true"></li>')).join("");
   return `<a class="skip" href="#main">Skip to content</a>
 <header class="masthead">
   <div class="inner">
-    <div>
-      <p class="site-name"><a href="/">ZXC</a></p>
-      <p class="site-tag">High-performance lossless compression, built for ultra-fast decode</p>
-    </div>
-    <p class="site-stars"><a class="github-button" href="${GH}" data-color-scheme="no-preference: light; light: light; dark: dark;" data-icon="octicon-star" data-show-count="true" aria-label="Star hellobertrand/zxc on GitHub">Star</a></p>
+    <p class="site-name"><a href="/"${current("/")}><img src="/assets/favicon.svg" width="28" height="28" alt="">ZXC</a></p>
+    <nav class="navbar" id="menu" popover aria-label="Main"><ul>${links}</ul></nav>
+    <a class="gh-link" href="${GH}">${GH_MARK}<span class="gh-name">GitHub</span>${starFigure()}</a>
+    <button type="button" class="menu-btn" popovertarget="menu">Menu</button>
   </div>
-  <nav class="navbar" aria-label="Main"><ul>${links}</ul></nav>
 </header>`;
 }
 
@@ -336,6 +345,8 @@ function footer() {
   return `<footer class="footer">
   <div class="inner">
     <p><a href="#main">Back to top</a></p>
+    <p><a href="${GH}/security/policy">Security policy</a></p>
+    <p>Machine-readable: <a href="/llms.txt">llms.txt</a>, <a href="/benchmarks.json">benchmarks.json</a></p>
     <p>Copyright &copy; 2025 Bertrand Lebonnois and contributors.</p>
     <p>ZXC is free software, released under the BSD 3-Clause License. This site is generated from the <a href="${GH}">zxc repository</a>; please report problems with it on the <a href="${GH}/issues">issue tracker</a>.</p>
     <p>Updated: ${today} (ZXC ${esc(META.version)})</p>
@@ -349,15 +360,16 @@ function docBody(doc, { html, toc, title }, version) {
   const t = esc(title || doc.title);
   const meta = `<p class="doc-meta">ZXC ${esc(version)}. Generated from <a href="${GH}/blob/${BRANCH}/${doc.file}"><code>${esc(doc.file)}</code></a>; corrections are welcome as <a href="${GH}/edit/main/${doc.file}">pull requests</a>. ${starCount()}</p>`;
   const contents = doc.slug === "changelog" ? "" : contentsBlock(toc);
-  return `<div class="inner prose">
-${nodeNav(doc)}
-<hr>
+  const pagesNav = DOCS.map((d) => `<li><a href="/docs/${d.slug}/"${d === doc ? ' aria-current="page"' : ""}>${esc(d.title)}</a></li>`).join("");
+  return `<div class="inner doc">
+<aside class="side"><nav class="pages" aria-label="Documentation"><ul>${pagesNav}</ul></nav>${contents}</aside>
+<article class="prose">
 <h1>${t}</h1>
 ${meta}
-${contents}
 ${html}
 <hr>
 ${nodeNav(doc)}
+</article>
 </div>`;
 }
 
@@ -381,13 +393,10 @@ function layout({ title, description, urlPath, body, active, jsonLd }) {
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="data:,">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:ital,wght@0,400;0,700;1,400&family=Noto+Sans+Mono:wght@400;700&display=swap">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/assets/site.css?v=${ASSET_V.css}">
 <script src="/assets/site.js?v=${ASSET_V.js}" defer></script>
-<script src="https://buttons.github.io/buttons.js" async defer></script>
 ${jsonLd ? `<script type="application/ld+json">${JSON.stringify(jsonLd)}</script>` : ""}
 </head>
 <body>
@@ -477,6 +486,19 @@ function renderFigure(bench) {
   </figure>`;
 }
 
+/** Headline figures of the landing page, from the first processor's results. */
+function renderHeroFacts(bench) {
+  const cpu = bench.cpus[0];
+  const L = benchLookup(cpu);
+  const zxc = L.get("zxc -3"), lz4 = L.get("lz4");
+  const facts = [
+    [`${(zxc.dec / lz4.dec).toFixed(2)}&times;`, `the decompression speed of LZ4, at level 3 on ${esc(cpu.label)}`],
+    [`${(zxc.dec / 1000).toFixed(0)} GB/s`, `decompressed on one thread, at level 3 on ${esc(cpu.label)}`],
+    [`${zxc.ratio.toFixed(2)}&#8239;%`, `of the original size at level 3, against ${lz4.ratio.toFixed(2)}&#8239;% for LZ4`],
+  ];
+  return `<dl class="facts">${facts.map(([n, t]) => `<div><dt>${n}</dt><dd>${t}</dd></div>`).join("")}</dl>`;
+}
+
 function renderBenchTables(bench) {
   return bench.cpus.map((c, i) => {
     const rows = c.rows.map(([name, comp, dec, ratio]) => {
@@ -501,7 +523,7 @@ const LEVEL_INFO = [
   [4, "Balanced", "General use, a little denser"],
   [5, "Compact", "Embedded and firmware"],
   [6, "Density", "Archives and read-mostly data; beats LZ4HC on both axes"],
-  [7, "Ultra", "When size dominates; smaller than zstd -1, decodes about 2&times; faster"],
+  [7, "Ultra", "When size dominates; smaller than zstd -1, decodes 2.2&times; to 2.9&times; faster"],
 ];
 
 function renderLevels(bench) {
@@ -514,6 +536,21 @@ function renderLevels(bench) {
     <thead><tr><th scope="col">Level</th><th scope="col">Name</th><th scope="col">Suited for</th><th scope="col" class="num">Size %</th><th scope="col" class="num">Decode MB/s</th><th scope="col" class="num">Encode MB/s</th></tr></thead>
     <tbody>${rows}</tbody>
   </table></div>`;
+}
+
+/** llms.txt: the whole documentation index and the first processor's results, as Markdown. */
+function renderLlms(template, bench, entries, version, formatVersion) {
+  const cpu = bench.cpus[0];
+  const rows = cpu.rows.map(([name, comp, dec, ratio]) => `| ${name} | ${fmt(comp)} | ${fmt(dec)} | ${ratio.toFixed(2)} |`);
+  const table = [
+    `${bench.corpus} on ${cpu.detail}; ${bench.tool}, zxc ${bench.zxcVersion}, single thread. Other processors: [benchmarks.json](${SITE_URL}/benchmarks.json).`,
+    "", "| Codec | Compression MB/s | Decompression MB/s | Size % |", "| --- | --- | --- | --- |", ...rows].join("\n");
+  const docs = entries.map((d) => `- [${d.title}](${SITE_URL}${d.href}): ${d.blurb}`).join("\n");
+  return template
+    .replaceAll("{{VERSION}}", version)
+    .replaceAll("{{FORMAT_VERSION}}", formatVersion)
+    .replace("{{DOCS}}", () => docs)
+    .replace("{{BENCH}}", () => table);
 }
 
 // ---------------------------------------------------------------------------
@@ -537,7 +574,7 @@ function contentsBlock(toc) {
     else if (items.length) items[items.length - 1].kids.push(t);
   }
   const li = (t) => `<li><a href="#${esc(t.id)}">${esc(t.text)}</a>${t.kids && t.kids.length ? `<ul>${t.kids.map(li).join("")}</ul>` : ""}</li>`;
-  return `<div class="contents" id="contents"><h2>Table of Contents</h2><ul>${items.map(li).join("")}</ul></div>`;
+  return `<div class="contents" id="contents"><h2>On this page</h2><ul>${items.map(li).join("")}</ul></div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -620,6 +657,7 @@ async function build() {
   // Static assets
   await cp(path.join(SRC, "assets"), path.join(OUT, "assets"), { recursive: true });
   await cp(path.join(SRC, "_headers"), path.join(OUT, "_headers"));
+  await cp(path.join(SRC, "assets/favicon.ico"), path.join(OUT, "favicon.ico"));
   if (existsSync(path.join(REPO, "docs/images"))) {
     await cp(path.join(REPO, "docs/images"), path.join(OUT, "docs/images"), { recursive: true });
   }
@@ -636,6 +674,7 @@ async function build() {
     .replaceAll("{{BENCH_TOOL}}", esc(bench.tool))
     .replaceAll("{{RELEASE_DATE}}", releaseDate ? `, released on ${releaseDate}` : "")
     .replaceAll("{{STARS}}", () => starCount())
+    .replace("{{HERO_FACTS}}", () => renderHeroFacts(bench))
     .replace("{{BENCH_FIGURE}}", () => renderFigure(bench))
     .replace("{{BENCH_TABLES}}", () => renderBenchTables(bench))
     .replace("{{LEVELS_TABLE}}", () => renderLevels(bench));
@@ -671,7 +710,7 @@ async function build() {
       description: doc.blurb,
       urlPath: `/docs/${doc.slug}/`,
       body,
-      active: "/docs/",
+      active: NAV.some((item) => item?.[0] === `/docs/${doc.slug}/`) ? `/docs/${doc.slug}/` : "/docs/",
     }));
   }
 
@@ -682,11 +721,11 @@ async function build() {
     pages.push(DOXYGEN.href);
   }
 
-  // Docs index, grouped like a GNU manual directory
+  // Docs index, by group
   const groups = [...new Set(entries.map((d) => d.group))];
   const lists = groups.map((g) => `<h2>${esc(g)}</h2>
 <dl class="doclist">
-${entries.filter((d) => d.group === g).map((d) => `  <dt><a href="${d.href}"${d.newTab ? ' target="_blank" rel="noopener"' : ""}>${esc(d.title)}</a></dt>\n  <dd>${esc(d.blurb)}</dd>`).join("\n")}
+${entries.filter((d) => d.group === g).map((d) => `  <div><dt><a href="${d.href}"${d.newTab ? ' target="_blank" rel="noopener"' : ""}>${esc(d.title)}</a></dt>\n  <dd>${esc(d.blurb)}</dd></div>`).join("\n")}
 </dl>`).join("\n");
   await write("/docs/", layout({
     title: "Documentation",
@@ -717,6 +756,10 @@ ${lists}
     `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
     pages.map((p) => `  <url><loc>${SITE_URL}${p}</loc><lastmod>${today}</lastmod></url>`).join("\n") +
     `\n</urlset>\n`);
+  await writeFile(path.join(OUT, "llms.txt"),
+    renderLlms(await readFile(path.join(SRC, "llms.txt"), "utf8"), bench, entries, version, formatVersion));
+  const { _comment, ...benchData } = bench;
+  await writeFile(path.join(OUT, "benchmarks.json"), JSON.stringify(benchData, null, 2) + "\n");
   await writeFile(path.join(OUT, "robots.txt"), `User-agent: *\nAllow: /\n\nSitemap: ${SITE_URL}/sitemap.xml\n`);
 
   console.log(`built ${pages.length} pages for ZXC ${version} (format v${formatVersion}) in ${Date.now() - t0} ms -> ${path.relative(process.cwd(), OUT) || "."}`);
@@ -726,7 +769,7 @@ ${lists}
 // Local preview server (no dependency)
 // ---------------------------------------------------------------------------
 const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml",
-  ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".xml": "application/xml", ".txt": "text/plain" };
+  ".png": "image/png", ".woff2": "font/woff2", ".json": "application/json", ".xml": "application/xml", ".txt": "text/plain; charset=utf-8", ".ico": "image/x-icon" };
 
 function serve(port = Number(process.env.PORT) || 8080) {
   createServer(async (req, res) => {

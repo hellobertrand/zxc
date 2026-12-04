@@ -1,16 +1,17 @@
+<div class="hero">
+<div class="inner">
+  <h1>ZXC: lossless compression built for ultra-fast decode</h1>
+  <p>ZXC is a data compression library written in C, distributed as <strong>libzxc</strong>. It is designed for data that is compressed once and read many times: firmware images, game assets, application bundles, and content delivered to many devices. Levels 1 to 6 decode faster than the LZ4 mode of matching ratio, at equal or smaller size.</p>
+  <div class="actions"><a href="https://github.com/hellobertrand/zxc/releases/latest">Download {{VERSION}}</a><a href="/docs/">Documentation</a></div>
+  {{HERO_FACTS}}
+</div>
+</div>
+
 <div class="inner">
 
-<h1>ZXC: Lossless compression library for ultra-fast decode</h1>
-
-<p>ZXC is a lossless data compression library written in C, distributed as <strong>libzxc</strong>. It is designed for data that is compressed once and read many times: firmware images, game assets, application bundles, and content delivered to many devices. The encoder spends extra time up front so that decompression runs at several gigabytes per second on ARM and x86. Levels 1 to 6 decode faster than the LZ4 mode of matching ratio, at equal or smaller size.</p>
-
-<p>ZXC is free software, released under the <a href="https://opensource.org/license/bsd-3-clause">BSD 3-Clause License</a>. It has no dependencies, and official bindings exist for Rust, Python, Node.js and Go.</p>
-
-<p>Development happens on <a href="https://github.com/hellobertrand/zxc">GitHub</a>. {{STARS}}</p>
-
 <div class="release">
-  <p><strong>The current release is ZXC {{VERSION}}</strong>{{RELEASE_DATE}}.
-  See the <a href="/docs/changelog/">changelog</a> for what changed, and <a href="#download">Downloading ZXC</a> below.</p>
+  <p><strong>The current release is <a href="https://github.com/hellobertrand/zxc/releases/latest">ZXC {{VERSION}}</a></strong>{{RELEASE_DATE}}. See the <a href="/docs/changelog/">changelog</a> for what changed, and <a href="#download">Downloading ZXC</a> for packages.</p>
+  <p>ZXC is free software, released under the <a href="https://opensource.org/license/bsd-3-clause">BSD 3-Clause License</a>. It has no dependencies, and official bindings exist for Rust, Python, Node.js, Go and WebAssembly. Development happens on <a href="https://github.com/hellobertrand/zxc">GitHub</a>. {{STARS}}</p>
 </div>
 
 {{BENCH_FIGURE}}
@@ -55,7 +56,7 @@
 
 <h2 id="features">Features</h2>
 
-<ul>
+<ul class="cards">
   <li><strong>Seekable archives.</strong> An optional seek table gives O(1) random access to any block.</li>
   <li><strong>In-place decompression.</strong> Decode inside a single buffer with about 1&nbsp;% overhead instead of a second allocation.</li>
   <li><strong>Trained dictionaries.</strong> <code>zxc --train</code> builds a dictionary for small, similar payloads such as JSON documents, log lines or RPC messages.</li>
@@ -66,6 +67,14 @@
   <li><strong>Optional checksums.</strong> Per-block integrity checks based on rapidhash.</li>
   <li><strong>Documented format.</strong> The <a href="/docs/format/">wire format</a> (version {{FORMAT_VERSION}}) is specified in full, and public conformance vectors let others write independent decoders.</li>
 </ul>
+
+<h2 id="used-by">Used by</h2>
+
+<ul>
+  <li><a href="https://clickhouse.com/docs/reference/statements/create/table/codec">ClickHouse</a>, as the column codec <code>CODEC(ZXC)</code> (beta).</li>
+</ul>
+
+<p>If you use ZXC in a project, please say so in <a href="https://github.com/hellobertrand/zxc/discussions">GitHub Discussions</a>.</p>
 
 <h2 id="levels">Compression levels</h2>
 
@@ -79,7 +88,7 @@
 
 <h2 id="benchmarks">Benchmarks</h2>
 
-<p>ZXC is included in the two main open-source compression benchmark suites, <a href="https://github.com/inikep/lzbench">lzbench</a> and <a href="https://github.com/powturbo/TurboBench">TurboBench</a>, so the figures below can be reproduced with either tool alongside more than 70 other codecs. Benchmarks also run on every commit on x86_64 and ARM64 machines; see the <a href="https://github.com/hellobertrand/zxc/actions/workflows/benchmark.yml">latest results</a>.</p>
+<p>ZXC is included in the two main open-source compression benchmark suites, <a href="https://github.com/inikep/lzbench">lzbench</a> and <a href="https://github.com/powturbo/TurboBench">TurboBench</a>, so the figures below can be reproduced with either tool alongside more than 70 other codecs. Benchmarks also run on every commit on x86_64 and ARM64 machines; see the <a href="https://github.com/hellobertrand/zxc/actions/workflows/benchmark.yml">latest results</a>. The published figures are available as <a href="/benchmarks.json">JSON</a>.</p>
 
 <figure class="pareto">
   <a href="/assets/figures/bench-pareto-decompression.svg"><img src="/assets/figures/bench-pareto-decompression.svg" width="960" height="846" alt="Compression ratio against decompression speed for ZXC, LZ4, Zstandard, LZAV, Snappy and zlib, with the Pareto frontier, one panel per processor: Apple M3, Google Axion, AMD EPYC 9B45 and AMD EPYC 7B13. Every ZXC level sits on the frontier." loading="lazy"></a>
@@ -111,7 +120,7 @@
 
 <h2 id="download">Downloading ZXC</h2>
 
-<p>Source and binary archives for Linux, macOS and Windows are published on the <a href="https://github.com/hellobertrand/zxc/releases">releases page</a>. Each archive carries SLSA build provenance, which you can check with:</p>
+<p>Source and binary archives for Linux, macOS and Windows are attached to the <a href="https://github.com/hellobertrand/zxc/releases/latest">latest release</a>. Each archive carries SLSA build provenance, which you can check with:</p>
 <pre class="code" data-lang="sh"><code>gh attestation verify zxc-{{VERSION}}-linux-x86_64.tar.gz --repo hellobertrand/zxc</code></pre>
 
 <p>ZXC is also packaged by distributions and package managers:</p>
@@ -132,7 +141,7 @@
 <p>Which version each distribution currently ships is tracked by <a href="https://repology.org/project/zxc/versions">Repology</a>:</p>
 <p class="repology"><a href="https://repology.org/project/zxc/versions"><img src="https://repology.org/badge/vertical-allrepos/zxc.svg" referrerpolicy="no-referrer" alt="Packaging status of ZXC across distributions and package managers, from Repology." loading="lazy"></a></p>
 
-<p>To build from source you need CMake 3.14 or later and a C17 compiler (GCC, Clang or MSVC):</p>
+<p>To build from source you need CMake 3.21 or later and a C17 compiler (GCC, Clang or MSVC):</p>
 <pre class="code" data-lang="sh"><code>git clone https://github.com/hellobertrand/zxc.git
 cd zxc
 cmake -B build -DCMAKE_BUILD_TYPE=Release
@@ -163,10 +172,12 @@ zxc -b input_file</code></pre>
 
 size_t bound = zxc_compress_bound(src_size);
 int64_t csize = zxc_compress(src, src_size, dst, bound, ZXC_LEVEL_DEFAULT);
+if (csize &lt; 0)
+    return (int)csize; /* zxc_error_name() gives the text */
 
-int64_t n = zxc_decompress(dst, csize, out, out_cap);
+int64_t n = zxc_decompress(dst, (size_t)csize, out, out_cap);
 if (n &lt; 0)
-    fprintf(stderr, "zxc: %s\n", zxc_error_name((int)n));</code></pre>
+    return (int)n;</code></pre>
 
 <p>Checksums, seek tables, dictionaries and threads are set on a reusable context:</p>
 <pre class="code" data-lang="c"><code>zxc_cctx *c = zxc_create_cctx();
@@ -184,7 +195,7 @@ zxc_free_dctx(d);</code></pre>
 
 <h2 id="bindings">Language bindings</h2>
 
-<p>The official bindings are maintained in the main repository and released with the library. They are published as <code>zxc-compress</code>, because the name <code>zxc</code> is taken on some registries.</p>
+<p>The official bindings are maintained in the main repository and released with the library. Those on crates.io, PyPI and npm are published as <code>zxc-compress</code>, because the name <code>zxc</code> is taken on some registries, and as <code>zxc-wasm</code> for WebAssembly.</p>
 
 <div class="table-scroll">
 <table>
@@ -194,7 +205,7 @@ zxc_free_dctx(d);</code></pre>
     <tr><td>Python</td><td><code>pip install zxc-compress</code></td><td><a href="https://pypi.org/project/zxc-compress">PyPI</a></td></tr>
     <tr><td>Node.js</td><td><code>npm install zxc-compress</code></td><td><a href="https://www.npmjs.com/package/zxc-compress">npm</a></td></tr>
     <tr><td>Go</td><td><code>go get github.com/hellobertrand/zxc/bindings/go</code></td><td><a href="https://github.com/hellobertrand/zxc/tree/main/bindings/go">source</a></td></tr>
-    <tr><td>WebAssembly</td><td>build with Emscripten</td><td><a href="https://github.com/hellobertrand/zxc/tree/main/bindings/wasm">source</a></td></tr>
+    <tr><td>WebAssembly</td><td><code>npm install zxc-wasm</code></td><td><a href="https://www.npmjs.com/package/zxc-wasm">npm</a></td></tr>
   </tbody>
 </table>
 </div>
