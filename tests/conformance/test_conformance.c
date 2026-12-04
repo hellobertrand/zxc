@@ -72,7 +72,13 @@ static int check_seekable_vector(const char* zxc_path, const uint8_t* comp, cons
     const uint64_t nblocks = zxc_seekable_get_num_blocks(s);
     const uint32_t last_sz = nblocks ? zxc_seekable_get_block_decomp_size(s, nblocks - 1) : 0;
 
-    if (nblocks == 0 || last_sz == 0 || last_sz > expected_sz) {
+    if (expected_sz == 0) {
+        if (nblocks != 0) {
+            fprintf(stderr, "FAIL: %s  empty archive lists %llu blocks\n", zxc_path,
+                    (unsigned long long)nblocks);
+            ok = 0;
+        }
+    } else if (nblocks == 0 || last_sz == 0 || last_sz > expected_sz) {
         fprintf(stderr, "FAIL: %s  %llu blocks, last decompresses to %u of %zu bytes\n", zxc_path,
                 (unsigned long long)nblocks, last_sz, expected_sz);
         ok = 0;
@@ -245,10 +251,8 @@ static int test_valid_vector(const char* zxc_path, const char* expected_path) {
         fprintf(stderr, "FAIL: %s  size mismatch: got %llu, expected %zu\n", zxc_path,
                 (unsigned long long)dec_sz, expected_sz);
         ok = 0;
-    } else if (expected_sz == 0) {
-        /* Nothing to decompress: size match is sufficient. */
     } else {
-        uint8_t* output = malloc((size_t)dec_sz);
+        uint8_t* output = malloc(dec_sz ? (size_t)dec_sz : 1);
         if (!output) {
             fprintf(stderr, "FAIL: %s  OOM\n", zxc_path);
             ok = 0;
@@ -535,10 +539,26 @@ static const valid_case_t* valid_case_for(const char* stem) {
 
 /* ---------- recipe reproduction ------------------------------------------ */
 
-/* Neither other guard sees a corpus recut with the wrong options: the manifest
- * only says the bytes have not moved, and the test above only says the archive
- * decodes to its .expected, which stays true at any level. The vector named
- * "level5" would then silently stop testing level 5. */
+/* Returns 1 if @p comp decodes to the @p n bytes of @p want. */
+static int decodes_to(const uint8_t* comp, const size_t comp_sz, const uint8_t* want,
+                      const size_t n, const void* dict, const size_t dict_size,
+                      const void* dict_huf) {
+    uint8_t* const out = (uint8_t*)malloc(n ? n : 1);
+    zxc_dctx* const dctx = zxc_create_dctx();
+    int64_t r = (out && dctx) ? zxc_dctx_set_param(dctx, ZXC_D_CHECKSUM, 1) : ZXC_ERROR_MEMORY;
+    if (r == ZXC_OK && dict) r = zxc_dctx_set_dict(dctx, dict, dict_size, dict_huf);
+    if (r == ZXC_OK) r = zxc_decompress_dctx(dctx, comp, comp_sz, out, n);
+    const int ok = r >= 0 && (size_t)r == n && (n == 0 || memcmp(out, want, n) == 0);
+    zxc_free_dctx(dctx);
+    free(out);
+    return ok;
+}
+
+/* The corpus is frozen and the encoder is not: a better parse gives the recipe
+ * other bytes, which is reported and passes. What must hold: the recipe still
+ * round-trips, under the committed file header - block size, checksum, dict and
+ * seek table are the recipe's, so a vector recut with other ones is caught.
+ * The level leaves no mark there and is not checked. */
 static int test_recipe(const char* valid_dir, const valid_case_t* vc) {
     char path[2048];
     int ok = 0;
@@ -593,15 +613,25 @@ static int test_recipe(const char* valid_dir, const valid_case_t* vc) {
                 recipe_compress(&vc->opts, dict, dict_size, dict_huf, input, in_size, out, cap);
             if (csize <= 0) {
                 fprintf(stderr, "FAIL: %s  compress -> %s\n", vc->name, zxc_error_name((int)csize));
-            } else if ((size_t)csize != ref_size || memcmp(out, ref, ref_size) != 0) {
+            } else if (ref_size < ZXC_FILE_HEADER_SIZE || csize < ZXC_FILE_HEADER_SIZE ||
+                       memcmp(out, ref, ZXC_FILE_HEADER_SIZE) != 0) {
                 fprintf(stderr,
-                        "FAIL: %s  does not match its recipe (level %d, block %zu KB%s%s):\n"
-                        "        committed %zu bytes, recipe produces %lld\n"
-                        "        regenerate with zxc_valid_gen, or fix valid_cases.h\n",
-                        vc->name, vc->opts.level, vc->opts.block_size / 1024U,
+                        "FAIL: %s  file header is not its recipe's (block %zu KB%s%s):\n"
+                        "        fix valid_cases.h, or restore the vector\n",
+                        vc->name, vc->opts.block_size / 1024U,
                         vc->opts.checksum_enabled ? ", checksum" : "",
-                        vc->opts.seekable ? ", seekable" : "", ref_size, (long long)csize);
+                        vc->opts.seekable ? ", seekable" : "");
+            } else if (!decodes_to(out, (size_t)csize, input, in_size, dict, dict_size, dict_huf)) {
+                fprintf(stderr, "FAIL: %s  recipe output does not decode to its .expected\n",
+                        vc->name);
+            } else if ((out[6] & ZXC_FILE_FLAG_HAS_SEEK_TABLE) &&
+                       !check_seekable_vector(vc->name, out, (size_t)csize, input, in_size, dict,
+                                              dict_size, dict_huf)) {
+                // The whole-archive decode above never reads the seek table.
             } else {
+                if ((size_t)csize != ref_size || memcmp(out, ref, ref_size) != 0)
+                    printf("  NOTE: %s  encoder moved on: committed %zu bytes, recipe %lld\n",
+                           vc->name, ref_size, (long long)csize);
                 ok = 1;
             }
             free(out);
