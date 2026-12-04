@@ -105,8 +105,8 @@ Workspace sizes; levels 6-7 add the optimal-parser scratch:
 | blocks  | dctx      | cctx (levels 1-5) | cctx (levels 6-7) |
 |---------|-----------|-------------------|-------------------|
 | 4 KiB   | 15 872 B  | 314 496 B         | 532 736 B         |
-| 64 KiB  | 212 480 B | 500 480 B         | 1 033 216 B       |
-| 512 KiB | 1.60 MiB  | 1.79 MiB          | 5.85 MiB          |
+| 64 KiB  | 212 480 B | 500 480 B         | 1 129 088 B       |
+| 512 KiB | 1.60 MiB  | 1.79 MiB          | 5.94 MiB          |
 
 - `kvmalloc`, not `kmalloc`: a 314 KB request lands in a 512 KB slab, and an
   order-7 contiguous allocation is fragile under memory pressure.

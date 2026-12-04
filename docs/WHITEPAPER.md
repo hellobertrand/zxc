@@ -199,7 +199,7 @@ cannot see, a block replaced by a valid one at the same position.
 #### SPL (levels 3 to 7)
 
 Encoding:
-1.  **Parse**: hash-chain LZ77 over a 64 KB window. Levels 3 to 5 match lazily. Levels 6 and 7 run a forward dynamic program: `dp[p]` holds the cheapest encoding of `src[0..p)`, each step emits a literal or any sub-length of the longest match at `p`, with static prices (literal ≈ 9 bits, match ≈ 24 bits plus varint extras), and backtracking from `dp[N]` yields the optimal sequence. A long-match guard skips re-search inside a match, keeping the parse O(N) on repetitive data.
+1.  **Parse**: hash-chain LZ77 over a 64 KB window. Levels 3 to 5 match lazily. Levels 6 and 7 run a forward dynamic program: `dp[p]` holds the cheapest encoding of `src[0..p)`, each step emits a literal or any sub-length of the longest match at `p`, priced in bits, and backtracking from `dp[N]` yields the optimal sequence. Prices start from the block's bytes (one literal price, 24 bits per match plus varint extras) and follow the parse: at 4 KB, then at each doubling of the position, each literal and, at level 7, each token takes the code length that the path found so far gives it. A long-match guard skips re-search inside a match, keeping the parse O(N) on repetitive data.
 2.  **Streams**: each sequence splits into a literal run, a token `(LitLen << 4) | MatchLen`, an offset and, for lengths of 15 or more, a prefix varint in the extras. Offsets take 1 byte when none exceeds 255 (`enc_off = 1`), 2 bytes otherwise.
 3.  **Literal coding**: RLE and, from level 6 with at least 139 literals, a length-limited Huffman code (`L = 8` at level 6, `L = 11` at level 7) nudged toward a flat tree and written in the PivCo layout (§4.3). Level 7 codes the tokens the same way (`enc_tok = 2`). With a dictionary carrying a shared literal table (§5.7), a fourth candidate reuses the dictionary's code lengths without the 128-byte header (`enc_lit = 3`); a block holding a literal the table does not cover falls back to its own table. The Lagrangian of §4.3 keeps the cheapest candidate, so no choice is a regression.
 4.  **Serialization**: sections are concatenated behind a descriptor for each coded one (§5.2), with zero padding when fewer than 32 bytes follow the literal section.
@@ -597,9 +597,9 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 
 | Block Size            | Levels -1 to -5 | Levels -6 and -7   |
 |:---------------------:|----------------:|-------------------:|
-| 256 KB                |        ~1.04 MB |           ~3.07 MB |
-| **512 KB** *(default)*|    **~1.79 MB** |       **~5.85 MB** |
-| 2 MB *(max)*          |        ~6.29 MB |          ~22.54 MB |
+| 256 KB                |        ~1.04 MB |           ~3.16 MB |
+| **512 KB** *(default)*|    **~1.79 MB** |       **~5.94 MB** |
+| 2 MB *(max)*          |        ~6.29 MB |          ~22.63 MB |
 
 Levels -1 to -5 share one layout (hash, chain, sequence and literal buffers) that scales linearly with block size. Levels -6 and -7 add the optimal parser's scratch, about 3x more, allocated lazily. `zxc_estimate_cctx_memory(block_size, level, dict_size)` gives the exact figure for any combination, dictionary included.
 

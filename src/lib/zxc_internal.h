@@ -769,19 +769,17 @@ static_assert(ZXC_DICT_SIZE_MAX <= ZXC_LZ_MAX_DIST, "a dictionary must stay with
  *  @brief Static prices and complexity guards used by the level-6 optimal
  *         LZ77 parser DP.
  *  @{ */
-/** @brief Static price (bits) of a match token before varint extras: 1 byte
- *         token + 2 byte offset. */
-#define ZXC_OPT_MATCH_COST_BASE ((uint32_t)(3U * CHAR_BIT))
+/** @brief Price (bits) of a sequence's 2-byte offset. */
+#define ZXC_OPT_OFF_COST ((uint32_t)(2U * CHAR_BIT))
 /** @brief Threshold above which `find_best_match` is skipped at intra-match
  *         positions, keeping the parser O(N) on highly repetitive data. */
 #define ZXC_OPT_LONG_MATCH_SKIP ((size_t)256)
 static_assert(ZXC_OPT_LONG_MATCH_SKIP <=
                   ZXC_LZ_MIN_MATCH_LEN + ZXC_TOKEN_ML_MASK + ZXC_VARINT_2B_LIMIT,
               "covered positions relax only the first two match cost classes");
-/** @brief Minimum block size for the optimal parser's Huffman cost estimator.
- *         Below this, the histogram is too small for its code lengths to be
- *         reliable, so the estimator falls back to RAW cost (8 bits/byte). */
-#define ZXC_OPT_LIT_EST_MIN 1024
+/** @brief Position of the optimal parser's first repricing; the next ones
+ *         follow at each doubling, once the evidence has doubled too. */
+#define ZXC_OPT_REPRICE_MIN ((size_t)4096)
 
 /** @} */
 
@@ -1116,18 +1114,45 @@ typedef struct {
 #define ZXC_HUF_NUDGE_SCRATCH_SIZE (ZXC_HUF_NUDGE_SCRATCH_OFF + sizeof(zxc_huf_nudge_ws_t))
 
 /**
- * @brief The four DP partitions the optimal parser carves out of opt_scratch.
+ * @brief What the optimal parser reprices from as it advances, kept in
+ *        opt_scratch: about 6 KiB the stack is spared.
+ */
+typedef struct {
+    uint32_t block[ZXC_HUF_NUM_SYMBOLS];    /**< Byte counts of the whole block. */
+    uint32_t seen[ZXC_HUF_NUM_SYMBOLS];     /**< Byte counts of the prefix walked. */
+    uint32_t lit[ZXC_HUF_NUM_SYMBOLS];      /**< Literals on the path through it. */
+    uint32_t tok[ZXC_HUF_NUM_SYMBOLS];      /**< Tokens on that path. */
+    uint32_t est[ZXC_HUF_NUM_SYMBOLS];      /**< Scratch: counts scaled to the block. */
+    size_t lit_n;                           /**< Sum of @c lit. */
+    size_t seq_n;                           /**< Sum of @c tok. */
+    size_t done;                            /**< Length of the prefix walked. */
+    uint8_t lit_price[ZXC_HUF_NUM_SYMBOLS]; /**< Price of each literal, in bits. */
+    uint8_t tok_price[ZXC_HUF_NUM_SYMBOLS]; /**< Price of each token, in bits. */
+} zxc_opt_stats_t;
+
+/**
+ * @brief The partitions the optimal parser carves out of opt_scratch: four DP
+ *        arrays, its statistics, then a code-length builder region.
  *
  * One definition shared by compute_cctx_layout(), which reserves the region,
  * and zxc_lz77_optimal_parse_spl(), which carves it: the two cannot drift.
+ *
+ * The parser reprices while its DP arrays are live, so its builder runs in a
+ * region of its own, ::ZXC_HUF_BUILD_SCRATCH_SIZE bytes past the statistics.
+ *
+ * @param[out] off_st Offset of the ::zxc_opt_stats_t.
+ * @return Bytes the parser needs.
  */
-static ZXC_ALWAYS_INLINE void zxc_opt_dp_sizes(const size_t chunk_size, size_t* RESTRICT sz_dp,
-                                               size_t* RESTRICT sz_pl, size_t* RESTRICT sz_po,
-                                               size_t* RESTRICT sz_bm) {
+static ZXC_ALWAYS_INLINE size_t zxc_opt_dp_sizes(const size_t chunk_size, size_t* RESTRICT sz_dp,
+                                                 size_t* RESTRICT sz_pl, size_t* RESTRICT sz_po,
+                                                 size_t* RESTRICT sz_bm, size_t* RESTRICT off_st) {
     *sz_dp = ZXC_ALIGN_CL((chunk_size + 1) * sizeof(uint32_t));
     *sz_pl = ZXC_ALIGN_CL((chunk_size + 1) * sizeof(uint16_t));
     *sz_po = ZXC_ALIGN_CL((chunk_size + 1) * sizeof(uint16_t));
     *sz_bm = ZXC_ALIGN_CL(ZXC_BITMAP_WORDS(chunk_size + 1) * sizeof(uint64_t));
+    *off_st = *sz_dp + *sz_pl + *sz_po + *sz_bm;
+    return *off_st + ZXC_ALIGN_CL(sizeof(zxc_opt_stats_t)) +
+           ZXC_ALIGN_CL(ZXC_HUF_BUILD_SCRATCH_SIZE);
 }
 
 /** @name Block Size Helpers
@@ -2030,8 +2055,9 @@ typedef struct {
                                             (heap decode contexts, first entropy block only).
                                             NULL on compress contexts and static workspaces.
                                             Freed by zxc_cctx_free. */
-    uint8_t* opt_scratch;              /**< Optimal-parser DP scratch (level >= 6 only,
-                                            lazy-allocated, packs dp/parent_len/parent_off/actions).
+    uint8_t* opt_scratch;              /**< Optimal-parser scratch (level >= 6 only,
+                                            lazy-allocated, packs the DP arrays and the
+                                            repricing statistics).
                                             Also the Huffman code-length builder's and
                                             nudge's scratch (::ZXC_HUF_NUDGE_SCRATCH_SIZE). */
     size_t opt_scratch_cap;            /**< Current capacity of opt_scratch in bytes. */

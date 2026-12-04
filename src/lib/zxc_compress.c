@@ -1106,15 +1106,16 @@ static ZXC_ALWAYS_INLINE size_t zxc_opt_dp_update_const_cost(
 /**
  * @brief Counts the bytes of @p src.
  *
- * Four tables: a repeated byte would otherwise stall on its own counter.
+ * Four tables: a repeated byte would otherwise stall on its own counter. Kept
+ * out of line: inlined, their 4 KiB would sit in every caller's frame at once.
  *
  * @param[in]  src  Bytes to count.
  * @param[in]  n    Number of bytes.
  * @param[out] freq Receives the count of each byte value.
  */
 // codeql[cpp/unused-static-function]: false positive
-static void zxc_byte_histogram(const uint8_t* RESTRICT src, const size_t n,
-                               uint32_t* RESTRICT freq) {
+static ZXC_NOINLINE void zxc_byte_histogram(const uint8_t* RESTRICT src, const size_t n,
+                                            uint32_t* RESTRICT freq) {
     uint32_t h[4][ZXC_HUF_NUM_SYMBOLS] = {{0}};
     size_t i = 0;
     for (; i + 4 <= n; i += 4) {
@@ -1128,68 +1129,202 @@ static void zxc_byte_histogram(const uint8_t* RESTRICT src, const size_t n,
 }
 
 /**
- * @brief Estimate per-block literal cost from the block's byte histogram passed
- *        through the actual length-limited Huffman builder.
+ * @brief Space-speed J of a per-block code for a section of @p n symbols, by
+ *        the rule zxc_spl_emit() selects encodings with.
  *
- * Strategy: run the encoder's length-limited Huffman code construction, and
- * report the weighted average code length. This is the predicted bits/byte for
- * Huffman-encoded literals on this distribution: no calibration constants, no
- * per-corpus tuning. The cap at 8 reflects that RAW is always available at
- * exactly that cost; if Huffman doesn't beat 8, the encoder will pick RAW and 8
- * is the right price.
- *
- * Every byte counts. A constant stride aliases with record-structured data
- * (issue #680), and any sample misses rare symbols, which set the price under
- * the 8-bit code cap. That cap holds at level 7 too: its own 11-bit one lowers
- * literals against a match price that does not follow, and drops good matches.
- *
- * @param[in] src     Source buffer for the block.
- * @param[in] src_sz  Length of @p src in bytes.
- * @param[in] scratch Package-merge scratch (pre-allocated in the cctx for
- *                    level >= 6). May be `NULL`, in which case the builder
- *                    allocates its own working memory.
- * @return Estimated literal cost in bits, in `[1, 8]`.
+ * @param[in]  hist     Count of each symbol.
+ * @param[in]  n        Number of symbols counted.
+ * @param[in]  max_len  Code-length ceiling.
+ * @param[in]  level    Compression level.
+ * @param[out] code_len Receives the code lengths.
+ * @param[in]  scratch  Builder scratch (::ZXC_HUF_BUILD_SCRATCH_SIZE bytes).
+ * @return Section size plus decode tax, in bytes, to hold against the @p n of
+ *         RAW; @c SIZE_MAX when the section is too short or has no code.
  */
 // codeql[cpp/unused-static-function]: false positive
-static uint32_t zxc_opt_estimate_lit_bits(const uint8_t* RESTRICT src, const size_t src_sz,
-                                          void* RESTRICT scratch) {
-    if (UNLIKELY(src_sz < ZXC_OPT_LIT_EST_MIN)) return CHAR_BIT;
-
-    uint32_t hist[ZXC_HUF_NUM_SYMBOLS];
-    zxc_byte_histogram(src, src_sz, hist);
-
-    uint8_t code_len[ZXC_HUF_NUM_SYMBOLS];
-    if (UNLIKELY(zxc_huf_build_code_lengths(hist, code_len, scratch,
-                                            ZXC_HUF_MAX_CODE_LEN_DENSITY) != ZXC_OK))
-        return CHAR_BIT;
-
-    // Weighted sum of code lengths = predicted Huffman bits; divide by the
-    // byte count for bits/byte, rounded up. The DP is integer, and rounding up
-    // favours matches over fractional-cost literals.
-    uint32_t total_bits = 0;
-    for (int k = 0; k < ZXC_HUF_NUM_SYMBOLS; k++) {
-        total_bits += hist[k] * (uint32_t)code_len[k];
-    }
-    const uint32_t n = (uint32_t)src_sz;
-    const uint32_t avg = (total_bits + n - 1) / n;
-
-    // Cap at RAW cost: if Huffman can't beat 8 bits/byte, the encoder will
-    // pick RAW anyway and 8 is the actual literal cost.
-    return (avg < CHAR_BIT) ? avg : CHAR_BIT;
+static size_t zxc_opt_code_j(const uint32_t* RESTRICT hist, const size_t n, const int max_len,
+                             const int level, uint8_t* RESTRICT code_len, void* RESTRICT scratch) {
+    if (n < ZXC_HUF_MIN_LITERALS ||
+        UNLIKELY(zxc_huf_build_code_lengths(hist, code_len, scratch, max_len) != ZXC_OK))
+        return SIZE_MAX;
+    const size_t sz = zxc_huf_calc_size(hist, code_len, 1);
+    return (sz == SIZE_MAX) ? SIZE_MAX : sz + ZXC_SS_TAX(n, zxc_ss_prem_huf_q8(level));
 }
 
 /**
- * @brief Static price-based optimal LZ77 parser for level 6.
+ * @brief Prices each literal at its length in the coding the emitter would pick
+ *        for a section with this histogram: RAW, a per-block code, or the
+ *        dictionary's. No calibration constants, no per-corpus tuning.
+ *
+ * The per-block code is built under the 8-bit ceiling at level 7 too, whose
+ * own 11-bit one prices no better.
+ *
+ * @param[in]  ctx     Compression context (dictionary table).
+ * @param[in]  hist    Count of each byte value.
+ * @param[in]  n       Number of bytes counted.
+ * @param[in]  level   Compression level.
+ * @param[out] price   Receives the price of each byte value, in bits.
+ * @param[in]  scratch Builder scratch (::ZXC_HUF_BUILD_SCRATCH_SIZE bytes).
+ */
+// codeql[cpp/unused-static-function]: false positive
+static void zxc_opt_lit_prices(const zxc_cctx_t* RESTRICT ctx, const uint32_t* RESTRICT hist,
+                               const size_t n, const int level, uint8_t* RESTRICT price,
+                               void* RESTRICT scratch) {
+    uint8_t code_len[ZXC_HUF_NUM_SYMBOLS];
+    size_t best_j = n;
+    ZXC_MEMSET(price, CHAR_BIT, ZXC_HUF_NUM_SYMBOLS);
+
+    const size_t huf_j =
+        zxc_opt_code_j(hist, n, ZXC_HUF_MAX_CODE_LEN_DENSITY, level, code_len, scratch);
+    if (huf_j < best_j) {
+        best_j = huf_j;
+        for (int k = 0; k < ZXC_HUF_NUM_SYMBOLS; k++)
+            if (code_len[k]) price[k] = code_len[k];
+    }
+
+#ifndef ZXC_NO_DICT
+    if (ctx->dict_huf_tree_ok && n > 0) {
+        // A byte the shared table has no code for rules that table out.
+        const uint8_t* const dict_len = ctx->dict_huf->code_len;
+        const size_t sz = zxc_huf_calc_size_dict(hist, dict_len, &ctx->dict_huf->tree);
+        if (sz != SIZE_MAX && sz + ZXC_SS_TAX(n, zxc_ss_prem_huf_q8(level)) < best_j) {
+            for (int k = 0; k < ZXC_HUF_NUM_SYMBOLS; k++)
+                price[k] = dict_len[k] ? dict_len[k] : ZXC_HUF_MAX_CODE_LEN_ULTRA;
+        }
+    }
+#else
+    (void)ctx;
+#endif
+}
+
+/**
+ * @brief Prices each token: at its code length when the emitter would code a
+ *        token section with this histogram (level 7 only), else at a raw byte.
+ *
+ * @param[in]  hist    Count of each token value.
+ * @param[in]  n       Number of tokens counted.
+ * @param[in]  level   Compression level.
+ * @param[out] price   Receives the price of each token, in bits.
+ * @param[in]  scratch Builder scratch (::ZXC_HUF_BUILD_SCRATCH_SIZE bytes).
+ * @return 1 when tokens are priced as coded, 0 when at a raw byte each.
+ */
+// codeql[cpp/unused-static-function]: false positive
+static int zxc_opt_tok_prices(const uint32_t* RESTRICT hist, const size_t n, const int level,
+                              uint8_t* RESTRICT price, void* RESTRICT scratch) {
+    const int max_len = zxc_huf_enc_max_code_len(level);
+    uint8_t code_len[ZXC_HUF_NUM_SYMBOLS];
+    if (level < ZXC_LEVEL_ULTRA ||
+        zxc_opt_code_j(hist, n, max_len, level, code_len, scratch) >= n) {
+        ZXC_MEMSET(price, CHAR_BIT, ZXC_HUF_NUM_SYMBOLS);
+        return 0;
+    }
+    for (int k = 0; k < ZXC_HUF_NUM_SYMBOLS; k++)
+        price[k] = code_len[k] ? code_len[k] : (uint8_t)max_len;
+    return 1;
+}
+
+/**
+ * @brief Reprices literals and tokens from the cheapest path into @p p.
+ *
+ * Counts what that path emits over the stretch not walked yet, then scales
+ * the counts to the block. The literals left between matches are not
+ * distributed like the block, and level 7 codes the tokens, so a match there
+ * costs less than a raw token byte.
+ *
+ * The prefix alone would mislead on a block that changes along the way: each
+ * byte value's share of literals is measured on the prefix and applied to its
+ * count in the whole block.
+ *
+ * @param[in]     ctx        Compression context (dictionary table).
+ * @param[in,out] st         Running statistics; receives the prices.
+ * @param[in]     src_base   First byte of the block.
+ * @param[in]     block_sz   Block size in bytes.
+ * @param[in]     parent_len Backtrack lengths (0 = literal), final up to @p p.
+ * @param[in]     p          Position reached, `st->done < p <= block_sz`.
+ * @param[in]     level      Compression level.
+ * @param[in]     scratch    Builder scratch (::ZXC_HUF_BUILD_SCRATCH_SIZE bytes).
+ * @return 1 when tokens are priced as coded, 0 when at a raw byte each.
+ */
+// codeql[cpp/unused-static-function]: false positive
+static int zxc_opt_reprice(const zxc_cctx_t* RESTRICT ctx, zxc_opt_stats_t* RESTRICT st,
+                           const uint8_t* RESTRICT src_base, const size_t block_sz,
+                           const uint16_t* RESTRICT parent_len, const size_t p, const int level,
+                           void* RESTRICT scratch) {
+    // Backwards: a match's literal run is known once the walk reaches the
+    // match before it, so its token is counted one match late.
+    uint32_t ll = 0;
+    uint32_t ml_code = 0;
+    int pending = 0;
+    size_t pos = p;
+    while (pos > st->done) {
+        const uint32_t L = parent_len[pos];
+        if (L == 0) {
+            st->lit[src_base[--pos]]++;
+            st->lit_n++;
+            ll++;
+            continue;
+        }
+        if (pending) {
+            const uint32_t ll_code = (ll < ZXC_TOKEN_LL_MASK) ? ll : ZXC_TOKEN_LL_MASK;
+            st->tok[(ll_code << ZXC_TOKEN_LIT_BITS) | ml_code]++;
+            st->seq_n++;
+        }
+        const uint32_t ml = L - ZXC_LZ_MIN_MATCH_LEN;
+        ml_code = (ml < ZXC_TOKEN_ML_MASK) ? ml : ZXC_TOKEN_ML_MASK;
+        ll = 0;
+        pending = 1;
+        pos -= L;
+    }
+    if (pending) {
+        // The last match's run may reach below the stretch: its literals are
+        // counted already, only its length is read.
+        while (pos > 0 && parent_len[pos] == 0 && ll < ZXC_TOKEN_LL_MASK) {
+            pos--;
+            ll++;
+        }
+        const uint32_t ll_code = (ll < ZXC_TOKEN_LL_MASK) ? ll : ZXC_TOKEN_LL_MASK;
+        st->tok[(ll_code << ZXC_TOKEN_LIT_BITS) | ml_code]++;
+        st->seq_n++;
+    }
+
+    zxc_byte_histogram(src_base + st->done, p - st->done, st->est);
+    for (int k = 0; k < ZXC_HUF_NUM_SYMBOLS; k++) st->seen[k] += st->est[k];
+    st->done = p;
+
+    // A byte value the prefix lacks takes the prefix's overall share.
+    size_t n = 0;
+    for (int k = 0; k < ZXC_HUF_NUM_SYMBOLS; k++) {
+        st->est[k] = st->seen[k]
+                         ? (uint32_t)ZXC_DIV_U64((uint64_t)st->block[k] * st->lit[k], st->seen[k])
+                         : (uint32_t)ZXC_DIV_U64((uint64_t)st->block[k] * st->lit_n, p);
+        n += st->est[k];
+    }
+    zxc_opt_lit_prices(ctx, st->est, n, level, st->lit_price, scratch);
+
+    n = 0;
+    for (int k = 0; k < ZXC_HUF_NUM_SYMBOLS; k++) {
+        st->est[k] = (uint32_t)ZXC_DIV_U64((uint64_t)st->tok[k] * block_sz + p - 1, p);
+        n += st->est[k];
+    }
+    return zxc_opt_tok_prices(st->est, n, level, st->tok_price, scratch);
+}
+
+/**
+ * @brief Price-based optimal LZ77 parser for levels 6 and 7.
  *
  * Forward DP over the block's positions: `dp[p]` = min bit cost to encode
  * `src[0..p)`. Per-position transitions are
- *   - literal: `dp[p+1] = min(dp[p+1], dp[p] + lit_cost`
+ *   - literal: `dp[p+1] = min(dp[p+1], dp[p] + lit_price[src[p]])`
  *   - match  : `dp[p+L] = min(dp[p+L], dp[p] + match_cost(L))` for L in
  *              `[MIN_MATCH, max_L]`
  * where `max_L` is the longest match found by ::zxc_lz77_find_best_match at
  * `p` (with lazy disabled, the DP itself handles position-based
  * optimization). Backtracking from `dp[src_sz]` reconstructs the
  * optimal token sequence.
+ *
+ * Prices start from the block's bytes and follow the parse: at
+ * ::ZXC_OPT_REPRICE_MIN, then at each doubling of the position, they are
+ * redrawn from the path found so far (see zxc_opt_reprice()).
  *
  * Complexity guard: ::ZXC_OPT_LONG_MATCH_SKIP causes ::zxc_lz77_find_best_match
  * to be skipped at positions strictly inside a long match, without this
@@ -1266,23 +1401,45 @@ static int zxc_lz77_optimal_parse_spl(zxc_cctx_t* RESTRICT ctx, const uint8_t* R
     //                    path ends there - a forward actions[] stack at 1/64
     //                    the cost.
     //
-    // The same buffer doubles as package-merge scratch for the code-length
-    // builder: that scratch is live before the DP and after the parse is read
-    // out, never during, so capacity is just the larger of the two.
+    // The repricing statistics and a region for the code-length builder
+    // follow: the builder runs while the arrays above are live. Once the parse
+    // is read out, the whole buffer is the emitter's builder and nudge scratch.
     size_t sz_dp;
     size_t sz_pl;
     size_t sz_po;
     size_t sz_bm;
-    zxc_opt_dp_sizes(ctx->chunk_size, &sz_dp, &sz_pl, &sz_po, &sz_bm);
+    size_t off_st;
+    (void)zxc_opt_dp_sizes(ctx->chunk_size, &sz_dp, &sz_pl, &sz_po, &sz_bm, &off_st);
     const size_t n_bm_words = ZXC_BITMAP_WORDS(block_sz + 1);
-
-    // Per-block literal cost (block data only, not the dict prefix):
-    const uint32_t lit_cost = zxc_opt_estimate_lit_bits(src_base, block_sz, ctx->opt_scratch);
 
     uint32_t* const dp = (uint32_t*)ctx->opt_scratch;
     uint16_t* const parent_len = (uint16_t*)(ctx->opt_scratch + sz_dp);
     uint16_t* const parent_off = (uint16_t*)(ctx->opt_scratch + sz_dp + sz_pl);
     uint64_t* const match_end_bits = (uint64_t*)(ctx->opt_scratch + sz_dp + sz_pl + sz_po);
+    zxc_opt_stats_t* const st = (zxc_opt_stats_t*)(ctx->opt_scratch + off_st);
+    void* const build = ctx->opt_scratch + off_st + ZXC_ALIGN_CL(sizeof(zxc_opt_stats_t));
+    const uint8_t* const lit_price = st->lit_price;
+    const uint8_t* const tok_price = st->tok_price;
+
+    // First prices: a raw byte per token, and one price for every literal, from
+    // the block's bytes (not the dict prefix). Every byte counts: a strided
+    // sample aliases with record-structured data (issue #680) and misses the
+    // rare bytes that set the price under the 8-bit ceiling. Those bytes are not
+    // the literals, though, so only their mean price is kept - rounded up: the
+    // DP is integer, and that favours matches.
+    ZXC_MEMSET(st, 0, sizeof(*st));
+    zxc_byte_histogram(src_base, block_sz, st->block);
+    zxc_opt_lit_prices(ctx, st->block, block_sz, level, st->lit_price, build);
+    {
+        uint64_t bits = 0;
+        for (int k = 0; k < ZXC_HUF_NUM_SYMBOLS; k++)
+            bits += (uint64_t)st->block[k] * st->lit_price[k];
+        ZXC_MEMSET(st->lit_price, (int)ZXC_DIV_U64(bits + block_sz - 1, block_sz),
+                   sizeof(st->lit_price));
+        ZXC_MEMSET(st->tok_price, CHAR_BIT, sizeof(st->tok_price));
+    }
+    int tok_coded = 0;
+    size_t reprice_at = ZXC_OPT_REPRICE_MIN;
 
     dp[0] = 0;
     ZXC_MEMSET(dp + 1, 0xFF, block_sz * sizeof(uint32_t));
@@ -1298,11 +1455,23 @@ static int zxc_lz77_optimal_parse_spl(zxc_cctx_t* RESTRICT ctx, const uint8_t* R
     // Previous matched position and the length relaxed from it.
     size_t prev_p = 0;
     size_t prev_len = 0;
+    // Literal-run code of the cheapest path into p: half of a token.
+    uint32_t ll_code = 0;
     for (size_t p = 0; p < search_limit_pos; p++) {
         if (UNLIKELY(dp[p] == UINT32_MAX)) continue;
 
+        if (UNLIKELY(p >= reprice_at)) {
+            tok_coded = zxc_opt_reprice(ctx, st, src_base, block_sz, parent_len, p, level, build);
+            reprice_at = p * 2;
+        }
+
+        if (p > 0 && parent_len[p] == 0)
+            ll_code += (ll_code < ZXC_TOKEN_LL_MASK);
+        else
+            ll_code = 0;
+
         // Literal transition.
-        const uint32_t lit_next = dp[p] + lit_cost;
+        const uint32_t lit_next = dp[p] + lit_price[src_base[p]];
         if (lit_next < dp[p + 1]) {
             dp[p + 1] = lit_next;
             parent_len[p + 1] = 0;
@@ -1329,40 +1498,57 @@ static int zxc_lz77_optimal_parse_spl(zxc_cctx_t* RESTRICT ctx, const uint8_t* R
 
                 // Cost is piecewise constant in varint segments, so split
                 // [MIN_MATCH, L_max] into:
-                //   1. cheap   : v < ML_MASK                   -> base
-                //   2. varint1 : v in [ML_MASK, ML_MASK + VARINT_1B_LIMIT) -> base + 8
-                //   3. varint2+: v >= ML_MASK + VARINT_1B_LIMIT            -> base + 16, ...
-                // The first two have a constant nxt and vectorize; the third is
-                // rare enough to stay scalar.
+                //   1. cheap   : v < ML_MASK                   -> offset + token
+                //   2. varint1 : v in [ML_MASK, ML_MASK + VARINT_1B_LIMIT) -> ... + 8
+                //   3. varint2+: v >= ML_MASK + VARINT_1B_LIMIT            -> ... + 16, ...
+                // A raw token costs a byte whatever it holds: the first two have
+                // a constant nxt and vectorize; the third is rare enough to stay
+                // scalar. A coded token is priced by its two codes, so the cheap
+                // range then goes length by length - and the sequence pays the
+                // varint byte of a literal run past the token's range, a charge
+                // that measured worse while tokens are raw.
                 const uint16_t off_biased = (uint16_t)(off - ZXC_LZ_OFFSET_BIAS);
                 const size_t L_max_plus = L_max + 1;
                 const size_t L_cheap_end = ZXC_LZ_MIN_MATCH_LEN + ZXC_TOKEN_ML_MASK;
                 const size_t L_v1_end = L_cheap_end + ZXC_VARINT_1B_LIMIT;
-                const uint32_t nxt_cheap = dp[p] + ZXC_OPT_MATCH_COST_BASE;
-                const uint32_t nxt_v1 = nxt_cheap + CHAR_BIT;
+                const uint8_t* const tok = tok_price + (ll_code << ZXC_TOKEN_LIT_BITS);
+                const uint32_t nxt_off =
+                    dp[p] + ZXC_OPT_OFF_COST +
+                    ((tok_coded && ll_code == ZXC_TOKEN_LL_MASK) ? (uint32_t)CHAR_BIT : 0);
+                const uint32_t nxt_v1 = nxt_off + tok[ZXC_TOKEN_ML_MASK] + CHAR_BIT;
 
                 // Covered: each processed position q bounds dp[q+l] by
                 // dp[q] + cost(l), by relaxing or through its own predecessor.
                 // With dp[p] >= dp[p-1], length l only wins where cost(l) <
                 // cost(l+1): the last length of the two classes below
-                // ZXC_OPT_LONG_MATCH_SKIP. Costs ignore the offset.
+                // ZXC_OPT_LONG_MATCH_SKIP. Costs ignore the offset. Exact while
+                // tokens are raw; once they are coded the cost follows the path
+                // and the shortcut is kept as an approximation, for its speed.
                 const int covered = prev_len > L_max && prev_p + 1 == p && dp[p] >= dp[p - 1];
                 prev_p = p;
                 prev_len = L_max;
 
                 if (covered) {
                     if (L_max_plus >= L_cheap_end)
-                        zxc_opt_relax(dp, parent_len, parent_off, p, L_cheap_end - 1, nxt_cheap,
-                                      off_biased);
+                        zxc_opt_relax(dp, parent_len, parent_off, p, L_cheap_end - 1,
+                                      nxt_off + tok[ZXC_TOKEN_ML_MASK - 1], off_biased);
                     if (L_max_plus >= L_v1_end)
                         zxc_opt_relax(dp, parent_len, parent_off, p, L_v1_end - 1, nxt_v1,
                                       off_biased);
                 } else {
                     // 1. Cheap range.
-                    size_t L = zxc_opt_dp_update_const_cost(
-                        dp, parent_len, parent_off, p, ZXC_LZ_MIN_MATCH_LEN,
-                        (L_max_plus < L_cheap_end) ? L_max_plus : L_cheap_end, nxt_cheap,
-                        off_biased);
+                    const size_t L_cheap_stop =
+                        (L_max_plus < L_cheap_end) ? L_max_plus : L_cheap_end;
+                    size_t L = ZXC_LZ_MIN_MATCH_LEN;
+                    if (tok_coded) {
+                        for (; L < L_cheap_stop; L++)
+                            zxc_opt_relax(dp, parent_len, parent_off, p, L,
+                                          nxt_off + tok[L - ZXC_LZ_MIN_MATCH_LEN], off_biased);
+                    } else {
+                        L = zxc_opt_dp_update_const_cost(dp, parent_len, parent_off, p, L,
+                                                         L_cheap_stop, nxt_off + CHAR_BIT,
+                                                         off_biased);
+                    }
 
                     // 2. First varint level (1-byte extension).
                     if (L < L_max_plus)
@@ -1374,14 +1560,13 @@ static int zxc_lz77_optimal_parse_spl(zxc_cctx_t* RESTRICT ctx, const uint8_t* R
                     // Reached only by L >= ML_MASK + 128 + MIN_MATCH, so the
                     // v >= ML_MASK guard from the original loop is implied.
                     for (; L < L_max_plus; L++) {
-                        uint32_t cost = ZXC_OPT_MATCH_COST_BASE;
+                        uint32_t nxt = nxt_v1;
                         uint32_t v = (uint32_t)(L - ZXC_LZ_MIN_MATCH_LEN) - ZXC_TOKEN_ML_MASK;
-                        cost += CHAR_BIT;
                         while (v >= 128) {
                             v >>= 7;
-                            cost += CHAR_BIT;
+                            nxt += CHAR_BIT;
                         }
-                        zxc_opt_relax(dp, parent_len, parent_off, p, L, dp[p] + cost, off_biased);
+                        zxc_opt_relax(dp, parent_len, parent_off, p, L, nxt, off_biased);
                     }
                 }
                 if (UNLIKELY(L_max >= ZXC_OPT_LONG_MATCH_SKIP)) skip_until = p + L_max - 1;
@@ -1393,7 +1578,7 @@ static int zxc_lz77_optimal_parse_spl(zxc_cctx_t* RESTRICT ctx, const uint8_t* R
     // stops at search_limit so its 8-byte probe reads stay in bounds.
     for (size_t p = search_limit_pos; p < block_sz; p++) {
         if (UNLIKELY(dp[p] == UINT32_MAX)) continue;
-        const uint32_t lit_next = dp[p] + lit_cost;
+        const uint32_t lit_next = dp[p] + lit_price[src_base[p]];
         if (lit_next < dp[p + 1]) {
             dp[p + 1] = lit_next;
             parent_len[p + 1] = 0;

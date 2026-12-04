@@ -165,7 +165,7 @@ static zxc_cctx_layout_t compute_cctx_layout(const size_t chunk_size, const int 
         const size_t sz_extras = layout.max_seq * 2 * vbyte_len;
         const size_t sz_lit = chunk_size + ZXC_PAD_SIZE;
 
-        // opt_scratch (level >= ZXC_LEVEL_DENSITY): the optimal parser's DP arrays,
+        // opt_scratch (level >= ZXC_LEVEL_DENSITY): the optimal parser's partitions,
         // reused transiently by the code-length builder and its nudge, so sized to
         // the larger demand. Keep in sync with zxc_estimate_cctx_memory() and its
         // consumer in zxc_compress.c.
@@ -174,8 +174,9 @@ static zxc_cctx_layout_t compute_cctx_layout(const size_t chunk_size, const int 
             size_t sz_pl;
             size_t sz_po;
             size_t sz_bm;
-            zxc_opt_dp_sizes(chunk_size, &sz_dp, &sz_pl, &sz_po, &sz_bm);
-            const size_t dp_needed = sz_dp + sz_pl + sz_po + sz_bm;
+            size_t off_st;
+            const size_t dp_needed =
+                zxc_opt_dp_sizes(chunk_size, &sz_dp, &sz_pl, &sz_po, &sz_bm, &off_st);
             layout.sz_opt =
                 (dp_needed > ZXC_HUF_NUDGE_SCRATCH_SIZE) ? dp_needed : ZXC_HUF_NUDGE_SCRATCH_SIZE;
         }

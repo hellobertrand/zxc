@@ -32,8 +32,8 @@ static const pin_t k_pinned[PIN_N_LEVELS] = {
     {0x424864B0A99731CBULL, 173864}, /* level 3 */
     {0x87D3C44BDE492C01ULL, 171758}, /* level 4 */
     {0x94A86B43DDE7F561ULL, 139528}, /* level 5 */
-    {0xA7D688B1C1DF484DULL, 128695}, /* level 6 */
-    {0x3C7856CCFFF74E23ULL, 112774}, /* level 7 */
+    {0xD4573517DFF44156ULL, 128672}, /* level 6 */
+    {0x1B54B60A88B44E13ULL, 111997}, /* level 7 */
 };
 
 /* Same inputs and block sizes with ZXC_C_FAVOR_DECODE_SPEED at its default budget
@@ -44,8 +44,8 @@ static const pin_t k_pinned_dspeed[PIN_N_LEVELS] = {
     {0x3240D05EDF52F291ULL, 190958}, /* level 3 */
     {0x4170011D228B49EDULL, 189063}, /* level 4 */
     {0xE6E13B1EDF6699ACULL, 145321}, /* level 5 */
-    {0xAA13ECF7A807B58BULL, 136880}, /* level 6 */
-    {0x0C3E31F0EFF25191ULL, 120666}, /* level 7 */
+    {0xA6FD19DDDAE72875ULL, 136723}, /* level 6 */
+    {0x0AFE5D562AA8B2B6ULL, 119004}, /* level 7 */
 };
 
 /* Same inputs in 4 KB blocks, with a dictionary trained on them. */
