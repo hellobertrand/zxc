@@ -144,6 +144,8 @@ What it maps, and why:
 - `ZXC_POPCOUNT32` / `ZXC_POPCOUNT64`: `hweight32` / `hweight64`. Without
   FP/SIMD registers the popcount builtins are libgcc calls the kernel does not
   export.
+- `ZXC_DIV_U64`: `div64_u64`. On 32-bit targets a 64-bit `/` is `__udivdi3` or
+  `__aeabi_uldivmod`, which the kernel does not export either.
 - `CHAR_BIT`, `UINT8_MAX`, `UINT16_MAX`, `UINT32_MAX`, `UINT64_MAX`: the kernel
   spells them `U*_MAX`.
 - `static_assert`: from `<linux/build_bug.h>`, which only defines it from 5.1;

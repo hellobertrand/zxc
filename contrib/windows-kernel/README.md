@@ -128,6 +128,9 @@ copies it over). What it maps, and why:
   assumes, so the header aligns by hand.
 - `ZXC_POPCOUNT32` / `ZXC_POPCOUNT64`: a SWAR count. The `__popcnt`
   intrinsics emit POPCNT, which faults on CPUs without it.
+- `ZXC_DIV_U64`: the `/` operator, a single instruction on x64 and ARM64.
+  A replacement header must define it: the stock default lives in the header
+  it replaces.
 - `static_assert`: the keyword, since `<assert.h>` is not included.
 - `NTDDI_VERSION` must be defined; the toolset derives it from
   `TargetVersion`. The header cannot default it through `sdkddkver.h`, which
