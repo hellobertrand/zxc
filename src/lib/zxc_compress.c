@@ -2845,9 +2845,9 @@ static zxc_destsize_cut_t zxc_destsize_search(zxc_cctx_t* RESTRICT ctx, const in
         if (hi == SIZE_MAX) {
             // Not bracketed yet: extrapolate from the ratio of coded size to budget.
             const size_t room = cap - lo_sz;
-            next = lo + ((lo_sz > 0) ? (size_t)((uint64_t)room * lo / lo_sz) : room) + 1;
+            next = lo + ((lo_sz > 0) ? (size_t)ZXC_DIV_U64((uint64_t)room * lo, lo_sz) : room) + 1;
         } else if ((probe & 1) && hi_sz > lo_sz && hi_sz != SIZE_MAX) {
-            next = lo + (size_t)((uint64_t)(hi - lo) * (cap - lo_sz) / (hi_sz - lo_sz));
+            next = lo + (size_t)ZXC_DIV_U64((uint64_t)(hi - lo) * (cap - lo_sz), hi_sz - lo_sz);
         } else {
             next = lo + (hi - lo) / 2;
         }

@@ -12,6 +12,7 @@
 #include <linux/build_bug.h>
 #include <linux/kernel.h>
 #include <linux/limits.h>
+#include <linux/math64.h>
 #include <linux/mm.h>
 #include <linux/overflow.h>
 #include <linux/sched/mm.h>
@@ -44,6 +45,10 @@
 // Without FP/SIMD the popcount builtins are unexported libgcc calls.
 #define ZXC_POPCOUNT32(v) hweight32(v)
 #define ZXC_POPCOUNT64(v) hweight64(v)
+
+// A 64-bit '/' is __udivdi3 or __aeabi_uldivmod on 32-bit, which the kernel
+// does not export.
+#define ZXC_DIV_U64(n, d) div64_u64((n), (d))
 
 // A no-I/O scope keeps reclaim out of the I/O path; GFP_NOIO would cost kvmalloc
 // its vmalloc fallback before 5.17.

@@ -2095,10 +2095,11 @@ int64_t zxc_compress_block_destsize(zxc_cctx* cctx, const void* RESTRICT src,
         res = zxc_destsize_window(cctx, src, win, dst, dst_capacity, po, &consumed);
         if (UNLIKELY(res <= 0)) return res;
         size_t est = consumed;
-        if (consumed == win) est = (size_t)((uint64_t)win * dst_capacity / (uint64_t)res);
+        if (consumed == win) est = (size_t)ZXC_DIV_U64((uint64_t)win * dst_capacity, res);
         const uint64_t want =
-            (uint64_t)est *
-            (o.level >= ZXC_LEVEL_ULTRA ? ZXC_DESTSIZE_ULTRA_PCT : ZXC_DESTSIZE_DENSITY_PCT) / 100;
+            ZXC_DIV_U64((uint64_t)est * (o.level >= ZXC_LEVEL_ULTRA ? ZXC_DESTSIZE_ULTRA_PCT
+                                                                    : ZXC_DESTSIZE_DENSITY_PCT),
+                        100);
         win = (want < avail) ? (size_t)want : avail;
     }
     for (;;) {
@@ -2107,7 +2108,7 @@ int64_t zxc_compress_block_destsize(zxc_cctx* cctx, const void* RESTRICT src,
         if (consumed < win || win == avail) break;
         // All of it fitted: grow. Here dst_capacity < avail <= 2 MiB.
         fit_all = win;
-        const size_t need = (size_t)((uint64_t)win * dst_capacity / (uint64_t)res);
+        const size_t need = (size_t)ZXC_DIV_U64((uint64_t)win * dst_capacity, res);
         size_t grow = need + need / 4;
         if (grow < win * 2) grow = win * 2;
         win = (grow < avail) ? grow : avail;
