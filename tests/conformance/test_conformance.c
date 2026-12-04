@@ -667,7 +667,8 @@ static void tally(tally_t* t, const int ok) {
 
 /* Decodes the valid vectors of <root>/v<version>/ and checks the invalid ones are
  * rejected. Recipes describe what the current encoder writes, so only the current
- * corpus is held to them. Returns 0 when a directory is missing. */
+ * corpus is held to them, the valid ones up to the encoder's choices. Returns 0 when a directory is
+ * missing. */
 static int test_corpus(const char* root, const unsigned version, tally_t* t) {
     const int current = version == (unsigned)ZXC_FILE_FORMAT_VERSION;
     char valid_dir[512], invalid_dir[512];

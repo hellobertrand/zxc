@@ -110,11 +110,17 @@ sha256sum tests/conformance/v9/valid/*.zxc tests/conformance/v9/valid/*.expected
 
 ## Regenerating
 
-`test_conformance` rebuilds the generated vectors from their recipes on each run
-and compares with the committed bytes, so a hand-edited vector — or one left
-behind by an encoder change — fails the suite rather than drifting unnoticed.
-The six malformed-preamble cases are static files with no recipe; only the
-manifest guards them.
+`test_conformance` replays the recipes on each run.
+
+- **Valid vectors**: the recipe's output must decode to the `.expected` and carry
+  the committed file header (block size, checksum, dictionary, seek table). Its
+  bytes may differ: an encoder improvement shows as a `NOTE` and passes, since
+  the vectors stay frozen. The level leaves no mark in the header, so it is not
+  checked.
+- **Invalid vectors**: compared byte for byte. The six malformed-preamble cases
+  are static files with no recipe; only the manifest guards them.
+
+The generators below are for a new corpus, before its version ships.
 
 ```sh
 cmake --build build --target zxc_valid_gen zxc_invalid_gen
