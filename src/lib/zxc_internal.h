@@ -1123,7 +1123,6 @@ typedef struct {
     uint32_t tok[ZXC_HUF_NUM_SYMBOLS];      /**< Tokens on that path. */
     uint32_t est[ZXC_HUF_NUM_SYMBOLS];      /**< Scratch: counts scaled to the block. */
     size_t lit_n;                           /**< Sum of @c lit. */
-    size_t seq_n;                           /**< Sum of @c tok. */
     size_t done;                            /**< Length of the prefix walked. */
     uint8_t lit_price[ZXC_HUF_NUM_SYMBOLS]; /**< Price of each literal, in bits. */
     uint8_t tok_price[ZXC_HUF_NUM_SYMBOLS]; /**< Price of each token, in bits. */

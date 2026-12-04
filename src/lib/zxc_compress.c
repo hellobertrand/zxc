@@ -1268,7 +1268,6 @@ static int zxc_opt_reprice(const zxc_cctx_t* RESTRICT ctx, zxc_opt_stats_t* REST
         if (pending) {
             const uint32_t ll_code = (ll < ZXC_TOKEN_LL_MASK) ? ll : ZXC_TOKEN_LL_MASK;
             st->tok[(ll_code << ZXC_TOKEN_LIT_BITS) | ml_code]++;
-            st->seq_n++;
         }
         const uint32_t ml = L - ZXC_LZ_MIN_MATCH_LEN;
         ml_code = (ml < ZXC_TOKEN_ML_MASK) ? ml : ZXC_TOKEN_ML_MASK;
@@ -1285,7 +1284,6 @@ static int zxc_opt_reprice(const zxc_cctx_t* RESTRICT ctx, zxc_opt_stats_t* REST
         }
         const uint32_t ll_code = (ll < ZXC_TOKEN_LL_MASK) ? ll : ZXC_TOKEN_LL_MASK;
         st->tok[(ll_code << ZXC_TOKEN_LIT_BITS) | ml_code]++;
-        st->seq_n++;
     }
 
     zxc_byte_histogram(src_base + st->done, p - st->done, st->est);
