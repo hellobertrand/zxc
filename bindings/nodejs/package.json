@@ -46,6 +46,9 @@
     "semver": "^7.7.3",
     "vitest": "^5.0.2"
   },
+  "overrides": {
+    "tar": "^8.0.2"
+  },
   "binary": {
     "napi_versions": [
       8
