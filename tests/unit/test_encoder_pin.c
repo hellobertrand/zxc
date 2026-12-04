@@ -29,8 +29,8 @@ typedef struct {
 static const pin_t k_pinned[PIN_N_LEVELS] = {
     {0x36C96735B3A565DBULL, 223833}, /* level 1 */
     {0xB5EB4781D0EFE78AULL, 222393}, /* level 2 */
-    {0x424864B0A99731CBULL, 173864}, /* level 3 */
-    {0x87D3C44BDE492C01ULL, 171758}, /* level 4 */
+    {0x298BDC0F6EBEA3E4ULL, 167905}, /* level 3 */
+    {0xF36F9BCDDA6D7774ULL, 166354}, /* level 4 */
     {0x94A86B43DDE7F561ULL, 139528}, /* level 5 */
     {0xEF05AE8F0D6F42A1ULL, 124623}, /* level 6 */
     {0x50743D88AF78914AULL, 110018}, /* level 7 */
@@ -41,8 +41,8 @@ static const pin_t k_pinned[PIN_N_LEVELS] = {
 static const pin_t k_pinned_dspeed[PIN_N_LEVELS] = {
     {0x36C96735B3A565DBULL, 223833}, /* level 1 */
     {0xB5EB4781D0EFE78AULL, 222393}, /* level 2 */
-    {0x3240D05EDF52F291ULL, 190958}, /* level 3 */
-    {0x4170011D228B49EDULL, 189063}, /* level 4 */
+    {0x9E943365019D421BULL, 184999}, /* level 3 */
+    {0x2762B90872705141ULL, 183645}, /* level 4 */
     {0xE6E13B1EDF6699ACULL, 145321}, /* level 5 */
     {0x765A7119E90EE31DULL, 130358}, /* level 6 */
     {0x053BE2BF3B9A468AULL, 115313}, /* level 7 */
@@ -315,6 +315,134 @@ int test_encoder_record_data(void) {
     free(src);
     free(comp);
     free(back);
+    if (ok) printf("PASS\n\n");
+    return ok;
+}
+
+/* One archive of @p data at (@p level, @p block_size), into @p dst. */
+static int64_t reuse_compress(zxc_cctx* cctx, const int level, const size_t block_size,
+                              const uint8_t* data, uint8_t* dst, const size_t cap) {
+    if (zxc_cctx_set_param(cctx, ZXC_C_LEVEL, level) != ZXC_OK ||
+        zxc_cctx_set_param(cctx, ZXC_C_BLOCK_SIZE, (int64_t)block_size) != ZXC_OK)
+        return ZXC_ERROR_BAD_PARAM;
+    return zxc_compress_cctx(cctx, data, PIN_INPUT_SIZE, dst, cap);
+}
+
+#define REUSE_BLOCK_SIZE 16384
+#define REUSE_DICT_SIZE 8192
+#define REUSE_HEAD 4096   /* where the shared part starts */
+#define REUSE_SHARED 1024 /* its size */
+#define REUSE_PERIOD 40   /* above the distance floor */
+
+/* One block of @p n bytes of @p data, with @p dict or none. */
+static int64_t reuse_block(zxc_cctx* cctx, const uint8_t* dict, const uint8_t* data, const size_t n,
+                           uint8_t* dst, const size_t cap) {
+    if (zxc_cctx_set_dict(cctx, dict, dict ? REUSE_DICT_SIZE : 0, NULL) != ZXC_OK)
+        return ZXC_ERROR_BAD_PARAM;
+    return zxc_compress_block(cctx, data, n, dst, cap);
+}
+
+/* Levels 3 and 4 keep the long table of their dual-hash parse in the chain
+ * table, which every other parse overwrites: whatever a context encoded
+ * before, it must write what a fresh one writes. */
+int test_encoder_reused_context(void) {
+    printf("=== TEST: Encoder - a reused context encodes like a fresh one ===\n");
+
+    static const int k_before[] = {1, 3, 4, 5, 6};
+    static const size_t k_block_sizes[] = {0 /* default */, 4096};
+    const size_t cap = zxc_compress_bound(PIN_INPUT_SIZE);
+
+    uint8_t* const src = (uint8_t*)test_malloc((size_t)PIN_N_INPUTS * PIN_INPUT_SIZE);
+    uint8_t* const want = (uint8_t*)test_malloc((size_t)PIN_N_INPUTS * cap);
+    uint8_t* const got = (uint8_t*)test_malloc(cap);
+    int ok = 1;
+
+    g_pin_rng = 0x5A58432D50494E31ULL;
+    pin_gen_text(src, PIN_INPUT_SIZE);
+    pin_gen_records(src + PIN_INPUT_SIZE, PIN_INPUT_SIZE);
+    pin_gen_mixed(src + 2 * (size_t)PIN_INPUT_SIZE, PIN_INPUT_SIZE);
+
+    for (int level = 3; ok && level <= 4; level++) {
+        for (size_t b = 0; ok && b < sizeof(k_block_sizes) / sizeof(k_block_sizes[0]); b++) {
+            const size_t bs = k_block_sizes[b];
+            int64_t want_sz[PIN_N_INPUTS];
+            for (size_t in = 0; in < PIN_N_INPUTS; in++) {
+                zxc_cctx* const fresh = zxc_create_cctx();
+                want_sz[in] = fresh ? reuse_compress(fresh, level, bs, src + in * PIN_INPUT_SIZE,
+                                                     want + in * cap, cap)
+                                    : ZXC_ERROR_MEMORY;
+                zxc_free_cctx(fresh);
+                ok = ok && want_sz[in] > 0;
+            }
+
+            zxc_cctx* const used = zxc_create_cctx();
+            ok = ok && used;
+            for (size_t k = 0; ok && k < sizeof(k_before) / sizeof(k_before[0]); k++) {
+                for (size_t in = 0; ok && in < (size_t)PIN_N_INPUTS * PIN_N_INPUTS; in++) {
+                    const uint8_t* const prev = src + (in / PIN_N_INPUTS) * PIN_INPUT_SIZE;
+                    const size_t tgt = in % PIN_N_INPUTS;
+                    ok = reuse_compress(used, k_before[k], bs, prev, got, cap) > 0;
+                    const int64_t n =
+                        ok ? reuse_compress(used, level, bs, src + tgt * PIN_INPUT_SIZE, got, cap)
+                           : ZXC_ERROR_BAD_PARAM;
+                    if (n != want_sz[tgt] || memcmp(got, want + tgt * cap, (size_t)n) != 0) {
+                        printf(
+                            "  [FAIL] level %d, block size %zu, input %zu after level %d: "
+                            "%lld bytes, fresh context %lld\n",
+                            level, bs, tgt, k_before[k], (long long)n, (long long)want_sz[tgt]);
+                        ok = 0;
+                    }
+                }
+            }
+            zxc_free_cctx(used);
+        }
+
+#if TEST_HAS_DICT
+        /* Block API, where a context survives a dictionary coming and going.
+         * The third dictionary block restores its snapshot and rewinds the
+         * epoch: the block after it, cur, runs under the epoch of the block
+         * before, prev, whose long table must not serve it. Both hold the
+         * same bytes at REUSE_HEAD. prev ends a match there and indexes every
+         * position that follows; cur comes to them through noise, skips most,
+         * then repeats them: only the entries of prev would match that.
+         * The dictionary is noise, for a snapshot of the whole table, and its
+         * blocks are short, for chain links that cover a part of it only. */
+        uint8_t* const blk = (uint8_t*)test_malloc(3 * REUSE_BLOCK_SIZE);
+        uint8_t* const prev = blk + REUSE_BLOCK_SIZE;
+        uint8_t* const dict = prev + REUSE_BLOCK_SIZE;
+        for (size_t i = 0; i < 3 * REUSE_BLOCK_SIZE; i++) blk[i] = (uint8_t)pin_rand();
+        for (size_t i = REUSE_PERIOD; i < REUSE_HEAD; i++) prev[i] = prev[i - REUSE_PERIOD];
+        memcpy(prev + REUSE_HEAD, blk + REUSE_HEAD, REUSE_SHARED);
+        for (size_t i = REUSE_BLOCK_SIZE / 2; i < REUSE_BLOCK_SIZE; i++)
+            blk[i] = blk[REUSE_HEAD + i % REUSE_PERIOD];
+
+        zxc_cctx* const fresh = zxc_create_cctx();
+        zxc_cctx* const used = zxc_create_cctx();
+        ok = ok && fresh && used && zxc_cctx_set_param(fresh, ZXC_C_LEVEL, level) == ZXC_OK &&
+             zxc_cctx_set_param(used, ZXC_C_LEVEL, level) == ZXC_OK;
+        const int64_t f =
+            ok ? reuse_block(fresh, NULL, blk, REUSE_BLOCK_SIZE, want, cap) : ZXC_ERROR_BAD_PARAM;
+        int64_t n = f;
+        for (int step = 0; ok && n > 0 && step < 5; step++)
+            n = (step == 2 || step == 4)
+                    ? reuse_block(used, NULL, step == 2 ? prev : blk, REUSE_BLOCK_SIZE, got, cap)
+                    : reuse_block(used, dict, src, 256, got, cap);
+        if (ok && (n <= 0 || n != f || memcmp(got, want, (size_t)n) != 0)) {
+            printf(
+                "  [FAIL] level %d, block after dictionary blocks: %lld bytes, fresh context "
+                "%lld\n",
+                level, (long long)n, (long long)f);
+            ok = 0;
+        }
+        zxc_free_cctx(fresh);
+        zxc_free_cctx(used);
+        free(blk);
+#endif
+    }
+
+    free(src);
+    free(want);
+    free(got);
     if (ok) printf("PASS\n\n");
     return ok;
 }

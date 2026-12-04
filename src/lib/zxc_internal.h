@@ -580,6 +580,13 @@ static_assert(ZXC_SEQ_LL_BITS + ZXC_SEQ_ML_BITS + ZXC_SEQ_OFF_BITS == 32,
 #define ZXC_LZ_HASH_SIZE (1U << ZXC_LZ_HASH_BITS)
 /** @brief Sliding window size (64 KB). */
 #define ZXC_LZ_WINDOW_SIZE (1U << 16)
+/** @brief Address bits of the long-hash table of the dual-hash parse (levels 3-4),
+ *         which borrows the memory of `chain_table`. */
+#define ZXC_LZ_LONG_HASH_BITS 14
+/** @brief Dual-hash parse: a match shorter than this is challenged at ip + 1. */
+#define ZXC_LZ_DUAL_LAZY_LEN 16
+/** @brief Dual-hash parse: a match shorter than this is challenged from its end. */
+#define ZXC_LZ_DUAL_END_PROBE_LEN 64
 /** @brief Mask for ring-buffer indexing into chain_table (power-of-two window). */
 #define ZXC_LZ_WINDOW_MASK (ZXC_LZ_WINDOW_SIZE - 1U)
 /** @brief Minimum match length for an LZ77 match. */
@@ -610,6 +617,8 @@ static_assert((ZXC_LZ_WINDOW_SIZE & ZXC_LZ_WINDOW_MASK) == 0,
               "ZXC_LZ_WINDOW_SIZE must be a power of two (ring mask)");
 static_assert(ZXC_LZ_WINDOW_SIZE <= (1U << ZXC_SEQ_OFF_BITS),
               "chain_table holds window positions in 16 bits");
+static_assert((sizeof(uint32_t) << ZXC_LZ_LONG_HASH_BITS) <= ZXC_LZ_WINDOW_SIZE * sizeof(uint16_t),
+              "the long-hash table must fit in chain_table");
 
 /**
  * @brief Reads a Prefix Varint encoded integer.
@@ -1264,6 +1273,8 @@ static ZXC_ALWAYS_INLINE zxc_lz77_params_t zxc_get_lz77_params(const int level) 
     // The distance floor stops at level 5: the slow levels keep every distance.
     // Default match splitting at levels 3-5 only: 1-2 are PAK; favor_decode_speed
     // also reaches 6-7.
+    // Levels 3-4: for the blocks the dual-hash parse leaves to the chain (see
+    // zxc_spl_parse); its own two knobs follow this function.
     // search_depth, sufficient_len, use_lazy, lazy_attempts, lazy_len_threshold, step_base,
     // step_shift, min_offset, split_max
     static const zxc_lz77_params_t table[7] = {
@@ -1278,6 +1289,20 @@ static ZXC_ALWAYS_INLINE zxc_lz77_params_t zxc_get_lz77_params(const int level) 
     return (level >= ZXC_LEVEL_ULTRA)
                ? (zxc_lz77_params_t){128, 256, 0, 0, 0, 1, 8, 1, 0}
                : table[level < ZXC_LEVEL_FASTEST ? ZXC_LEVEL_FASTEST : level];
+}
+
+/** @brief Step acceleration of the dual-hash parse at @p level (3 or 4): see
+ *         zxc_lz77_params_t::step_shift. Its two probes cost less than a chain
+ *         walk, so level 4 affords a slower ramp than its chain parse. */
+static ZXC_ALWAYS_INLINE uint32_t zxc_lz77_dual_step_shift(const int level) {
+    return (level <= ZXC_LEVEL_DEFAULT) ? 4 : 6;
+}
+
+/** @brief zxc_lz77_params_t::split_max for the blocks of the dual-hash parse at
+ *         @p level (3 or 4). Higher than the chain's: that is what keeps their
+ *         decode speed where the chain parse had it. */
+static ZXC_ALWAYS_INLINE uint8_t zxc_lz77_dual_split_max(const int level) {
+    return (level <= ZXC_LEVEL_DEFAULT) ? 40 : 28;
 }
 
 /**
@@ -2021,6 +2046,7 @@ typedef struct {
     uint16_t* chain_table; /**< Chain table for collision resolution. */
     void* memory_block;    /**< Single allocation block owner. */
     uint32_t epoch;        /**< Current epoch for lazy hash table invalidation. */
+    uint32_t long_valid;   /**< chain_table holds the long-hash table of the dual-hash parse. */
 
     // Warm zone: sequential access per sequence.
     uint32_t* buf_sequences; /**< Buffer for sequence records (packed: LL(8)|ML(8)|Offset(16)). */
