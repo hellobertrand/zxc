@@ -1619,6 +1619,7 @@ static uint32_t zxc_lz_begin_block(zxc_cctx_t* RESTRICT ctx, const uint8_t* REST
         if (UNLIKELY(ctx->epoch >= ctx->max_epoch)) {
             ZXC_MEMSET(ctx->hash_table, 0, ZXC_LZ_HASH_SIZE * sizeof(uint32_t));
             ZXC_MEMSET(ctx->hash_tags, 0, ZXC_LZ_HASH_SIZE * sizeof(uint8_t));
+            ctx->long_valid = 0;
             ctx->epoch = 1;
         }
         epoch_mark = ctx->epoch << ctx->offset_bits;
@@ -1790,15 +1791,224 @@ static ZXC_NOINLINE int zxc_lz77_lazy_parse_spl_l5(zxc_cctx_t* RESTRICT ctx,
                                         ZXC_LEVEL_COMPACT);
 }
 
+/** @brief Hash of the 8 bytes at a position: the long table of the dual-hash parse. */
+static ZXC_ALWAYS_INLINE uint32_t zxc_hash_long(const uint64_t val) {
+    return (uint32_t)((val * ZXC_HASH_GOLDEN64) >> (64 - ZXC_LZ_LONG_HASH_BITS));
+}
+
+/** @brief Length of the match of @p ip against @p ref, its first @p mlen bytes known equal. */
+static ZXC_ALWAYS_INLINE uint32_t zxc_match_len(const uint8_t* ip, const uint8_t* ref,
+                                                uint32_t mlen, const uint8_t* iend) {
+    const uint8_t* const limit_8 = iend - sizeof(uint64_t);
+    while (ip + mlen < limit_8) {
+        const uint64_t diff = zxc_le64(ip + mlen) ^ zxc_le64(ref + mlen);
+        if (diff != 0) return mlen + ((uint32_t)zxc_ctz64(diff) >> 3);
+        mlen += sizeof(uint64_t);
+    }
+    while (ip + mlen < iend && ref[mlen] == ip[mlen]) mlen++;
+    return mlen;
+}
+
+/** @brief Whether table entry @p idx is a legal match source for position @p cur. */
+static ZXC_ALWAYS_INLINE int zxc_dist_ok(const uint32_t cur, const uint32_t idx,
+                                         const uint32_t min_offset) {
+    // One unsigned test: too close, too far, or not behind cur.
+    return idx != 0 && (cur - idx - min_offset) <= (uint32_t)ZXC_LZ_MAX_DIST - min_offset;
+}
+
+/**
+ * @brief Dual-hash parse of one SPL block (levels 3 and 4).
+ *
+ * One probe in a table hashed on 8 bytes, one in the table hashed on 5, no chain
+ * walk. Three cheap candidates stand in for the chain: the offset of the last
+ * match, the 8 bytes at ip + 1 when the match is short, and the 8 bytes that
+ * straddle the match end. The long table lives in the memory of chain_table.
+ *
+ * Parameters and return value: see zxc_lz77_lazy_parse_spl_impl(). The block
+ * carries no dictionary prefix.
+ */
+static ZXC_ALWAYS_INLINE int zxc_lz77_dual_parse_spl_impl(
+    zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, const size_t src_sz,
+    const uint32_t epoch_mark, const uint32_t min_offset, uint32_t* RESTRICT seq_c_out,
+    size_t* RESTRICT lit_c_out, size_t* RESTRICT extras_sz_out, uint16_t* RESTRICT max_offset_out,
+    const int level) {
+    const uint32_t step_shift = zxc_lz77_dual_step_shift(level);
+    const uint32_t offset_mask = ctx->offset_mask;
+
+    const uint8_t* ip = src;
+    const uint8_t* const iend = src + src_sz;
+    const uint8_t* anchor = ip;
+    const uint8_t* const search_limit = iend - ZXC_LZ_SEARCH_MARGIN;
+
+    uint32_t* const short_t = ctx->hash_table;
+    uint32_t* const long_t = (uint32_t*)(void*)ctx->chain_table;
+    uint8_t* const literals = ctx->literals;
+    uint8_t* const buf_tokens = ctx->buf_tokens;
+    uint16_t* const buf_offsets = ctx->buf_offsets;
+    uint8_t* const buf_extras = ctx->buf_extras;
+
+    uint32_t seq_c = 0;
+    size_t lit_c = 0;
+    size_t extras_sz = 0;
+    uint16_t max_offset = 0;
+    uint32_t last_off = 0;
+
+    while (LIKELY(ip < search_limit)) {
+        const uint64_t v = zxc_le64(ip);
+        const uint32_t pos = (uint32_t)(ip - src);
+        const uint32_t hl = zxc_hash_long(v);
+        const uint32_t hs = zxc_hash_func(v, 1);
+        const uint32_t il = zxc_epoch_pos(long_t[hl], offset_mask, epoch_mark);
+        const uint32_t is = zxc_epoch_pos(short_t[hs], offset_mask, epoch_mark);
+        long_t[hl] = epoch_mark | pos;
+        short_t[hs] = epoch_mark | pos;
+
+        const uint8_t* ref = NULL;
+        uint32_t len = 0;
+        if (zxc_dist_ok(pos, il, min_offset) && zxc_le64(src + il) == v) {
+            ref = src + il;
+            len = zxc_match_len(ip, ref, sizeof(uint64_t), iend);
+        }
+        // The last offset: no table can lose it, and on records it runs longest.
+        if (last_off != 0 && pos - last_off != il && zxc_le64(ip - last_off) == v) {
+            const uint32_t rlen = zxc_match_len(ip, ip - last_off, sizeof(uint64_t), iend);
+            if (rlen > len) {
+                ref = ip - last_off;
+                len = rlen;
+            }
+        }
+        if (!ref && zxc_dist_ok(pos, is, min_offset) &&
+            ((zxc_le64(src + is) ^ v) << (64 - 8 * ZXC_LZ_MIN_MATCH_LEN)) == 0) {
+            ref = src + is;
+            len = zxc_match_len(ip, ref, ZXC_LZ_MIN_MATCH_LEN, iend);
+        }
+
+        if (!ref) {
+            const size_t step = 1 + ((size_t)(ip - anchor) >> step_shift);
+            if (UNLIKELY(step >= (size_t)(search_limit - ip))) break;
+            ip += step;
+            continue;
+        }
+
+        // Lazy: 8 equal bytes at ip + 1 that run longer take over.
+        if (len < ZXC_LZ_DUAL_LAZY_LEN && ip + 1 < search_limit) {
+            const uint64_t v1 = zxc_le64(ip + 1);
+            const uint32_t hl1 = zxc_hash_long(v1);
+            const uint32_t il1 = zxc_epoch_pos(long_t[hl1], offset_mask, epoch_mark);
+            if (zxc_dist_ok(pos + 1, il1, min_offset) && zxc_le64(src + il1) == v1) {
+                const uint32_t len1 = zxc_match_len(ip + 1, src + il1, sizeof(uint64_t), iend);
+                if (len1 > len) {
+                    long_t[hl1] = epoch_mark | (pos + 1);
+                    ip++;
+                    ref = src + il1;
+                    len = len1;
+                }
+            }
+        }
+
+        // End probe: the 8 bytes that straddle the match end name a candidate
+        // that covers this match and runs past it.
+        if (len < ZXC_LZ_DUAL_END_PROBE_LEN && ip + len - 4 <= search_limit) {
+            const uint32_t back = len - 4;
+            const uint32_t qpos = (uint32_t)(ip - src) + back;
+            const uint32_t iq =
+                zxc_epoch_pos(long_t[zxc_hash_long(zxc_le64(ip + back))], offset_mask, epoch_mark);
+            if (iq > back && zxc_dist_ok(qpos, iq, min_offset)) {
+                const uint8_t* const cand = src + iq - back;
+                if (cand != ref && zxc_le64(cand) == zxc_le64(ip)) {
+                    const uint32_t elen = zxc_match_len(ip, cand, sizeof(uint64_t), iend);
+                    if (elen > len) {
+                        ref = cand;
+                        len = elen;
+                    }
+                }
+            }
+        }
+
+        // Extend backwards over the pending literals.
+        while (ip > anchor && ref > src && ip[-1] == ref[-1]) {
+            ip--;
+            ref--;
+            len++;
+        }
+
+        const uint32_t ll = (uint32_t)(ip - anchor);
+        const uint32_t off = (uint32_t)(ip - ref);
+        last_off = off;
+
+        if (ll > 0) zxc_flush_literals(literals, &lit_c, anchor, ll, iend);
+
+        if (UNLIKELY(!zxc_spl_put_seq(buf_tokens, buf_offsets, buf_extras, &seq_c, &extras_sz,
+                                      &max_offset, ll, len - ZXC_LZ_MIN_MATCH_LEN,
+                                      (uint16_t)(off - ZXC_LZ_OFFSET_BIAS))))
+            return ZXC_ERROR_OVERFLOW;
+
+        // Index the head and the tail of the match: without a chain, these are
+        // the positions later matches start from.
+        const uint8_t* const end = ip + len;
+        if (LIKELY(end <= search_limit)) {
+            const uint32_t p = (uint32_t)(ip - src);
+            const uint32_t e = p + len;
+            long_t[zxc_hash_long(zxc_le64(ip + 1))] = epoch_mark | (p + 1);
+            short_t[zxc_hash_func(zxc_le64(ip + 1), 1)] = epoch_mark | (p + 1);
+            long_t[zxc_hash_long(zxc_le64(ip + 2))] = epoch_mark | (p + 2);
+            long_t[zxc_hash_long(zxc_le64(end - 5))] = epoch_mark | (e - 5);
+            long_t[zxc_hash_long(zxc_le64(end - 3))] = epoch_mark | (e - 3);
+            long_t[zxc_hash_long(zxc_le64(end - 2))] = epoch_mark | (e - 2);
+            short_t[zxc_hash_func(zxc_le64(end - 2), 1)] = epoch_mark | (e - 2);
+            short_t[zxc_hash_func(zxc_le64(end - 1), 1)] = epoch_mark | (e - 1);
+        }
+
+        ip = end;
+        anchor = ip;
+    }
+
+    const size_t last_lits = (size_t)(iend - anchor);
+    if (last_lits > 0) {
+        ZXC_MEMCPY(literals + lit_c, anchor, last_lits);
+        lit_c += last_lits;
+    }
+
+    *seq_c_out = seq_c;
+    *lit_c_out = lit_c;
+    *extras_sz_out = extras_sz;
+    *max_offset_out = max_offset;
+    return ZXC_OK;
+}
+
+// One instance per level, out of line: see zxc_lz77_lazy_parse_spl_impl().
+static ZXC_NOINLINE int zxc_lz77_dual_parse_spl_l3(zxc_cctx_t* RESTRICT ctx,
+                                                   const uint8_t* RESTRICT src, const size_t src_sz,
+                                                   const uint32_t epoch_mark,
+                                                   const uint32_t min_offset, uint32_t* seq_c_out,
+                                                   size_t* lit_c_out, size_t* extras_sz_out,
+                                                   uint16_t* max_offset_out) {
+    return zxc_lz77_dual_parse_spl_impl(ctx, src, src_sz, epoch_mark, min_offset, seq_c_out,
+                                        lit_c_out, extras_sz_out, max_offset_out,
+                                        ZXC_LEVEL_DEFAULT);
+}
+
+static ZXC_NOINLINE int zxc_lz77_dual_parse_spl_l4(zxc_cctx_t* RESTRICT ctx,
+                                                   const uint8_t* RESTRICT src, const size_t src_sz,
+                                                   const uint32_t epoch_mark,
+                                                   const uint32_t min_offset, uint32_t* seq_c_out,
+                                                   size_t* lit_c_out, size_t* extras_sz_out,
+                                                   uint16_t* max_offset_out) {
+    return zxc_lz77_dual_parse_spl_impl(ctx, src, src_sz, epoch_mark, min_offset, seq_c_out,
+                                        lit_c_out, extras_sz_out, max_offset_out,
+                                        ZXC_LEVEL_BALANCED);
+}
+
 /**
  * @brief Parses one block for the SPL format (levels 3 and up) into the
  *        context's literal, token, offset and extras streams.
  *
- * Two parsers feed the same serialiser, zxc_spl_emit(). Levels 6 and 7 hand the
+ * Three parsers feed the same serialiser, zxc_spl_emit(). Levels 6 and 7 hand the
  * whole parse to zxc_lz77_optimal_parse_spl(); levels 3 to 5 run an instance of
  * zxc_lz77_lazy_parse_spl_impl(), with the search depth, lazy attempts and hash
- * step taken from zxc_get_lz77_params(). Any prefix of the staged sequences is
- * itself a valid sequence list.
+ * step taken from zxc_get_lz77_params(), except that levels 3 and 4 give the
+ * blocks under the distance floor to zxc_lz77_dual_parse_spl_impl(). Any prefix
+ * of the staged sequences is itself a valid sequence list.
  *
  * @param[in,out] ctx            Compression context: hash and chain tables, buffers, level.
  * @param[in]     src            Input, prefixed by the dictionary content when one is active.
@@ -1833,10 +2043,26 @@ static int zxc_spl_parse(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, 
     size_t extras_sz = 0;
     uint16_t max_offset = 0;  // Track max offset for 1-byte/2-byte mode decision
 
-    // Level 6+: price-based optimal parser; below it, the lazy loop built for
-    // the level at hand.
+    // Levels 3-4, block under the distance floor: two hash tables, no chain.
+    // Short-distance blocks keep the chain, whose depth finds their long matches,
+    // and so do dictionary blocks, whose seeding writes chain_table.
+    const int dual = level <= ZXC_LEVEL_BALANCED && lzp.min_offset > 1 && dict_sz == 0;
+    if (dual && !ctx->long_valid)
+        ZXC_MEMSET(ctx->chain_table, 0, sizeof(uint32_t) << ZXC_LZ_LONG_HASH_BITS);
+    // Any other parse writes chain links over the long table.
+    ctx->long_valid = (uint32_t)dual;
+    if (dual) lzp.split_max = zxc_lz77_dual_split_max(level);
+
+    // Level 6+: price-based optimal parser; below it, the loop built for the
+    // level at hand.
     int parse_rc;
-    if (level >= ZXC_LEVEL_DENSITY) {
+    if (dual) {
+        parse_rc = (level == ZXC_LEVEL_DEFAULT)
+                       ? zxc_lz77_dual_parse_spl_l3(ctx, src, src_sz, epoch_mark, lzp.min_offset,
+                                                    &seq_c, &lit_c, &extras_sz, &max_offset)
+                       : zxc_lz77_dual_parse_spl_l4(ctx, src, src_sz, epoch_mark, lzp.min_offset,
+                                                    &seq_c, &lit_c, &extras_sz, &max_offset);
+    } else if (level >= ZXC_LEVEL_DENSITY) {
         parse_rc = zxc_lz77_optimal_parse_spl(ctx, src, src_sz, ctx->hash_table, ctx->hash_tags,
                                               ctx->chain_table, epoch_mark, offset_mask, level,
                                               literals, buf_tokens, buf_offsets, buf_extras, &seq_c,
@@ -2521,6 +2747,8 @@ static int zxc_pak_parse(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, 
         lzp.min_offset = 1;
 
     const uint32_t epoch_mark = zxc_lz_begin_block(ctx, src, dict_sz, level);
+    // The chain links go over the long table of the dual-hash parse.
+    ctx->long_valid = 0;
 
     return (level == ZXC_LEVEL_FAST)
                ? zxc_lz77_lazy_parse_pak_l2(ctx, src, src_sz, epoch_mark, lzp.min_offset, seq_c,
