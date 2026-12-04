@@ -13,10 +13,7 @@ valid_cases.h       Recipe for each valid vector; gen_valid.c rebuilds them
 invalid_cases.h     Recipe for the 29 generated invalid ones; gen_invalid.c likewise
 ```
 
-Vectors belong to a **format version**. The corpus of an older version never changes. In the
-current one the plaintexts and dictionaries are fixed, and an archive is only rebuilt from its
-recipe after a deliberate encoder change: the format does not move, so a decoder that read the
-old archive reads the new one.
+Vectors are frozen **per format version** and never regenerated once that version ships.
 A decoder for version N must pass every corpus from `v9/` to `vN/` (`FORMAT.md` §10.3).
 
 ## Validating a decoder
