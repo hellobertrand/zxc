@@ -429,7 +429,6 @@ jobs:
           # nothing outside the explicit per-ISA variants (or matrix.cmake_c_flags,
           # applied to every translation unit) emits an instruction the emulated
           # model lacks.
-          SDE="sde64 -${{ matrix.sde_chip }} --"
           echo "Emulated CPU: Intel SDE -${{ matrix.sde_chip }} (${{ matrix.simd }} tier)"
 
           # An `[ -n .. ] && ..` one-liner would abort the step under -e.
@@ -456,17 +455,24 @@ jobs:
                   -DCMAKE_COMPILE_WARNING_AS_ERROR=ON \
                   "${EXTRA_ARGS[@]}" \
                   -DZXC_NATIVE_ARCH=OFF \
+                  -DCMAKE_TEST_LAUNCHER="sde64;-${{ matrix.sde_chip }};--" \
                   -DBUILD_SHARED_LIBS=$SHARED_FLAG
+
+              # CMake < 3.29 ignores the launcher: the tests would pass natively.
+              if ! grep -q '"sde64"' "$BUILD_DIR/CTestTestfile.cmake"; then
+                  echo "::error::CTest does not run the tests under SDE ($(cmake --version | head -1))"
+                  exit 1
+              fi
 
               cmake --build "$BUILD_DIR" --config Release --parallel
 
               # Shared build: let the loader find libzxc.so under the emulator.
               export LD_LIBRARY_PATH="$PWD/$BUILD_DIR:${LD_LIBRARY_PATH:-}"
 
+              # One SDE process per test, over every core: the APX tier emulates each
+              # instruction, and run serially it passed the timeout.
               echo "Running Tests for $LIB_TYPE under Intel SDE (${{ matrix.simd }})..."
-              $SDE ./"$BUILD_DIR"/zxc_test
-              $SDE ./"$BUILD_DIR"/zxc_conformance_test ./tests/conformance
-              $SDE ./"$BUILD_DIR"/zxc_format_golden_test ./tests/format/golden
+              ctest --test-dir "$BUILD_DIR" -C Release --output-on-failure -j"$(nproc)"
 
               echo ">>> Completed Build: $LIB_TYPE"
               echo ""
