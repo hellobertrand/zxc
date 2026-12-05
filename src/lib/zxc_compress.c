@@ -2087,11 +2087,12 @@ static ZXC_ALWAYS_INLINE void zxc_row_put(uint16_t* RESTRICT rows, uint8_t* REST
  * bits each, and the memory of `hash_table` their tags, cleared here. Nothing
  * else is read, so the parse does not depend on what the context encoded before.
  *
- * Both levels have one slot per window position. Level 5 has rows of 31 slots
- * and evaluates lazily from the match end: the 5 bytes that straddle it name
- * the candidates that run past it, and one of them that also covers the match
- * from its second or third byte replaces it. Level 4 has rows of 7 slots and
- * takes the first match: it searches at more positions than its chain parse
+ * Both levels have one slot per window position and try the offset of the last
+ * match before the row. Level 5 has rows of 31 slots and evaluates lazily from
+ * the match end: the 5 bytes that straddle it name the candidates that run past
+ * it, and one of them that also covers the match from its second or third byte
+ * replaces it. Level 4 has rows of 7 slots and challenges at the next byte only
+ * its shortest matches: it searches at more positions than its chain parse
  * instead.
  *
  * @param[in,out] ctx            Compression context: tables, buffers.
@@ -2129,6 +2130,7 @@ static ZXC_ALWAYS_INLINE int zxc_lz77_row_parse_spl_impl(
     size_t lit_c = 0;
     size_t extras_sz = 0;
     uint16_t max_offset = 0;
+    uint32_t last_off = 0;
 
     ZXC_MEMSET(tags, 0, (size_t)1 << (row_log + row_bits));
     // The tags overwrote hash_table: the next block of another parse clears it,
@@ -2154,7 +2156,16 @@ static ZXC_ALWAYS_INLINE int zxc_lz77_row_parse_spl_impl(
         const uint8_t* ref = NULL;
         // Sentinel length just below the minimum, so any valid match replaces it.
         uint32_t len = ZXC_LZ_MIN_MATCH_LEN - 1;
-        {
+        // The last offset first: no row can lose it, and the search below only
+        // improves on it.
+        if (last_off != 0 && zxc_le32(ip - last_off) == cur_val) {
+            const uint32_t rlen = zxc_match_len(ip, ip - last_off, sizeof(uint32_t), iend);
+            if (rlen >= ZXC_LZ_MIN_MATCH_LEN) {
+                ref = ip - last_off;
+                len = rlen;
+            }
+        }
+        if (len < (uint32_t)rp.sufficient_len) {
             const uint8_t* const tr = tags + zxc_row_offset(h, row_log);
             const uint16_t* const er = rows + zxc_row_offset(h, row_log);
             const uint32_t head = tr[0] & ((1U << row_log) - 1);
@@ -2181,6 +2192,36 @@ static ZXC_ALWAYS_INLINE int zxc_lz77_row_parse_spl_impl(
         if (!ref) {
             ip += step;
             continue;
+        }
+
+        // Lazy at ip + 1, shortest matches only: a longer match there takes over.
+        const uint8_t* probed = NULL;
+        if (len < (uint32_t)rp.lazy_next_len && ip + 1 < search_limit) {
+            const uint64_t v1 = zxc_le64(ip + 1);
+            const uint32_t h1 = zxc_row_hash(v1, row_bits);
+            const uint8_t* const tr = tags + zxc_row_offset(h1, row_log);
+            const uint16_t* const er = rows + zxc_row_offset(h1, row_log);
+            const uint32_t head = tr[0] & ((1U << row_log) - 1);
+            const uint8_t* next_ref = NULL;
+            uint32_t next_len = len;
+            for (uint64_t m = zxc_row_matches(tr, zxc_row_tag(h1), head, row_log); m != 0;
+                 m &= m - 1) {
+                const uint32_t dist = (uint16_t)(pos + 1 - er[zxc_row_slot(m, head, row_log)]);
+                const uint8_t* const cand = ip + 1 - dist;
+                if (dist < min_offset || zxc_le32(cand) != (uint32_t)v1) continue;
+                const uint32_t mlen = zxc_match_len(ip + 1, cand, sizeof(uint32_t), iend);
+                if (mlen > next_len) {
+                    next_len = mlen;
+                    next_ref = cand;
+                }
+            }
+            zxc_row_put(rows, tags, h1, pos + 1, row_log);
+            probed = ip + 1;
+            if (next_ref) {
+                ip++;
+                ref = next_ref;
+                len = next_len;
+            }
         }
 
         // Extend backwards over the pending literals.
@@ -2237,6 +2278,7 @@ static ZXC_ALWAYS_INLINE int zxc_lz77_row_parse_spl_impl(
 
         const uint32_t ll = (uint32_t)(ip - anchor);
         const uint32_t off = (uint32_t)(ip - ref);
+        last_off = off;
 
         if (ll > 0) zxc_flush_literals(literals, &lit_c, anchor, ll, iend);
 
@@ -2250,7 +2292,7 @@ static ZXC_ALWAYS_INLINE int zxc_lz77_row_parse_spl_impl(
         const uint8_t* const end = ip + len;
         if (LIKELY(end <= search_limit)) {
             const uint32_t e = (uint32_t)(end - src);
-            if (ip + 1 != searched)
+            if (ip + 1 != searched && ip + 1 != probed)
                 zxc_row_put(rows, tags, zxc_row_hash(zxc_le64(ip + 1), row_bits),
                             (uint32_t)(ip + 1 - src), row_log);
             zxc_row_put(rows, tags, zxc_row_hash(zxc_le64(end - 2), row_bits), e - 2, row_log);
