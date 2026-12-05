@@ -30,7 +30,7 @@ static const pin_t k_pinned[PIN_N_LEVELS] = {
     {0x36C96735B3A565DBULL, 223833}, /* level 1 */
     {0xB5EB4781D0EFE78AULL, 222393}, /* level 2 */
     {0x298BDC0F6EBEA3E4ULL, 167905}, /* level 3 */
-    {0xCC3244C8E599930DULL, 171268}, /* level 4 */
+    {0x23A77849F58304C4ULL, 169984}, /* level 4 */
     {0x94A86B43DDE7F561ULL, 139528}, /* level 5 */
     {0xEF05AE8F0D6F42A1ULL, 124623}, /* level 6 */
     {0x50743D88AF78914AULL, 110018}, /* level 7 */
@@ -42,7 +42,7 @@ static const pin_t k_pinned_dspeed[PIN_N_LEVELS] = {
     {0x36C96735B3A565DBULL, 223833}, /* level 1 */
     {0xB5EB4781D0EFE78AULL, 222393}, /* level 2 */
     {0x9E943365019D421BULL, 184999}, /* level 3 */
-    {0x6CEF60FEAF4CD3C1ULL, 188559}, /* level 4 */
+    {0x258C1FEDB3A66D24ULL, 187275}, /* level 4 */
     {0xE6E13B1EDF6699ACULL, 145321}, /* level 5 */
     {0x765A7119E90EE31DULL, 130358}, /* level 6 */
     {0x053BE2BF3B9A468AULL, 115313}, /* level 7 */
@@ -64,9 +64,9 @@ static const pin_t k_pinned_dict[PIN_N_LEVELS] = {
 #define PIN_FAR_FIRST 3
 #define PIN_FAR_LEVELS 3
 static const pin_t k_pinned_far[PIN_FAR_LEVELS] = {
-    {0x6C4F7F3202E515E0ULL, 464427}, /* level 3 */
-    {0xEF2A977B9485DC34ULL, 378900}, /* level 4 */
-    {0x4DF861304E0F0BABULL, 372487}, /* level 5 */
+    {0xAAA2F74FE2B1AE31ULL, 467509}, /* level 3 */
+    {0xE9E90CAF57F8C824ULL, 378316}, /* level 4 */
+    {0xC1F428C8C99483D2ULL, 375066}, /* level 5 */
 };
 
 /* Own splitmix64: the shared test PRNG stays untouched for the tests that run
@@ -139,7 +139,9 @@ static void pin_gen_mixed(uint8_t* buf, const size_t n) {
 
 /* Noise, half of it over 4 symbols for short strings to come back often, and
  * copies of earlier data from 64 bytes back or more: enough positions to fill
- * the rows of levels 4 and 5, and nothing that repeats at a short distance. */
+ * the rows of levels 4 and 5, and nothing that repeats at a short distance.
+ * Half of the copies have one byte changed in the middle: the match resumes
+ * past it at the same offset, from a position that no table may hold. */
 static void pin_gen_far(uint8_t* buf, const size_t n) {
     size_t i = 0;
     while (i < n) {
@@ -154,6 +156,7 @@ static void pin_gen_far(uint8_t* buf, const size_t n) {
             const size_t reach = (i < 70000) ? i : 70000;
             const size_t dist = 64 + pin_rand() % (reach - 63);
             for (size_t k = 0; k < len; k++, i++) buf[i] = buf[i - dist]; /* may overlap */
+            if ((r & 4) && len >= 16) buf[i - len / 2] ^= 0x80;
         }
     }
 }

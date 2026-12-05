@@ -1329,15 +1329,18 @@ typedef struct {
     uint8_t row_bits;        /**< address bits of the rows */
     uint8_t step_shift;      /**< see zxc_lz77_params_t::step_shift */
     uint8_t lazy_len;        /**< a match shorter than this is challenged from its end; 0: none */
+    uint8_t lazy_next_len;   /**< a match shorter than this is challenged at ip + 1; 0: none */
     uint16_t sufficient_len; /**< see zxc_lz77_params_t::sufficient_len */
 } zxc_row_params_t;
 
-/** @brief Row parse at @p level (4 or 5). Level 4 has short rows and no lazy
- *         step: searching at more positions than its chain parse costs less. */
+/** @brief Row parse at @p level (4 or 5). Level 4 has short rows and searches
+ *         at more positions than its chain parse, which costs less than a lazy
+ *         step at every match: only its shortest matches are challenged, since
+ *         each one left in place is a sequence more to decode. */
 static ZXC_ALWAYS_INLINE zxc_row_params_t zxc_get_row_params(const int level) {
     return (level <= ZXC_LEVEL_BALANCED)
-               ? (zxc_row_params_t){ZXC_LZ_ROW_LOG_L4, ZXC_LZ_ROW_BITS_L4, 6, 0, 32}
-               : (zxc_row_params_t){ZXC_LZ_ROW_LOG_L5, ZXC_LZ_ROW_BITS_L5, 8, 128, 256};
+               ? (zxc_row_params_t){ZXC_LZ_ROW_LOG_L4, ZXC_LZ_ROW_BITS_L4, 6, 0, 7, 32}
+               : (zxc_row_params_t){ZXC_LZ_ROW_LOG_L5, ZXC_LZ_ROW_BITS_L5, 8, 128, 0, 256};
 }
 
 /**
