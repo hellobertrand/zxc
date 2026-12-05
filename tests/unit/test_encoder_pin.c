@@ -59,6 +59,16 @@ static const pin_t k_pinned_dict[PIN_N_LEVELS] = {
     {0xDEB4F08A024EF50CULL, 72323},  /* level 7 */
 };
 
+/* Levels 3 to 5 on blocks under the distance floor, which the inputs above
+ * never are at the default block size. */
+#define PIN_FAR_FIRST 3
+#define PIN_FAR_LEVELS 3
+static const pin_t k_pinned_far[PIN_FAR_LEVELS] = {
+    {0x6C4F7F3202E515E0ULL, 464427}, /* level 3 */
+    {0x633EA6C32EB5F397ULL, 385265}, /* level 4 */
+    {0x4DF861304E0F0BABULL, 372487}, /* level 5 */
+};
+
 /* Own splitmix64: the shared test PRNG stays untouched for the tests that run
  * after this one in the same process. */
 static uint64_t g_pin_rng;
@@ -127,6 +137,27 @@ static void pin_gen_mixed(uint8_t* buf, const size_t n) {
     }
 }
 
+/* Noise, half of it over 4 symbols for short strings to come back often, and
+ * copies of earlier data from 64 bytes back or more: enough positions to fill
+ * the rows of level 5, and nothing that repeats at a short distance. */
+static void pin_gen_far(uint8_t* buf, const size_t n) {
+    size_t i = 0;
+    while (i < n) {
+        const uint32_t r = pin_rand();
+        const int noise = (r & 1) == 0 || i < 64;
+        const uint8_t mask = (r & 2) ? 0xFF : 0x03;
+        size_t len = 1 + (r >> 8) % 600;
+        if (len > n - i) len = n - i;
+        if (noise) {
+            for (size_t k = 0; k < len; k++) buf[i++] = (uint8_t)pin_rand() & mask;
+        } else {
+            const size_t reach = (i < 70000) ? i : 70000;
+            const size_t dist = 64 + pin_rand() % (reach - 63);
+            for (size_t k = 0; k < len; k++, i++) buf[i] = buf[i - dist]; /* may overlap */
+        }
+    }
+}
+
 /* Compresses every input at every level, checks each round trip, and folds
  * the archives of a level into its pin. */
 static int pin_pass(const uint8_t* src, uint8_t* comp, const size_t cap, uint8_t* back,
@@ -174,19 +205,20 @@ static int pin_pass(const uint8_t* src, uint8_t* comp, const size_t cap, uint8_t
 }
 
 /* Compares a pass with its table; on a mismatch, prints the table to paste. */
-static int pin_check(const char* table, const pin_t* want, const pin_t* got) {
+static int pin_check(const char* table, const pin_t* want, const pin_t* got, const int first,
+                     const int n) {
     int same = 1;
-    for (int l = 0; l < PIN_N_LEVELS; l++) {
+    for (int l = 0; l < n; l++) {
         if (got[l].hash == want[l].hash && got[l].size == want[l].size) continue;
         same = 0;
-        printf("  [FAIL] %s, level %d: %zu -> %zu bytes (%+lld)\n", table, l + 1, want[l].size,
+        printf("  [FAIL] %s, level %d: %zu -> %zu bytes (%+lld)\n", table, first + l, want[l].size,
                got[l].size, (long long)got[l].size - (long long)want[l].size);
     }
     if (!same) {
         printf("  The encoder's output changed. If deliberate, replace %s with:\n", table);
-        for (int l = 0; l < PIN_N_LEVELS; l++)
+        for (int l = 0; l < n; l++)
             printf("    {0x%016llXULL, %zu}, /* level %d */\n", (unsigned long long)got[l].hash,
-                   got[l].size, l + 1);
+                   got[l].size, first + l);
     }
     return same;
 }
@@ -213,12 +245,12 @@ int test_encoder_output_pinned(void) {
     pin_t got[PIN_N_LEVELS];
     ok = ok && pin_pass(src, comp, cap, back, k_block_sizes,
                         sizeof(k_block_sizes) / sizeof(k_block_sizes[0]), NULL, 0, NULL, 0, got);
-    int same = ok && pin_check("k_pinned", k_pinned, got);
+    int same = ok && pin_check("k_pinned", k_pinned, got, 1, PIN_N_LEVELS);
 
     // The opt-in split, pinned on its own.
     ok = ok && pin_pass(src, comp, cap, back, k_block_sizes,
                         sizeof(k_block_sizes) / sizeof(k_block_sizes[0]), NULL, 0, NULL, 1, got);
-    if (ok) same = pin_check("k_pinned_dspeed", k_pinned_dspeed, got) && same;
+    if (ok) same = pin_check("k_pinned_dspeed", k_pinned_dspeed, got, 1, PIN_N_LEVELS) && same;
 
 #if TEST_HAS_DICT
     // Trained here: its dict_id is in every archive, so the pin covers the
@@ -241,11 +273,21 @@ int test_encoder_output_pinned(void) {
     }
     ok = ok &&
          pin_pass(src, comp, cap, back, k_dict_block_size, 1, dict, (size_t)dict_size, huf, 0, got);
-    if (ok) same = pin_check("k_pinned_dict", k_pinned_dict, got) && same;
+    if (ok) same = pin_check("k_pinned_dict", k_pinned_dict, got, 1, PIN_N_LEVELS) && same;
 #else
     (void)k_pinned_dict;
     (void)k_dict_block_size;
 #endif
+
+    // Last, for the inputs above to keep their bytes.
+    for (size_t in = 0; in < PIN_N_INPUTS; in++)
+        pin_gen_far(src + in * PIN_INPUT_SIZE, PIN_INPUT_SIZE);
+    ok = ok && pin_pass(src, comp, cap, back, k_block_sizes,
+                        sizeof(k_block_sizes) / sizeof(k_block_sizes[0]), NULL, 0, NULL, 0, got);
+    if (ok)
+        same = pin_check("k_pinned_far", k_pinned_far, got + PIN_FAR_FIRST - 1, PIN_FAR_FIRST,
+                         PIN_FAR_LEVELS) &&
+               same;
 
     free(src);
     free(comp);
@@ -330,9 +372,10 @@ static int64_t reuse_compress(zxc_cctx* cctx, const int level, const size_t bloc
 
 #define REUSE_BLOCK_SIZE 16384
 #define REUSE_DICT_SIZE 8192
-#define REUSE_HEAD 4096   /* where the shared part starts */
-#define REUSE_SHARED 1024 /* its size */
-#define REUSE_PERIOD 40   /* above the distance floor */
+#define REUSE_HEAD 4096    /* where the shared part starts */
+#define REUSE_SHARED 1024  /* its size */
+#define REUSE_PERIOD 40    /* above the distance floor */
+#define REUSE_WINDOW 65536 /* where the row parse of level 5 starts */
 
 /* One block of @p n bytes of @p data, with @p dict or none. */
 static int64_t reuse_block(zxc_cctx* cctx, const uint8_t* dict, const uint8_t* data, const size_t n,
@@ -343,8 +386,9 @@ static int64_t reuse_block(zxc_cctx* cctx, const uint8_t* dict, const uint8_t* d
 }
 
 /* Levels 3 and 4 keep the long table of their dual-hash parse in the chain
- * table, which every other parse overwrites: whatever a context encoded
- * before, it must write what a fresh one writes. */
+ * table, which every other parse overwrites, and level 5 keeps rows in the
+ * hash tables, which every other parse fills its own way: whatever a context
+ * encoded before, it must write what a fresh one writes. */
 int test_encoder_reused_context(void) {
     printf("=== TEST: Encoder - a reused context encodes like a fresh one ===\n");
 
@@ -362,7 +406,7 @@ int test_encoder_reused_context(void) {
     pin_gen_records(src + PIN_INPUT_SIZE, PIN_INPUT_SIZE);
     pin_gen_mixed(src + 2 * (size_t)PIN_INPUT_SIZE, PIN_INPUT_SIZE);
 
-    for (int level = 3; ok && level <= 4; level++) {
+    for (int level = 3; ok && level <= 5; level++) {
         for (size_t b = 0; ok && b < sizeof(k_block_sizes) / sizeof(k_block_sizes[0]); b++) {
             const size_t bs = k_block_sizes[b];
             int64_t want_sz[PIN_N_INPUTS];
@@ -439,6 +483,37 @@ int test_encoder_reused_context(void) {
         free(blk);
 #endif
     }
+
+    /* Block API again, from one block of a window to the next. prev and cur
+     * hold the same bytes at REUSE_HEAD. prev ends a match there and indexes
+     * every position that follows; cur comes to them through noise, skips
+     * most, then repeats them: only the entries of prev would match that. */
+    uint8_t* const cur = (uint8_t*)test_malloc(2 * REUSE_WINDOW);
+    uint8_t* const prev = cur + REUSE_WINDOW;
+    for (size_t i = 0; i < 2 * REUSE_WINDOW; i++) cur[i] = (uint8_t)pin_rand();
+    for (size_t i = REUSE_PERIOD; i < REUSE_HEAD; i++) prev[i] = prev[i - REUSE_PERIOD];
+    memcpy(prev + REUSE_HEAD, cur + REUSE_HEAD, REUSE_SHARED);
+    for (size_t i = REUSE_WINDOW / 2; i < REUSE_WINDOW; i++)
+        cur[i] = cur[REUSE_HEAD + i % REUSE_PERIOD];
+
+    for (int level = 3; ok && level <= 5; level++) {
+        zxc_cctx* const fresh = zxc_create_cctx();
+        zxc_cctx* const used = zxc_create_cctx();
+        ok = fresh && used && zxc_cctx_set_param(fresh, ZXC_C_LEVEL, level) == ZXC_OK &&
+             zxc_cctx_set_param(used, ZXC_C_LEVEL, level) == ZXC_OK;
+        const int64_t f =
+            ok ? zxc_compress_block(fresh, cur, REUSE_WINDOW, want, cap) : ZXC_ERROR_BAD_PARAM;
+        int64_t n = ok ? zxc_compress_block(used, prev, REUSE_WINDOW, got, cap) : f;
+        if (n > 0) n = zxc_compress_block(used, cur, REUSE_WINDOW, got, cap);
+        if (ok && (n <= 0 || n != f || memcmp(got, want, (size_t)n) != 0)) {
+            printf("  [FAIL] level %d, block after another block: %lld bytes, fresh context %lld\n",
+                   level, (long long)n, (long long)f);
+            ok = 0;
+        }
+        zxc_free_cctx(fresh);
+        zxc_free_cctx(used);
+    }
+    free(cur);
 
     free(src);
     free(want);
