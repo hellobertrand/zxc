@@ -1153,18 +1153,19 @@ typedef struct {
     uint32_t next[2];
     uint32_t epoch_mark;
     uint32_t offset_mask;
+    uint32_t shift;
 } zxc_opt_long_t;
 
 /** @brief Hash of the first ::ZXC_OPT_LONG1_LEN (k = 0) or ::ZXC_OPT_LONG2_LEN bytes. */
-static ZXC_ALWAYS_INLINE uint32_t zxc_opt_long_hash(const uint8_t* p, const int k) {
-    if (k == 0)
-        return (uint32_t)((zxc_le64(p) * ZXC_HASH_GOLDEN64) >> (64 - ZXC_OPT_LONG_HASH_BITS));
+static ZXC_ALWAYS_INLINE uint32_t zxc_opt_long_hash(const uint8_t* p, const int k,
+                                                    const uint32_t shift) {
+    if (k == 0) return (uint32_t)((zxc_le64(p) * ZXC_HASH_GOLDEN64) >> shift);
     static_assert(ZXC_OPT_LONG2_LEN == 4 * sizeof(uint64_t), "the long hash reads 4 words");
     const uint64_t w1 = zxc_le64(p + 8);
     const uint64_t w3 = zxc_le64(p + 24);
     const uint64_t a = (zxc_le64(p) ^ ((w1 << 23) | (w1 >> 41))) * ZXC_HASH_XORSHIFT64;
     const uint64_t b = (zxc_le64(p + 16) ^ ((w3 << 23) | (w3 >> 41))) * ZXC_HASH_GOLDEN64;
-    return (uint32_t)((a ^ (b >> 32) ^ (b << 7)) >> (64 - ZXC_OPT_LONG_HASH_BITS));
+    return (uint32_t)((a ^ (b >> 32) ^ (b << 7)) >> shift);
 }
 
 /** @brief Inserts chain @p k's pending positions up to @p pos; returns its predecessor. */
@@ -1176,7 +1177,7 @@ static ZXC_ALWAYS_INLINE uint32_t zxc_opt_long_insert(zxc_opt_long_t* RESTRICT l
     if (pos - q > ZXC_LZ_MAX_DIST) q = pos - ZXC_LZ_MAX_DIST;
     uint32_t prev = 0;
     for (; q <= pos; q++) {
-        const uint32_t h = zxc_opt_long_hash(src + q, k);
+        const uint32_t h = zxc_opt_long_hash(src + q, k, lg->shift);
         prev = zxc_epoch_pos(head[h], lg->offset_mask, lg->epoch_mark);
         head[h] = lg->epoch_mark | q;
         chain[q & ZXC_LZ_WINDOW_MASK] = zxc_chain_delta(q, prev);
@@ -1369,18 +1370,21 @@ static int zxc_lz77_optimal_parse_spl(zxc_cctx_t* RESTRICT ctx, const uint8_t* R
     const size_t search_limit_pos = block_sz - ZXC_LZ_SEARCH_MARGIN;
 
     // Own epoch: a dictionary restore rolls ctx->epoch back.
+    const uint32_t ob = ctx->offset_bits;
+    const size_t head_sz = ZXC_OPT_LONG_HEAD_SIZE(ob);
     if (UNLIKELY(++ctx->opt_long_epoch >= ctx->max_epoch)) {
-        ZXC_MEMSET(ctx->opt_long, 0, 2 * ZXC_OPT_LONG_HEAD_SIZE);
+        ZXC_MEMSET(ctx->opt_long, 0, 2 * head_sz);
         ctx->opt_long_epoch = 1;
     }
     zxc_opt_long_t lg;
     lg.head[0] = (uint32_t*)ctx->opt_long;
-    lg.head[1] = (uint32_t*)(ctx->opt_long + ZXC_OPT_LONG_HEAD_SIZE);
-    lg.chain[0] = (uint16_t*)(ctx->opt_long + 2 * ZXC_OPT_LONG_HEAD_SIZE);
-    lg.chain[1] = (uint16_t*)(ctx->opt_long + 2 * ZXC_OPT_LONG_HEAD_SIZE + ZXC_OPT_LONG_CHAIN_SIZE);
+    lg.head[1] = (uint32_t*)(ctx->opt_long + head_sz);
+    lg.chain[0] = (uint16_t*)(ctx->opt_long + 2 * head_sz);
+    lg.chain[1] = (uint16_t*)(ctx->opt_long + 2 * head_sz + ZXC_OPT_LONG_CHAIN_SIZE(ob));
     lg.next[0] = lg.next[1] = 0;
-    lg.epoch_mark = ctx->opt_long_epoch << ctx->offset_bits;
+    lg.epoch_mark = ctx->opt_long_epoch << ob;
     lg.offset_mask = offset_mask;
+    lg.shift = 64 - ZXC_OPT_LONG_HEAD_BITS(ob);
 
     // DP arrays carved from ctx->opt_scratch, one allocation reused across
     // blocks, each sub-buffer cache-line padded.

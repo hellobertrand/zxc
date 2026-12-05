@@ -200,7 +200,7 @@ static zxc_cctx_layout_t compute_cctx_layout(const size_t chunk_size, const int 
             layout.off_opt = layout.total;
             layout.total += ZXC_ALIGN_CL(layout.sz_opt);
             layout.off_opt_long = layout.total;
-            layout.total += ZXC_OPT_LONG_SIZE;
+            layout.total += ZXC_OPT_LONG_SIZE(offset_bits);
         }
     }
 
@@ -299,7 +299,7 @@ int zxc_cctx_init_in_workspace(zxc_cctx_t* RESTRICT ctx, void* RESTRICT workspac
         ctx->opt_scratch = mem + layout.off_opt;
         ctx->opt_scratch_cap = layout.sz_opt;
         ctx->opt_long = mem + layout.off_opt_long;
-        ZXC_MEMSET(ctx->opt_long, 0, 2 * ZXC_OPT_LONG_HEAD_SIZE);
+        ZXC_MEMSET(ctx->opt_long, 0, 2 * ZXC_OPT_LONG_HEAD_SIZE(offset_bits));
     }
 
     ctx->compression_level = level;

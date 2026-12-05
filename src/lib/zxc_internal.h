@@ -788,10 +788,17 @@ static_assert(ZXC_OPT_LONG_MATCH_SKIP <=
 #define ZXC_OPT_LONG_HASH_BITS 16
 /** @brief 5-byte chain candidates before the 8-byte chain takes over. */
 #define ZXC_OPT_SHORT_BUDGET 8
-#define ZXC_OPT_LONG_HEAD_SIZE \
-    ZXC_ALIGN_CL(((size_t)1 << ZXC_OPT_LONG_HASH_BITS) * sizeof(uint32_t))
-#define ZXC_OPT_LONG_CHAIN_SIZE ZXC_ALIGN_CL(ZXC_LZ_WINDOW_SIZE * sizeof(uint16_t))
-#define ZXC_OPT_LONG_SIZE (2 * (ZXC_OPT_LONG_HEAD_SIZE + ZXC_OPT_LONG_CHAIN_SIZE))
+/** @brief Long-chain sizes for blocks of 2^ob bytes: heads of ob + 1 bits, one
+ *         link per position. Positions stay below 2^ob, so links need no mask. */
+#define ZXC_OPT_LONG_HEAD_BITS(ob) \
+    ((ob) + 1 < ZXC_OPT_LONG_HASH_BITS ? (ob) + 1 : ZXC_OPT_LONG_HASH_BITS)
+#define ZXC_OPT_LONG_HEAD_SIZE(ob) \
+    ZXC_ALIGN_CL(((size_t)1 << ZXC_OPT_LONG_HEAD_BITS(ob)) * sizeof(uint32_t))
+#define ZXC_OPT_LONG_CHAIN_SIZE(ob)                                                        \
+    ZXC_ALIGN_CL((((size_t)1 << (ob)) < ZXC_LZ_WINDOW_SIZE ? (size_t)1 << (ob)             \
+                                                           : (size_t)ZXC_LZ_WINDOW_SIZE) * \
+                 sizeof(uint16_t))
+#define ZXC_OPT_LONG_SIZE(ob) (2 * (ZXC_OPT_LONG_HEAD_SIZE(ob) + ZXC_OPT_LONG_CHAIN_SIZE(ob)))
 
 /** @} */
 
