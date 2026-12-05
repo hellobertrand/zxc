@@ -587,6 +587,13 @@ static_assert(ZXC_SEQ_LL_BITS + ZXC_SEQ_ML_BITS + ZXC_SEQ_OFF_BITS == 32,
 #define ZXC_LZ_DUAL_LAZY_LEN 16
 /** @brief Dual-hash parse: a match shorter than this is challenged from its end. */
 #define ZXC_LZ_DUAL_END_PROBE_LEN 64
+/** @brief Row parse (level 5): log2 of the slots of a row. `chain_table` holds
+ *         the positions and `hash_table` their tags, slot 0 of a tag row being its head. */
+#define ZXC_LZ_ROW_LOG 5
+/** @brief Row parse: slots of a row. */
+#define ZXC_LZ_ROW_SLOTS (1U << ZXC_LZ_ROW_LOG)
+/** @brief Row parse: address bits of the rows, for one slot per window position. */
+#define ZXC_LZ_ROW_BITS 11
 /** @brief Mask for ring-buffer indexing into chain_table (power-of-two window). */
 #define ZXC_LZ_WINDOW_MASK (ZXC_LZ_WINDOW_SIZE - 1U)
 /** @brief Minimum match length for an LZ77 match. */
@@ -619,6 +626,11 @@ static_assert(ZXC_LZ_WINDOW_SIZE <= (1U << ZXC_SEQ_OFF_BITS),
               "chain_table holds window positions in 16 bits");
 static_assert((sizeof(uint32_t) << ZXC_LZ_LONG_HASH_BITS) <= ZXC_LZ_WINDOW_SIZE * sizeof(uint16_t),
               "the long-hash table must fit in chain_table");
+static_assert(ZXC_LZ_ROW_SLOTS == 32, "zxc_row_matches() compares 32 tags");
+static_assert((ZXC_LZ_ROW_SLOTS << ZXC_LZ_ROW_BITS) == ZXC_LZ_WINDOW_SIZE,
+              "the rows fill chain_table");
+static_assert(ZXC_LZ_WINDOW_SIZE <= ZXC_LZ_HASH_SIZE * sizeof(uint32_t),
+              "the row tags must fit in hash_table");
 
 /**
  * @brief Reads a Prefix Varint encoded integer.
