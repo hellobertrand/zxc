@@ -51,12 +51,11 @@ static int has_suffix(const char* s, const char* suffix) {
 
 /* ---------- valid vector test -------------------------------------------- */
 
-/* Reads a seekable vector's last block through the random-access path.
+/* Reads every block of a seekable vector through the random-access path.
  *
  * Whole-archive decompression walks the blocks in order and never consults the
- * seek table. The last block is the one worth seeking to: past ZXC_SEEK_GROUP
- * blocks it sits in the second group, so reaching it means resolving that
- * group's anchor. Returns 1 on success. */
+ * seek table, and opening it does not check the group anchors: only a read
+ * resolves one, so each block is read on its own. Returns 1 on success. */
 static int check_seekable_vector(const char* zxc_path, const uint8_t* comp, const size_t comp_sz,
                                  const uint8_t* expected, const size_t expected_sz,
                                  const void* dict, const size_t dict_size, const void* dict_huf) {
@@ -68,42 +67,39 @@ static int check_seekable_vector(const char* zxc_path, const uint8_t* comp, cons
     zxc_seekable_set_checksum(s, 1);
     if (dict) zxc_seekable_set_dict(s, dict, dict_size, dict_huf);
 
-    int ok = 1;
     const uint64_t nblocks = zxc_seekable_get_num_blocks(s);
-    const uint32_t last_sz = nblocks ? zxc_seekable_get_block_decomp_size(s, nblocks - 1) : 0;
+    uint8_t* const out = (uint8_t*)malloc(expected_sz ? expected_sz : 1);
+    int ok = out != NULL;
+    if (!out) fprintf(stderr, "FAIL: %s  OOM\n", zxc_path);
 
-    if (expected_sz == 0) {
-        if (nblocks != 0) {
-            fprintf(stderr, "FAIL: %s  empty archive lists %llu blocks\n", zxc_path,
-                    (unsigned long long)nblocks);
+    size_t off = 0;
+    for (uint64_t i = 0; ok && i < nblocks; i++) {
+        const uint32_t bsz = zxc_seekable_get_block_decomp_size(s, i);
+        if (bsz == 0 || bsz > expected_sz - off) {
+            fprintf(stderr, "FAIL: %s  block %llu decompresses to %u bytes at %zu of %zu\n",
+                    zxc_path, (unsigned long long)i, bsz, off, expected_sz);
+            ok = 0;
+            break;
+        }
+        const int64_t got = zxc_seekable_decompress_range(s, out + off, bsz, off, bsz);
+        if (got != (int64_t)bsz) {
+            fprintf(stderr, "FAIL: %s  seek to block %llu -> %s\n", zxc_path, (unsigned long long)i,
+                    got < 0 ? zxc_error_name((int)got) : "short read");
+            ok = 0;
+        } else if (memcmp(out + off, expected + off, bsz) != 0) {
+            fprintf(stderr, "FAIL: %s  seek to block %llu returned another block's bytes\n",
+                    zxc_path, (unsigned long long)i);
             ok = 0;
         }
-    } else if (nblocks == 0 || last_sz == 0 || last_sz > expected_sz) {
-        fprintf(stderr, "FAIL: %s  %llu blocks, last decompresses to %u of %zu bytes\n", zxc_path,
-                (unsigned long long)nblocks, last_sz, expected_sz);
+        off += bsz;
+    }
+    if (ok && off != expected_sz) {
+        fprintf(stderr, "FAIL: %s  %llu blocks cover %zu of %zu bytes\n", zxc_path,
+                (unsigned long long)nblocks, off, expected_sz);
         ok = 0;
-    } else {
-        const uint64_t offset = expected_sz - last_sz;
-        uint8_t* out = (uint8_t*)malloc(last_sz);
-        if (!out) {
-            fprintf(stderr, "FAIL: %s  OOM\n", zxc_path);
-            ok = 0;
-        } else {
-            const int64_t got = zxc_seekable_decompress_range(s, out, last_sz, offset, last_sz);
-            if (got != (int64_t)last_sz) {
-                fprintf(stderr, "FAIL: %s  seek to block %llu -> %s\n", zxc_path,
-                        (unsigned long long)nblocks - 1,
-                        got < 0 ? zxc_error_name((int)got) : "short read");
-                ok = 0;
-            } else if (memcmp(out, expected + offset, last_sz) != 0) {
-                fprintf(stderr, "FAIL: %s  seek to block %llu returned another block's bytes\n",
-                        zxc_path, (unsigned long long)nblocks - 1);
-                ok = 0;
-            }
-            free(out);
-        }
     }
 
+    free(out);
     zxc_seekable_free(s);
     return ok;
 }
@@ -624,7 +620,7 @@ static int test_recipe(const char* valid_dir, const valid_case_t* vc) {
             } else if (!decodes_to(out, (size_t)csize, input, in_size, dict, dict_size, dict_huf)) {
                 fprintf(stderr, "FAIL: %s  recipe output does not decode to its .expected\n",
                         vc->name);
-            } else if ((out[6] & ZXC_FILE_FLAG_HAS_SEEK_TABLE) &&
+            } else if (vc->opts.seekable &&
                        !check_seekable_vector(vc->name, out, (size_t)csize, input, in_size, dict,
                                               dict_size, dict_huf)) {
                 // The whole-archive decode above never reads the seek table.
