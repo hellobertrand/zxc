@@ -1146,7 +1146,7 @@ static uint32_t zxc_opt_estimate_lit_bits(const uint8_t* RESTRICT src, const siz
     return (avg < CHAR_BIT) ? avg : CHAR_BIT;
 }
 
-/** @brief Long-match chains of the optimal parser, filled lazily from `next`. */
+/** @brief Long-match chains of the optimal parser: 8-byte fed at each search, 32-byte lazily. */
 typedef struct {
     uint32_t* head[2];
     uint16_t* chain[2];
@@ -1249,6 +1249,11 @@ static ZXC_ALWAYS_INLINE zxc_match_t zxc_opt_find_match(
     hash_table[h] = epoch_mark | cur_pos;
     hash_tags[h] = cur_tag;
     chain_table[cur_pos & ZXC_LZ_WINDOW_MASK] = zxc_chain_delta(cur_pos, idx5);
+    // Inserted here, not lazily: the load is shared and nearly every search needs it.
+    uint32_t* const head8 = lg->head[0] + zxc_opt_long_hash(ip, 0, lg->shift);
+    const uint32_t idx8 = zxc_epoch_pos(*head8, offset_mask, lg->epoch_mark);
+    *head8 = lg->epoch_mark | cur_pos;
+    lg->chain[0][cur_pos & ZXC_LZ_WINDOW_MASK] = zxc_chain_delta(cur_pos, idx8);
 
     if (last_off != 0U && last_off <= cur_pos) {
         const uint8_t* const rep_ref = ip - last_off;
@@ -1285,8 +1290,7 @@ static ZXC_ALWAYS_INLINE zxc_match_t zxc_opt_find_match(
     }
 
     const uint32_t cut =
-        zxc_opt_walk(lg->chain[0], src, ip, iend, zxc_opt_long_insert(lg, 0, src, cur_pos),
-                     &attempts8, sufficient, &best);
+        zxc_opt_walk(lg->chain[0], src, ip, iend, idx8, &attempts8, sufficient, &best);
     if (best.len >= ZXC_OPT_LONG1_LEN) return best;
     const uint32_t stop = cut ? sufficient : ZXC_OPT_LONG1_LEN - 1;
     if (best.len >= stop || idx5 == 0) return best;
@@ -1385,6 +1389,7 @@ static int zxc_lz77_optimal_parse_spl(zxc_cctx_t* RESTRICT ctx, const uint8_t* R
     lg.epoch_mark = ctx->opt_long_epoch << ob;
     lg.offset_mask = offset_mask;
     lg.shift = 64 - ZXC_OPT_LONG_HEAD_BITS(ob);
+    if (dict_sz > 0) (void)zxc_opt_long_insert(&lg, 0, src, (uint32_t)dict_sz - 1);
 
     // DP arrays carved from ctx->opt_scratch, one allocation reused across
     // blocks, each sub-buffer cache-line padded.
@@ -1517,10 +1522,9 @@ static int zxc_lz77_optimal_parse_spl(zxc_cctx_t* RESTRICT ctx, const uint8_t* R
                     skip_until = p + L_max - 1;
                     // The skipped positions enter no chain.
                     const uint32_t pos = (uint32_t)(ip - src);
-                    if (lg.next[0] <= pos) (void)zxc_opt_long_insert(&lg, 0, src, pos);
                     if (lg.next[1] <= pos && ip + ZXC_OPT_LONG2_LEN <= iend)
                         (void)zxc_opt_long_insert(&lg, 1, src, pos);
-                    lg.next[0] = lg.next[1] = (uint32_t)(dict_sz + skip_until);
+                    lg.next[1] = (uint32_t)(dict_sz + skip_until);
                 }
             }
         }
