@@ -137,11 +137,10 @@ static void pin_gen_mixed(uint8_t* buf, const size_t n) {
     }
 }
 
-/* Noise, half of it over 4 symbols for short strings to come back often, and
- * copies of earlier data from 64 bytes back or more: enough positions to fill
- * the rows of levels 4 and 5, and nothing that repeats at a short distance.
- * Half of the copies have one byte changed in the middle: the match resumes
- * past it at the same offset, from a position that no table may hold. */
+/* Noise, half of it over 4 symbols, and copies from 64 bytes back or more:
+ * enough positions to fill the rows of levels 4 and 5, nothing at a short
+ * distance. Half of the copies have one byte changed in the middle, for the
+ * match to resume past it at the same offset. */
 static void pin_gen_far(uint8_t* buf, const size_t n) {
     size_t i = 0;
     while (i < n) {
@@ -388,10 +387,8 @@ static int64_t reuse_block(zxc_cctx* cctx, const uint8_t* dict, const uint8_t* d
     return zxc_compress_block(cctx, data, n, dst, cap);
 }
 
-/* Level 3 keeps the long table of its dual-hash parse in the chain table, and
- * levels 4 and 5 keep rows in both tables: every other parse fills them its
- * own way. Whatever a context encoded before, it must write what a fresh one
- * writes. */
+/* Levels 3 to 5 keep their own structures in the hash and chain tables:
+ * whatever a context encoded before, it must write what a fresh one writes. */
 int test_encoder_reused_context(void) {
     printf("=== TEST: Encoder - a reused context encodes like a fresh one ===\n");
 
@@ -446,14 +443,11 @@ int test_encoder_reused_context(void) {
 
 #if TEST_HAS_DICT
         /* Block API, where a context survives a dictionary coming and going.
-         * The third dictionary block restores its snapshot and rewinds the
-         * epoch: the block after it, cur, runs under the epoch of the block
-         * before, prev, whose long table must not serve it. Both hold the
-         * same bytes at REUSE_HEAD. prev ends a match there and indexes every
-         * position that follows; cur comes to them through noise, skips most,
-         * then repeats them: only the entries of prev would match that.
-         * The dictionary is noise, for a snapshot of the whole table, and its
-         * blocks are short, for chain links that cover a part of it only. */
+         * The third dictionary block rewinds the epoch: cur runs under the
+         * epoch of prev, whose long table must not serve it. Both hold the
+         * same bytes at REUSE_HEAD; prev indexes every position after them,
+         * cur skips most and then repeats them. The dictionary is noise and
+         * its blocks short, so that chain links cover a part of the table. */
         uint8_t* const blk = (uint8_t*)test_malloc(3 * REUSE_BLOCK_SIZE);
         uint8_t* const prev = blk + REUSE_BLOCK_SIZE;
         uint8_t* const dict = prev + REUSE_BLOCK_SIZE;
@@ -487,10 +481,8 @@ int test_encoder_reused_context(void) {
 #endif
     }
 
-    /* Block API again, from one block of a window to the next. prev and cur
-     * hold the same bytes at REUSE_HEAD. prev ends a match there and indexes
-     * every position that follows; cur comes to them through noise, skips
-     * most, then repeats them: only the entries of prev would match that. */
+    /* Block API again, from one block of a window to the next, laid out the
+     * same way. */
     uint8_t* const cur = (uint8_t*)test_malloc(2 * REUSE_WINDOW);
     uint8_t* const prev = cur + REUSE_WINDOW;
     for (size_t i = 0; i < 2 * REUSE_WINDOW; i++) cur[i] = (uint8_t)pin_rand();
@@ -521,6 +513,46 @@ int test_encoder_reused_context(void) {
     free(src);
     free(want);
     free(got);
+    if (ok) printf("PASS\n\n");
+    return ok;
+}
+
+#define END_RECORD 100
+#define END_SIZE (800 * END_RECORD) /* a block the row parse of levels 4 and 5 takes */
+
+/* Records that repeat at one offset, the last one broken a few bytes before the
+ * end: the last match reaches the end of a source sized exactly, where a
+ * sanitizer sees any read past it. */
+int test_encoder_match_at_source_end(void) {
+    printf("=== TEST: Encoder - a match that reaches the end of the source ===\n");
+
+    const size_t cap = zxc_compress_bound(END_SIZE);
+    uint8_t* const src = (uint8_t*)test_malloc(END_SIZE);
+    uint8_t* const comp = (uint8_t*)test_malloc(cap);
+    uint8_t* const back = (uint8_t*)test_malloc(END_SIZE);
+    int ok = 1;
+
+    g_pin_rng = 0x5A58432D454E4431ULL;
+    for (size_t tail = 9; ok && tail < 40; tail++) {
+        for (size_t i = 0; i < END_RECORD; i++) src[i] = (uint8_t)pin_rand();
+        for (size_t r = END_RECORD; r < END_SIZE; r += END_RECORD) {
+            memcpy(src + r, src + r - END_RECORD, END_RECORD);
+            const size_t col = (pin_rand() & 1) ? END_RECORD - tail - 1 : pin_rand() % END_RECORD;
+            src[r + col] = (uint8_t)pin_rand();
+        }
+        src[END_SIZE - tail - 1] ^= 0x55;
+
+        for (int level = 3; ok && level <= 5; level++) {
+            const int64_t n = zxc_compress(src, END_SIZE, comp, cap, level);
+            ok = n > 0 && zxc_decompress(comp, (size_t)n, back, END_SIZE) == END_SIZE &&
+                 memcmp(src, back, END_SIZE) == 0;
+            if (!ok) printf("  [FAIL] level %d, last match of %zu bytes\n", level, tail);
+        }
+    }
+
+    free(src);
+    free(comp);
+    free(back);
     if (ok) printf("PASS\n\n");
     return ok;
 }
