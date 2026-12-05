@@ -1104,16 +1104,44 @@ static ZXC_ALWAYS_INLINE size_t zxc_opt_dp_update_const_cost(
 }
 
 /**
- * @brief Estimate per-block literal cost from a sampled histogram passed
+ * @brief Counts the bytes of @p src.
+ *
+ * Four tables: a repeated byte would otherwise stall on its own counter.
+ *
+ * @param[in]  src  Bytes to count.
+ * @param[in]  n    Number of bytes.
+ * @param[out] freq Receives the count of each byte value.
+ */
+// codeql[cpp/unused-static-function]: false positive
+static void zxc_byte_histogram(const uint8_t* RESTRICT src, const size_t n,
+                               uint32_t* RESTRICT freq) {
+    uint32_t h[4][ZXC_HUF_NUM_SYMBOLS] = {{0}};
+    size_t i = 0;
+    for (; i + 4 <= n; i += 4) {
+        h[0][src[i + 0]]++;
+        h[1][src[i + 1]]++;
+        h[2][src[i + 2]]++;
+        h[3][src[i + 3]]++;
+    }
+    for (; i < n; i++) h[0][src[i]]++;
+    for (int k = 0; k < ZXC_HUF_NUM_SYMBOLS; k++) freq[k] = h[0][k] + h[1][k] + h[2][k] + h[3][k];
+}
+
+/**
+ * @brief Estimate per-block literal cost from the block's byte histogram passed
  *        through the actual length-limited Huffman builder.
  *
- * Strategy: build a strided sample of @p src (4096 entries), run the same
- * length-limited Huffman code construction the encoder uses, and report the
- * sample-weighted average code length. This is the predicted bits/byte
- * for Huffman-encoded literals on this distribution: no calibration
- * constants, no per-corpus tuning. The cap at 8 reflects that RAW is
- * always available at exactly that cost; if Huffman doesn't beat 8 on the
- * sample, the encoder will pick RAW and 8 is the right price.
+ * Strategy: run the encoder's length-limited Huffman code construction, and
+ * report the weighted average code length. This is the predicted bits/byte for
+ * Huffman-encoded literals on this distribution: no calibration constants, no
+ * per-corpus tuning. The cap at 8 reflects that RAW is always available at
+ * exactly that cost; if Huffman doesn't beat 8, the encoder will pick RAW and 8
+ * is the right price.
+ *
+ * Every byte counts. A constant stride aliases with record-structured data
+ * (issue #680), and any sample misses rare symbols, which set the price under
+ * the 8-bit code cap. That cap holds at level 7 too: its own 11-bit one lowers
+ * literals against a match price that does not follow, and drops good matches.
  *
  * @param[in] src     Source buffer for the block.
  * @param[in] src_sz  Length of @p src in bytes.
@@ -1125,34 +1153,28 @@ static ZXC_ALWAYS_INLINE size_t zxc_opt_dp_update_const_cost(
 // codeql[cpp/unused-static-function]: false positive
 static uint32_t zxc_opt_estimate_lit_bits(const uint8_t* RESTRICT src, const size_t src_sz,
                                           void* RESTRICT scratch) {
-    if (UNLIKELY(src_sz < ZXC_OPT_LIT_SAMPLE_MIN)) return CHAR_BIT;
+    if (UNLIKELY(src_sz < ZXC_OPT_LIT_EST_MIN)) return CHAR_BIT;
 
-    uint32_t hist[ZXC_HUF_NUM_SYMBOLS] = {0};
-    const size_t step =
-        (src_sz > ZXC_OPT_LIT_SAMPLE_TARGET) ? src_sz / ZXC_OPT_LIT_SAMPLE_TARGET : 1U;
-    size_t sampled = 0;
-    for (size_t i = 0; i < src_sz; i += step) {
-        hist[src[i]]++;
-        sampled++;
-    }
+    uint32_t hist[ZXC_HUF_NUM_SYMBOLS];
+    zxc_byte_histogram(src, src_sz, hist);
 
     uint8_t code_len[ZXC_HUF_NUM_SYMBOLS];
     if (UNLIKELY(zxc_huf_build_code_lengths(hist, code_len, scratch,
                                             ZXC_HUF_MAX_CODE_LEN_DENSITY) != ZXC_OK))
         return CHAR_BIT;
 
-    // Sample-weighted sum of code lengths = predicted Huffman bits; divide by
-    // the sample count for bits/byte, rounded up. The DP is integer, and
-    // rounding up favours matches over fractional-cost literals.
+    // Weighted sum of code lengths = predicted Huffman bits; divide by the
+    // byte count for bits/byte, rounded up. The DP is integer, and rounding up
+    // favours matches over fractional-cost literals.
     uint32_t total_bits = 0;
     for (int k = 0; k < ZXC_HUF_NUM_SYMBOLS; k++) {
         total_bits += hist[k] * (uint32_t)code_len[k];
     }
-    const uint32_t n = (uint32_t)sampled;
+    const uint32_t n = (uint32_t)src_sz;
     const uint32_t avg = (total_bits + n - 1) / n;
 
-    // Cap at RAW cost: if Huffman can't beat 8 bits/byte on the sample,
-    // the encoder will pick RAW anyway and 8 is the actual literal cost.
+    // Cap at RAW cost: if Huffman can't beat 8 bits/byte, the encoder will
+    // pick RAW anyway and 8 is the actual literal cost.
     return (avg < CHAR_BIT) ? avg : CHAR_BIT;
 }
 
@@ -1254,7 +1276,7 @@ static int zxc_lz77_optimal_parse_spl(zxc_cctx_t* RESTRICT ctx, const uint8_t* R
     zxc_opt_dp_sizes(ctx->chunk_size, &sz_dp, &sz_pl, &sz_po, &sz_bm);
     const size_t n_bm_words = ZXC_BITMAP_WORDS(block_sz + 1);
 
-    // Per-block literal cost (sample only block data, not dict prefix):
+    // Per-block literal cost (block data only, not the dict prefix):
     const uint32_t lit_cost = zxc_opt_estimate_lit_bits(src_base, block_sz, ctx->opt_scratch);
 
     uint32_t* const dp = (uint32_t*)ctx->opt_scratch;
@@ -2074,24 +2096,8 @@ static int zxc_spl_emit(zxc_cctx_t* RESTRICT ctx, const uint32_t seq_c, const si
     size_t huf_total_size = SIZE_MAX;
     uint32_t lit_freq[ZXC_HUF_NUM_SYMBOLS]; /* valid iff huf_total_size != SIZE_MAX */
     if (level >= ZXC_LEVEL_DENSITY && lit_c >= ZXC_HUF_MIN_LITERALS) {
-        uint32_t freq0[ZXC_HUF_NUM_SYMBOLS] = {0};
-        uint32_t freq1[ZXC_HUF_NUM_SYMBOLS] = {0};
-        uint32_t freq2[ZXC_HUF_NUM_SYMBOLS] = {0};
-        uint32_t freq3[ZXC_HUF_NUM_SYMBOLS] = {0};
-        {
-            size_t i = 0;
-            for (; i + 4 <= lit_c; i += 4) {
-                freq0[literals[i + 0]]++;
-                freq1[literals[i + 1]]++;
-                freq2[literals[i + 2]]++;
-                freq3[literals[i + 3]]++;
-            }
-            for (; i < lit_c; i++) freq0[literals[i]]++;
-        }
         uint32_t* const freq = lit_freq;
-        for (int k = 0; k < ZXC_HUF_NUM_SYMBOLS; k++) {
-            freq[k] = freq0[k] + freq1[k] + freq2[k] + freq3[k];
-        }
+        zxc_byte_histogram(literals, lit_c, freq);
 
         if (zxc_huf_build_code_lengths(freq, huf_code_len, ctx->opt_scratch,
                                        zxc_huf_enc_max_code_len(level)) == ZXC_OK) {

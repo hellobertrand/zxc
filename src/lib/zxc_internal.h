@@ -778,13 +778,10 @@ static_assert(ZXC_DICT_SIZE_MAX <= ZXC_LZ_MAX_DIST, "a dictionary must stay with
 static_assert(ZXC_OPT_LONG_MATCH_SKIP <=
                   ZXC_LZ_MIN_MATCH_LEN + ZXC_TOKEN_ML_MASK + ZXC_VARINT_2B_LIMIT,
               "covered positions relax only the first two match cost classes");
-/** @brief Minimum literal count for the sample-based Huffman cost estimator
- *         used by the optimal parser. Below this, the strided sample is too
- *         small for the resulting code-lengths to be statistically reliable,
- *         so the estimator falls back to RAW cost (8 bits/byte). */
-#define ZXC_OPT_LIT_SAMPLE_MIN 1024
-/** @brief Bytes that estimator samples per block: enough for a 256-symbol histogram. */
-#define ZXC_OPT_LIT_SAMPLE_TARGET 4096
+/** @brief Minimum block size for the optimal parser's Huffman cost estimator.
+ *         Below this, the histogram is too small for its code lengths to be
+ *         reliable, so the estimator falls back to RAW cost (8 bits/byte). */
+#define ZXC_OPT_LIT_EST_MIN 1024
 
 /** @} */
 
