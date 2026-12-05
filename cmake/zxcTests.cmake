@@ -101,6 +101,24 @@ if(ZXC_BUILD_TESTS)
         set_tests_properties(${_name} PROPERTIES SKIP_RETURN_CODE 77)
     endforeach()
 
+    # --- SIMD kernels against their scalar definition -------------------------
+    # The kernels are static: the test compiles the codec sources into itself,
+    # so each ISA tier needs its own executable, built with that tier's flags.
+    macro(zxc_add_kernel_test name flags)
+        add_executable(${name} tests/unit/test_simd_kernels.c)
+        target_link_libraries(${name} PRIVATE ${ZXC_INTERNAL_LIB})
+        target_include_directories(${name} PRIVATE ${CMAKE_SOURCE_DIR}/include
+            ${CMAKE_SOURCE_DIR}/src/lib
+            ${RAPIDHASH_INCLUDE_DIR})
+        target_compile_options(${name} PRIVATE ${flags})
+        zxc_apply_common_flags(${name})
+        if(ZXC_ENABLE_COVERAGE)
+            target_link_options(${name} PRIVATE --coverage)
+        endif()
+    endmacro()
+    zxc_add_kernel_test(zxc_simd_kernel_test "")
+    add_test(NAME simd_kernels COMMAND zxc_simd_kernel_test)
+
     # --- Conformance suite ---------------------------------------------------
     add_executable(zxc_conformance_test tests/conformance/test_conformance.c)
     target_link_libraries(zxc_conformance_test PRIVATE ${ZXC_INTERNAL_LIB})
@@ -109,7 +127,7 @@ if(ZXC_BUILD_TESTS)
         ${RAPIDHASH_INCLUDE_DIR})
     target_compile_definitions(zxc_conformance_test PRIVATE
         $<$<BOOL:${MSVC}>:_CRT_SECURE_NO_WARNINGS>)
-    zxc_apply_warnings(zxc_conformance_test)
+    zxc_apply_common_flags(zxc_conformance_test)
     if(ZXC_ENABLE_COVERAGE)
         target_link_options(zxc_conformance_test PRIVATE --coverage)
     endif()
@@ -131,7 +149,7 @@ if(ZXC_BUILD_TESTS)
         ${RAPIDHASH_INCLUDE_DIR})
     target_compile_definitions(zxc_format_golden_test PRIVATE
         $<$<BOOL:${MSVC}>:_CRT_SECURE_NO_WARNINGS>)
-    zxc_apply_warnings(zxc_format_golden_test)
+    zxc_apply_common_flags(zxc_format_golden_test)
     if(ZXC_ENABLE_COVERAGE)
         target_link_options(zxc_format_golden_test PRIVATE --coverage)
     endif()
@@ -146,7 +164,7 @@ if(ZXC_BUILD_TESTS)
     target_include_directories(zxc_golden_gen PRIVATE ${CMAKE_SOURCE_DIR}/include)
     target_compile_definitions(zxc_golden_gen PRIVATE
         $<$<BOOL:${MSVC}>:_CRT_SECURE_NO_WARNINGS>)
-    zxc_apply_warnings(zxc_golden_gen)
+    zxc_apply_common_flags(zxc_golden_gen)
     if(ZXC_ENABLE_COVERAGE)
         # Links the coverage-instrumented zxc_lib, so it needs the gcov runtime.
         target_link_options(zxc_golden_gen PRIVATE --coverage)
@@ -161,7 +179,7 @@ if(ZXC_BUILD_TESTS)
         ${RAPIDHASH_INCLUDE_DIR})
     target_compile_definitions(zxc_valid_gen PRIVATE
         $<$<BOOL:${MSVC}>:_CRT_SECURE_NO_WARNINGS>)
-    zxc_apply_warnings(zxc_valid_gen)
+    zxc_apply_common_flags(zxc_valid_gen)
     if(ZXC_ENABLE_COVERAGE)
         target_link_options(zxc_valid_gen PRIVATE --coverage)
     endif()
@@ -175,7 +193,7 @@ if(ZXC_BUILD_TESTS)
         ${RAPIDHASH_INCLUDE_DIR})
     target_compile_definitions(zxc_invalid_gen PRIVATE
         $<$<BOOL:${MSVC}>:_CRT_SECURE_NO_WARNINGS>)
-    zxc_apply_warnings(zxc_invalid_gen)
+    zxc_apply_common_flags(zxc_invalid_gen)
     if(ZXC_ENABLE_COVERAGE)
         target_link_options(zxc_invalid_gen PRIVATE --coverage)
     endif()
