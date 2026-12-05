@@ -1397,10 +1397,10 @@ workspace, work, literal, token and PivCo buffers included):
 
 | `block_size` | level 1-5 cctx | level 6-7 cctx | dctx |
 |---|---|---|---|
-| 4 KB        | ~307 KB         | ~519 KB       | ~16 KB  |
-| 64 KB       | ~489 KB         | ~1.0 MB       | ~208 KB |
-| 512 KB      | ~1.8 MB         | ~5.9 MB       | ~1.6 MB |
-| 2 MB        | ~6.3 MB         | ~22.5 MB      | ~6.4 MB |
+| 4 KB        | ~307 KB         | ~599 KB       | ~16 KB  |
+| 64 KB       | ~489 KB         | ~1.7 MB       | ~208 KB |
+| 512 KB      | ~1.8 MB         | ~6.6 MB       | ~1.6 MB |
+| 2 MB        | ~6.3 MB         | ~23.3 MB      | ~6.4 MB |
 
 (Exact figures depend on architecture and alignment padding; always query
 `zxc_static_*_workspace_size` rather than hard-coding.)
