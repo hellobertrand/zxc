@@ -30,7 +30,7 @@ static const pin_t k_pinned[PIN_N_LEVELS] = {
     {0x36C96735B3A565DBULL, 223833}, /* level 1 */
     {0xB5EB4781D0EFE78AULL, 222393}, /* level 2 */
     {0x298BDC0F6EBEA3E4ULL, 167905}, /* level 3 */
-    {0xF36F9BCDDA6D7774ULL, 166354}, /* level 4 */
+    {0xCC3244C8E599930DULL, 171268}, /* level 4 */
     {0x94A86B43DDE7F561ULL, 139528}, /* level 5 */
     {0xA7D688B1C1DF484DULL, 128695}, /* level 6 */
     {0x3C7856CCFFF74E23ULL, 112774}, /* level 7 */
@@ -42,7 +42,7 @@ static const pin_t k_pinned_dspeed[PIN_N_LEVELS] = {
     {0x36C96735B3A565DBULL, 223833}, /* level 1 */
     {0xB5EB4781D0EFE78AULL, 222393}, /* level 2 */
     {0x9E943365019D421BULL, 184999}, /* level 3 */
-    {0x2762B90872705141ULL, 183645}, /* level 4 */
+    {0x6CEF60FEAF4CD3C1ULL, 188559}, /* level 4 */
     {0xE6E13B1EDF6699ACULL, 145321}, /* level 5 */
     {0xAA13ECF7A807B58BULL, 136880}, /* level 6 */
     {0x0C3E31F0EFF25191ULL, 120666}, /* level 7 */
@@ -65,7 +65,7 @@ static const pin_t k_pinned_dict[PIN_N_LEVELS] = {
 #define PIN_FAR_LEVELS 3
 static const pin_t k_pinned_far[PIN_FAR_LEVELS] = {
     {0x6C4F7F3202E515E0ULL, 464427}, /* level 3 */
-    {0x633EA6C32EB5F397ULL, 385265}, /* level 4 */
+    {0xEF2A977B9485DC34ULL, 378900}, /* level 4 */
     {0x4DF861304E0F0BABULL, 372487}, /* level 5 */
 };
 
@@ -139,7 +139,7 @@ static void pin_gen_mixed(uint8_t* buf, const size_t n) {
 
 /* Noise, half of it over 4 symbols for short strings to come back often, and
  * copies of earlier data from 64 bytes back or more: enough positions to fill
- * the rows of level 5, and nothing that repeats at a short distance. */
+ * the rows of levels 4 and 5, and nothing that repeats at a short distance. */
 static void pin_gen_far(uint8_t* buf, const size_t n) {
     size_t i = 0;
     while (i < n) {
@@ -375,7 +375,7 @@ static int64_t reuse_compress(zxc_cctx* cctx, const int level, const size_t bloc
 #define REUSE_HEAD 4096    /* where the shared part starts */
 #define REUSE_SHARED 1024  /* its size */
 #define REUSE_PERIOD 40    /* above the distance floor */
-#define REUSE_WINDOW 65536 /* where the row parse of level 5 starts */
+#define REUSE_WINDOW 65536 /* a block the row parse of levels 4 and 5 takes */
 
 /* One block of @p n bytes of @p data, with @p dict or none. */
 static int64_t reuse_block(zxc_cctx* cctx, const uint8_t* dict, const uint8_t* data, const size_t n,
@@ -385,10 +385,10 @@ static int64_t reuse_block(zxc_cctx* cctx, const uint8_t* dict, const uint8_t* d
     return zxc_compress_block(cctx, data, n, dst, cap);
 }
 
-/* Levels 3 and 4 keep the long table of their dual-hash parse in the chain
- * table, which every other parse overwrites, and level 5 keeps rows in the
- * hash tables, which every other parse fills its own way: whatever a context
- * encoded before, it must write what a fresh one writes. */
+/* Level 3 keeps the long table of its dual-hash parse in the chain table, and
+ * levels 4 and 5 keep rows in both tables: every other parse fills them its
+ * own way. Whatever a context encoded before, it must write what a fresh one
+ * writes. */
 int test_encoder_reused_context(void) {
     printf("=== TEST: Encoder - a reused context encodes like a fresh one ===\n");
 
@@ -457,7 +457,7 @@ int test_encoder_reused_context(void) {
         for (size_t i = 0; i < 3 * REUSE_BLOCK_SIZE; i++) blk[i] = (uint8_t)pin_rand();
         for (size_t i = REUSE_PERIOD; i < REUSE_HEAD; i++) prev[i] = prev[i - REUSE_PERIOD];
         memcpy(prev + REUSE_HEAD, blk + REUSE_HEAD, REUSE_SHARED);
-        for (size_t i = REUSE_BLOCK_SIZE / 2; i < REUSE_BLOCK_SIZE; i++)
+        for (size_t i = REUSE_HEAD + REUSE_SHARED; i < REUSE_BLOCK_SIZE; i++)
             blk[i] = blk[REUSE_HEAD + i % REUSE_PERIOD];
 
         zxc_cctx* const fresh = zxc_create_cctx();
