@@ -580,29 +580,25 @@ static_assert(ZXC_SEQ_LL_BITS + ZXC_SEQ_ML_BITS + ZXC_SEQ_OFF_BITS == 32,
 #define ZXC_LZ_HASH_SIZE (1U << ZXC_LZ_HASH_BITS)
 /** @brief Sliding window size (64 KB). */
 #define ZXC_LZ_WINDOW_SIZE (1U << 16)
-/** @brief Address bits of the long-hash table of the dual-hash parse (level 3),
- *         which borrows the memory of `chain_table`. */
+/** @brief Dual-hash parse (level 3): address bits of its 8-byte hash table, which
+ *         borrows the memory of `chain_table`. */
 #define ZXC_LZ_LONG_HASH_BITS 14
 /** @brief Dual-hash parse: a match shorter than this is challenged at ip + 1. */
 #define ZXC_LZ_DUAL_LAZY_LEN 16
 /** @brief Dual-hash parse: a match shorter than this is challenged from its end. */
 #define ZXC_LZ_DUAL_END_PROBE_LEN 64
-/** @brief Dual-hash parse: step acceleration, see zxc_lz77_params_t::step_shift. */
+/** @brief Dual-hash parse: see zxc_lz77_params_t::step_shift. */
 #define ZXC_LZ_DUAL_STEP_SHIFT 4
-/** @brief Row parse, level 4: log2 of the slots of a row. `chain_table` holds the
+/** @brief Dual-hash parse: zxc_lz77_params_t::split_max, above the chain's to keep
+ *         its decode speed. */
+#define ZXC_LZ_DUAL_SPLIT_MAX 40
+/** @brief Row parse, levels 4 and 5: log2 of the slots of a row, and address bits
+ *         of the rows for one slot per window position. `chain_table` holds the
  *         positions and `hash_table` the tags, slot 0 of a tag row being its head. */
 #define ZXC_LZ_ROW_LOG_L4 3
-/** @brief Row parse, level 4: address bits of the rows, for one slot per window position. */
 #define ZXC_LZ_ROW_BITS_L4 13
-/** @brief Row parse, level 4: smallest block it takes. A shorter block has short
- *         chains, which cost less than clearing and searching its rows. */
-#define ZXC_LZ_ROW_MIN_BLOCK_L4 (16U << 10)
-/** @brief Row parse, level 5: log2 of the slots of a row. */
 #define ZXC_LZ_ROW_LOG_L5 5
-/** @brief Row parse, level 5: address bits of the rows, for one slot per window position. */
 #define ZXC_LZ_ROW_BITS_L5 11
-/** @brief Row parse, level 5: smallest block it takes, see ZXC_LZ_ROW_MIN_BLOCK_L4. */
-#define ZXC_LZ_ROW_MIN_BLOCK_L5 ZXC_LZ_WINDOW_SIZE
 /** @brief Mask for ring-buffer indexing into chain_table (power-of-two window). */
 #define ZXC_LZ_WINDOW_MASK (ZXC_LZ_WINDOW_SIZE - 1U)
 /** @brief Minimum match length for an LZ77 match. */
@@ -1297,33 +1293,27 @@ static ZXC_ALWAYS_INLINE zxc_lz77_params_t zxc_get_lz77_params(const int level) 
                : table[level < ZXC_LEVEL_FASTEST ? ZXC_LEVEL_FASTEST : level];
 }
 
-/** @brief zxc_lz77_params_t::split_max for the blocks levels 3 and 4 parse
- *         without the chain. Higher than the chain's: that is what keeps their
- *         decode speed where the chain parse had it. */
-static ZXC_ALWAYS_INLINE uint8_t zxc_lz77_nochain_split_max(const int level) {
-    return (level <= ZXC_LEVEL_DEFAULT) ? 40 : 28;
-}
-
-/**
- * @brief Shape of the row parse at one level: see zxc_lz77_row_parse_spl_impl().
- */
+/** @brief Shape of the row parse at one level: see zxc_lz77_row_parse_spl_impl(). */
 typedef struct {
     uint8_t row_log;         /**< log2 of the slots of a row */
     uint8_t row_bits;        /**< address bits of the rows */
     uint8_t step_shift;      /**< see zxc_lz77_params_t::step_shift */
-    uint8_t lazy_len;        /**< a match shorter than this is challenged from its end; 0: none */
+    uint8_t split_max;       /**< see zxc_lz77_params_t::split_max */
     uint8_t lazy_next_len;   /**< a match shorter than this is challenged at ip + 1; 0: none */
+    uint8_t lazy_end_len;    /**< a match shorter than this is challenged from its end; 0: none */
     uint16_t sufficient_len; /**< see zxc_lz77_params_t::sufficient_len */
+    uint32_t min_block;      /**< a shorter block keeps the chain, short there and cheaper */
 } zxc_row_params_t;
 
-/** @brief Row parse at @p level (4 or 5). Level 4 has short rows and searches
- *         at more positions than its chain parse, which costs less than a lazy
- *         step at every match: only its shortest matches are challenged, since
- *         each one left in place is a sequence more to decode. */
+/** @brief Row parse at @p level, 4 or 5. Level 4 searches at more positions than
+ *         its chain parse and challenges its shortest matches only: each one
+ *         left in place is a sequence more to decode. */
 static ZXC_ALWAYS_INLINE zxc_row_params_t zxc_get_row_params(const int level) {
     return (level <= ZXC_LEVEL_BALANCED)
-               ? (zxc_row_params_t){ZXC_LZ_ROW_LOG_L4, ZXC_LZ_ROW_BITS_L4, 6, 0, 7, 32}
-               : (zxc_row_params_t){ZXC_LZ_ROW_LOG_L5, ZXC_LZ_ROW_BITS_L5, 8, 128, 0, 256};
+               ? (zxc_row_params_t){ZXC_LZ_ROW_LOG_L4, ZXC_LZ_ROW_BITS_L4, 6, 28, 7, 0, 32,
+                                    16U << 10}
+               : (zxc_row_params_t){ZXC_LZ_ROW_LOG_L5, ZXC_LZ_ROW_BITS_L5, 8, 23, 0, 128, 256,
+                                    ZXC_LZ_WINDOW_SIZE};
 }
 
 /**
