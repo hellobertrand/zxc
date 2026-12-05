@@ -1957,7 +1957,7 @@ static ZXC_ALWAYS_INLINE int zxc_dist_ok(const uint32_t cur, const uint32_t idx,
 }
 
 /**
- * @brief Dual-hash parse of one SPL block (levels 3 and 4).
+ * @brief Dual-hash parse of one SPL block under the distance floor (level 3).
  *
  * One probe in a table hashed on 8 bytes, one in the table hashed on 5, no chain
  * walk. Three cheap candidates stand in for the chain: the offset of the last
@@ -1967,12 +1967,10 @@ static ZXC_ALWAYS_INLINE int zxc_dist_ok(const uint32_t cur, const uint32_t idx,
  * Parameters and return value: see zxc_lz77_lazy_parse_spl_impl(). The block
  * carries no dictionary prefix.
  */
-static ZXC_ALWAYS_INLINE int zxc_lz77_dual_parse_spl_impl(
+static ZXC_NOINLINE int zxc_lz77_dual_parse_spl(
     zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, const size_t src_sz,
     const uint32_t epoch_mark, const uint32_t min_offset, uint32_t* RESTRICT seq_c_out,
-    size_t* RESTRICT lit_c_out, size_t* RESTRICT extras_sz_out, uint16_t* RESTRICT max_offset_out,
-    const int level) {
-    const uint32_t step_shift = zxc_lz77_dual_step_shift(level);
+    size_t* RESTRICT lit_c_out, size_t* RESTRICT extras_sz_out, uint16_t* RESTRICT max_offset_out) {
     const uint32_t offset_mask = ctx->offset_mask;
 
     const uint8_t* ip = src;
@@ -2024,7 +2022,7 @@ static ZXC_ALWAYS_INLINE int zxc_lz77_dual_parse_spl_impl(
         }
 
         if (!ref) {
-            const size_t step = 1 + ((size_t)(ip - anchor) >> step_shift);
+            const size_t step = 1 + ((size_t)(ip - anchor) >> ZXC_LZ_DUAL_STEP_SHIFT);
             if (UNLIKELY(step >= (size_t)(search_limit - ip))) break;
             ip += step;
             continue;
@@ -2116,40 +2114,17 @@ static ZXC_ALWAYS_INLINE int zxc_lz77_dual_parse_spl_impl(
     return ZXC_OK;
 }
 
-// One instance per level, out of line: see zxc_lz77_lazy_parse_spl_impl().
-static ZXC_NOINLINE int zxc_lz77_dual_parse_spl_l3(zxc_cctx_t* RESTRICT ctx,
-                                                   const uint8_t* RESTRICT src, const size_t src_sz,
-                                                   const uint32_t epoch_mark,
-                                                   const uint32_t min_offset, uint32_t* seq_c_out,
-                                                   size_t* lit_c_out, size_t* extras_sz_out,
-                                                   uint16_t* max_offset_out) {
-    return zxc_lz77_dual_parse_spl_impl(ctx, src, src_sz, epoch_mark, min_offset, seq_c_out,
-                                        lit_c_out, extras_sz_out, max_offset_out,
-                                        ZXC_LEVEL_DEFAULT);
-}
-
-static ZXC_NOINLINE int zxc_lz77_dual_parse_spl_l4(zxc_cctx_t* RESTRICT ctx,
-                                                   const uint8_t* RESTRICT src, const size_t src_sz,
-                                                   const uint32_t epoch_mark,
-                                                   const uint32_t min_offset, uint32_t* seq_c_out,
-                                                   size_t* lit_c_out, size_t* extras_sz_out,
-                                                   uint16_t* max_offset_out) {
-    return zxc_lz77_dual_parse_spl_impl(ctx, src, src_sz, epoch_mark, min_offset, seq_c_out,
-                                        lit_c_out, extras_sz_out, max_offset_out,
-                                        ZXC_LEVEL_BALANCED);
-}
-
 /**
- * @brief Hash of the 5 bytes at a position, for the row parse: the row index
- *        above an 8-bit tag.
+ * @brief Hash of the 5 bytes at a position, for the row parse: the index of a
+ *        row among 2^@p row_bits, above an 8-bit tag.
  */
-static ZXC_ALWAYS_INLINE uint32_t zxc_row_hash(const uint64_t val) {
-    return (uint32_t)(((val << 24) * ZXC_HASH_XORSHIFT64) >> (64 - ZXC_LZ_ROW_BITS - 8));
+static ZXC_ALWAYS_INLINE uint32_t zxc_row_hash(const uint64_t val, const uint32_t row_bits) {
+    return (uint32_t)(((val << 24) * ZXC_HASH_XORSHIFT64) >> (64 - row_bits - 8));
 }
 
 /** @brief Offset of the row of hash @p h among the positions and among the tags. */
-static ZXC_ALWAYS_INLINE size_t zxc_row_offset(const uint32_t h) {
-    return (size_t)(h >> 8) << ZXC_LZ_ROW_LOG;
+static ZXC_ALWAYS_INLINE size_t zxc_row_offset(const uint32_t h, const uint32_t row_log) {
+    return (size_t)(h >> 8) << row_log;
 }
 
 /** @brief Tag of hash @p h. Never 0, which marks an empty slot. */
@@ -2162,18 +2137,28 @@ static ZXC_ALWAYS_INLINE uint8_t zxc_row_tag(const uint32_t h) {
  * @brief Slots of a tag row that hold @p tag, most recent first.
  *
  * Slots fill downwards from the head and wrap, so the i-th slot above the head
- * is the i-th most recent. Bit @c ZXC_ROW_BPS * i of the result tells whether it
- * holds @p tag (2 bits per slot on NEON, which has no byte-movemask). Slot 0 is
- * the head and never matches; nor does an empty slot, whose tag is 0. Every
+ * is the i-th most recent: the i-th group of bits of the result tells whether it
+ * holds @p tag, zxc_row_slot() turning the lowest set bit into its slot. Slot 0
+ * is the head and never matches; nor does an empty slot, whose tag is 0. Every
  * variant returns the same slots.
  *
- * @param[in] tags The 32 tags of the row.
- * @param[in] tag  Tag searched.
- * @param[in] head Most recent slot.
+ * @param[in] tags    The tags of the row.
+ * @param[in] tag     Tag searched.
+ * @param[in] head    Most recent slot.
+ * @param[in] row_log log2 of the slots of the row: 3 or 5.
  */
 static ZXC_ALWAYS_INLINE uint64_t zxc_row_matches(const uint8_t* tags, const uint8_t tag,
-                                                  const uint32_t head) {
+                                                  const uint32_t head, const uint32_t row_log) {
+    if (row_log == ZXC_LZ_ROW_LOG_L4) {
+        // 8 tags are one word: an exact zero-byte test, which beats a vector
+        // compare and its move to a general register. Bit 7 of each byte.
+        const uint64_t x = zxc_le64(tags) ^ (tag * 0x0101010101010101ULL);
+        const uint64_t nz = ((x & 0x7F7F7F7F7F7F7F7FULL) + 0x7F7F7F7F7F7F7F7FULL) | x;
+        const uint64_t m = ~nz & 0x8080808080808000ULL;
+        return (m >> (8 * head)) | (m << ((64 - 8 * head) & 63));
+    }
 #if defined(ZXC_USE_NEON64) || defined(ZXC_USE_NEON32)
+// Bits per slot of a 32-slot mask: NEON has no byte-movemask.
 #define ZXC_ROW_BPS 2
     const uint8x16_t t = vdupq_n_u8(tag);
     // Even and odd byte pairs apart, so that each narrowing keeps 2 bits per tag.
@@ -2199,8 +2184,8 @@ static ZXC_ALWAYS_INLINE uint64_t zxc_row_matches(const uint8_t* tags, const uin
     uint32_t m = (uint32_t)_mm_movemask_epi8(lo) | ((uint32_t)_mm_movemask_epi8(hi) << 16);
 #else
     uint32_t m = 0;
-    for (uint32_t i = 0; i < ZXC_LZ_ROW_SLOTS; i += sizeof(uint64_t)) {
-        // Exact zero-byte test, then one bit per byte gathered by the multiply.
+    for (uint32_t i = 0; i < 32; i += sizeof(uint64_t)) {
+        // The same zero-byte test, then one bit per byte gathered by the multiply.
         const uint64_t x = zxc_le64(tags + i) ^ (tag * 0x0101010101010101ULL);
         const uint64_t nz = ((x & 0x7F7F7F7F7F7F7F7FULL) + 0x7F7F7F7F7F7F7F7FULL) | x;
         const uint64_t z = (~nz & 0x8080808080808080ULL) >> 7;
@@ -2213,36 +2198,41 @@ static ZXC_ALWAYS_INLINE uint64_t zxc_row_matches(const uint8_t* tags, const uin
 }
 
 /** @brief Slot of the lowest set bit of a zxc_row_matches() mask. */
-static ZXC_ALWAYS_INLINE uint32_t zxc_row_slot(const uint64_t matches, const uint32_t head) {
-    return (((uint32_t)zxc_ctz64(matches) / ZXC_ROW_BPS) + head) & (ZXC_LZ_ROW_SLOTS - 1);
+static ZXC_ALWAYS_INLINE uint32_t zxc_row_slot(const uint64_t matches, const uint32_t head,
+                                               const uint32_t row_log) {
+    const uint32_t bits_per_slot = (row_log == ZXC_LZ_ROW_LOG_L4) ? 8 : ZXC_ROW_BPS;
+    return (((uint32_t)zxc_ctz64(matches) / bits_per_slot) + head) & ((1U << row_log) - 1);
 }
 
 /** @brief Adds position @p pos, of hash @p h, to its row, over the oldest slot. */
 static ZXC_ALWAYS_INLINE void zxc_row_put(uint16_t* RESTRICT rows, uint8_t* RESTRICT tags,
-                                          const uint32_t h, const uint32_t pos) {
-    uint8_t* const tr = tags + zxc_row_offset(h);
-    uint32_t slot = (tr[0] - 1U) & (ZXC_LZ_ROW_SLOTS - 1);
-    slot += (slot == 0) ? ZXC_LZ_ROW_SLOTS - 1 : 0;
+                                          const uint32_t h, const uint32_t pos,
+                                          const uint32_t row_log) {
+    const uint32_t last = (1U << row_log) - 1;
+    uint8_t* const tr = tags + zxc_row_offset(h, row_log);
+    uint32_t slot = (tr[0] - 1U) & last;
+    slot += (slot == 0) ? last : 0;
     tr[0] = (uint8_t)slot;
     tr[slot] = zxc_row_tag(h);
-    rows[zxc_row_offset(h) + slot] = (uint16_t)pos;
+    rows[zxc_row_offset(h, row_log) + slot] = (uint16_t)pos;
 }
 
 /**
- * @brief Row parse of one SPL block (level 5, block of one window or more under
- *        the distance floor).
+ * @brief Row parse of one SPL block under the distance floor (levels 4 and 5).
  *
- * The positions that share the high bits of a 5-byte hash sit in one row of 31
+ * The positions that share the high bits of a 5-byte hash sit in one row of
  * slots, each with a tag from the low bits. Comparing the tags of a row at once
  * leaves the positions that hold the same 5 bytes, most recent first, where the
- * chain walks to each candidate in turn. There is one slot per window position:
- * `chain_table` holds the positions, 16 bits each, and the memory of
- * `hash_table` their tags, cleared here. Nothing else is read, so the parse does
- * not depend on what the context encoded before.
+ * chain walks to each candidate in turn. `chain_table` holds the positions, 16
+ * bits each, and the memory of `hash_table` their tags, cleared here. Nothing
+ * else is read, so the parse does not depend on what the context encoded before.
  *
- * Lazy evaluation looks from the match end: the 5 bytes that straddle it name
+ * Both levels have one slot per window position. Level 5 has rows of 31 slots
+ * and evaluates lazily from the match end: the 5 bytes that straddle it name
  * the candidates that run past it, and one of them that also covers the match
- * from its second or third byte replaces it.
+ * from its second or third byte replaces it. Level 4 has rows of 7 slots and
+ * takes the first match: it searches at more positions than its chain parse
+ * instead.
  *
  * @param[in,out] ctx            Compression context: tables, buffers.
  * @param[in]     src            Input, without dictionary prefix.
@@ -2252,13 +2242,16 @@ static ZXC_ALWAYS_INLINE void zxc_row_put(uint16_t* RESTRICT rows, uint8_t* REST
  * @param[out]    lit_c_out      Number of literal bytes staged.
  * @param[out]    extras_sz_out  Bytes written to the extras stream.
  * @param[out]    max_offset_out Widest biased offset emitted.
+ * @param[in]     level          Compression level, a compile-time constant.
  * @return @ref ZXC_OK, or @ref ZXC_ERROR_OVERFLOW; the outputs are set on success only.
  */
-static ZXC_NOINLINE int zxc_lz77_row_parse_spl(
+static ZXC_ALWAYS_INLINE int zxc_lz77_row_parse_spl_impl(
     zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, const size_t src_sz,
     const uint32_t min_offset, uint32_t* RESTRICT seq_c_out, size_t* RESTRICT lit_c_out,
-    size_t* RESTRICT extras_sz_out, uint16_t* RESTRICT max_offset_out) {
-    const zxc_lz77_params_t lzp = zxc_get_lz77_params(ZXC_LEVEL_COMPACT);
+    size_t* RESTRICT extras_sz_out, uint16_t* RESTRICT max_offset_out, const int level) {
+    const zxc_row_params_t rp = zxc_get_row_params(level);
+    const uint32_t row_log = rp.row_log;
+    const uint32_t row_bits = rp.row_bits;
 
     const uint8_t* ip = src;
     const uint8_t* const iend = src + src_sz;
@@ -2277,37 +2270,39 @@ static ZXC_NOINLINE int zxc_lz77_row_parse_spl(
     size_t extras_sz = 0;
     uint16_t max_offset = 0;
 
-    ZXC_MEMSET(tags, 0, ZXC_LZ_WINDOW_SIZE);
+    ZXC_MEMSET(tags, 0, (size_t)1 << (row_log + row_bits));
     // The tags overwrote hash_table: the next block of another parse clears it,
     // as on an epoch overflow.
     ctx->epoch = ctx->max_epoch - 1;
 
     while (LIKELY(ip < search_limit)) {
-        size_t step = (size_t)lzp.step_base + ((size_t)(ip - anchor) >> lzp.step_shift);
+        size_t step = 1 + ((size_t)(ip - anchor) >> rp.step_shift);
         if (UNLIKELY(ip + step >= search_limit)) step = 1;
 
         // ip + step <= search_limit either way, so this read stays in the block.
-        const size_t next_row = zxc_row_offset(zxc_row_hash(zxc_le64(ip + step)));
+        const size_t next_row =
+            zxc_row_offset(zxc_row_hash(zxc_le64(ip + step), row_bits), row_log);
         ZXC_PREFETCH_READ(&tags[next_row]);
         ZXC_PREFETCH_READ(&rows[next_row]);
 
         const uint8_t* const searched = ip;
         const uint64_t v = zxc_le64(ip);
         const uint32_t cur_val = (uint32_t)v;
-        const uint32_t h = zxc_row_hash(v);
+        const uint32_t h = zxc_row_hash(v, row_bits);
         const uint32_t pos = (uint32_t)(ip - src);
 
         const uint8_t* ref = NULL;
         // Sentinel length just below the minimum, so any valid match replaces it.
         uint32_t len = ZXC_LZ_MIN_MATCH_LEN - 1;
         {
-            const uint8_t* const tr = tags + zxc_row_offset(h);
-            const uint16_t* const er = rows + zxc_row_offset(h);
-            const uint32_t head = tr[0] & (ZXC_LZ_ROW_SLOTS - 1);
-            for (uint64_t m = zxc_row_matches(tr, zxc_row_tag(h), head); m != 0; m &= m - 1) {
+            const uint8_t* const tr = tags + zxc_row_offset(h, row_log);
+            const uint16_t* const er = rows + zxc_row_offset(h, row_log);
+            const uint32_t head = tr[0] & ((1U << row_log) - 1);
+            for (uint64_t m = zxc_row_matches(tr, zxc_row_tag(h), head, row_log); m != 0;
+                 m &= m - 1) {
                 // A slot holds the low 16 bits of a position of this block: its
                 // distance, or less by 64 KB steps for one that left the window.
-                const uint32_t dist = (uint16_t)(pos - er[zxc_row_slot(m, head)]);
+                const uint32_t dist = (uint16_t)(pos - er[zxc_row_slot(m, head, row_log)]);
                 const uint8_t* const cand = ip - dist;
                 // Gate on bytes [len-3, len], which a longer match must also cover.
                 if (dist < min_offset || zxc_le32(cand + len - 3) != zxc_le32(ip + len - 3) ||
@@ -2317,11 +2312,11 @@ static ZXC_NOINLINE int zxc_lz77_row_parse_spl(
                 if (mlen > len) {
                     len = mlen;
                     ref = cand;
-                    if (UNLIKELY(len >= (uint32_t)lzp.sufficient_len || ip + len >= iend)) break;
+                    if (UNLIKELY(len >= (uint32_t)rp.sufficient_len || ip + len >= iend)) break;
                 }
             }
         }
-        zxc_row_put(rows, tags, h, pos);
+        zxc_row_put(rows, tags, h, pos, row_log);
 
         if (!ref) {
             ip += step;
@@ -2338,11 +2333,11 @@ static ZXC_NOINLINE int zxc_lz77_row_parse_spl(
         // Lazy: a candidate at the 5 bytes that end 3 past the match, aligned
         // with ip + 1 or ip + 2, takes over when it runs 2 or 3 bytes longer.
         const uint8_t* const q = ip + len - 2;
-        if (len < (uint32_t)lzp.lazy_len_threshold && q <= search_limit) {
-            const uint32_t hq = zxc_row_hash(zxc_le64(q));
-            const uint8_t* const tr = tags + zxc_row_offset(hq);
-            const uint16_t* const er = rows + zxc_row_offset(hq);
-            const uint32_t head = tr[0] & (ZXC_LZ_ROW_SLOTS - 1);
+        if (len < (uint32_t)rp.lazy_len && q <= search_limit) {
+            const uint32_t hq = zxc_row_hash(zxc_le64(q), row_bits);
+            const uint8_t* const tr = tags + zxc_row_offset(hq, row_log);
+            const uint16_t* const er = rows + zxc_row_offset(hq, row_log);
+            const uint32_t head = tr[0] & ((1U << row_log) - 1);
             const uint32_t qpos = (uint32_t)(q - src);
             const uint32_t span = len - 4;  // bytes of [ip + 2, q)
             const uint8_t* best_ref = NULL;
@@ -2350,8 +2345,9 @@ static ZXC_NOINLINE int zxc_lz77_row_parse_spl(
             // is the current match.
             uint32_t best = 6;
             uint32_t best_one = 0;
-            for (uint64_t m = zxc_row_matches(tr, zxc_row_tag(hq), head); m != 0; m &= m - 1) {
-                const uint32_t dist = (uint16_t)(qpos - er[zxc_row_slot(m, head)]);
+            for (uint64_t m = zxc_row_matches(tr, zxc_row_tag(hq), head, row_log); m != 0;
+                 m &= m - 1) {
+                const uint32_t dist = (uint16_t)(qpos - er[zxc_row_slot(m, head, row_log)]);
                 // One byte must exist before the aligned candidate.
                 if (dist < min_offset || dist + span >= qpos) continue;
                 const uint8_t* const c = q - dist;
@@ -2389,15 +2385,16 @@ static ZXC_NOINLINE int zxc_lz77_row_parse_spl(
                                       (uint16_t)(off - ZXC_LZ_OFFSET_BIAS))))
             return ZXC_ERROR_OVERFLOW;
 
-        // Index the head and the tail of the match: the end probe of a later
-        // match lands on these.
+        // Index the head and the tail of the match: a later match that runs
+        // into this one, or is challenged from its end, lands on these.
         const uint8_t* const end = ip + len;
         if (LIKELY(end <= search_limit)) {
             const uint32_t e = (uint32_t)(end - src);
             if (ip + 1 != searched)
-                zxc_row_put(rows, tags, zxc_row_hash(zxc_le64(ip + 1)), (uint32_t)(ip + 1 - src));
-            zxc_row_put(rows, tags, zxc_row_hash(zxc_le64(end - 2)), e - 2);
-            zxc_row_put(rows, tags, zxc_row_hash(zxc_le64(end - 1)), e - 1);
+                zxc_row_put(rows, tags, zxc_row_hash(zxc_le64(ip + 1), row_bits),
+                            (uint32_t)(ip + 1 - src), row_log);
+            zxc_row_put(rows, tags, zxc_row_hash(zxc_le64(end - 2), row_bits), e - 2, row_log);
+            zxc_row_put(rows, tags, zxc_row_hash(zxc_le64(end - 1), row_bits), e - 1, row_log);
         }
 
         ip = end;
@@ -2417,6 +2414,25 @@ static ZXC_NOINLINE int zxc_lz77_row_parse_spl(
     return ZXC_OK;
 }
 
+// One instance per level, out of line: see zxc_lz77_lazy_parse_spl_impl().
+static ZXC_NOINLINE int zxc_lz77_row_parse_spl_l4(zxc_cctx_t* RESTRICT ctx,
+                                                  const uint8_t* RESTRICT src, const size_t src_sz,
+                                                  const uint32_t min_offset, uint32_t* seq_c_out,
+                                                  size_t* lit_c_out, size_t* extras_sz_out,
+                                                  uint16_t* max_offset_out) {
+    return zxc_lz77_row_parse_spl_impl(ctx, src, src_sz, min_offset, seq_c_out, lit_c_out,
+                                       extras_sz_out, max_offset_out, ZXC_LEVEL_BALANCED);
+}
+
+static ZXC_NOINLINE int zxc_lz77_row_parse_spl_l5(zxc_cctx_t* RESTRICT ctx,
+                                                  const uint8_t* RESTRICT src, const size_t src_sz,
+                                                  const uint32_t min_offset, uint32_t* seq_c_out,
+                                                  size_t* lit_c_out, size_t* extras_sz_out,
+                                                  uint16_t* max_offset_out) {
+    return zxc_lz77_row_parse_spl_impl(ctx, src, src_sz, min_offset, seq_c_out, lit_c_out,
+                                       extras_sz_out, max_offset_out, ZXC_LEVEL_COMPACT);
+}
+
 /**
  * @brief Parses one block for the SPL format (levels 3 and up) into the
  *        context's literal, token, offset and extras streams.
@@ -2424,9 +2440,9 @@ static ZXC_NOINLINE int zxc_lz77_row_parse_spl(
  * Four parsers feed the same serialiser, zxc_spl_emit(). Levels 6 and 7 hand the
  * whole parse to zxc_lz77_optimal_parse_spl(); levels 3 to 5 run an instance of
  * zxc_lz77_lazy_parse_spl_impl(), with the search depth, lazy attempts and hash
- * step taken from zxc_get_lz77_params(), except that levels 3 and 4 give the
- * blocks under the distance floor to zxc_lz77_dual_parse_spl_impl(), and level 5
- * those of one window or more to zxc_lz77_row_parse_spl(). Any prefix of the
+ * step taken from zxc_get_lz77_params(), except for the blocks under the
+ * distance floor: level 3 gives them to zxc_lz77_dual_parse_spl(), levels 4 and
+ * 5 to zxc_lz77_row_parse_spl_impl() unless they are short. Any prefix of the
  * staged sequences is itself a valid sequence list.
  *
  * @param[in,out] ctx            Compression context: hash and chain tables, buffers, level.
@@ -2449,11 +2465,11 @@ static int zxc_spl_parse(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, 
     if (lzp.min_offset > 1 && zxc_block_is_short_dist_bound(src + dict_sz, src_sz - dict_sz))
         lzp.min_offset = 1;
 
-    // Level 5, block of one window or more under the floor: rows of tagged
-    // slots in place of the chain. A shorter block has short chains, which cost
-    // less than a row.
-    const int row = level == ZXC_LEVEL_COMPACT && lzp.min_offset > 1 && dict_sz == 0 &&
-                    src_sz >= ZXC_LZ_WINDOW_SIZE;
+    // Levels 4 and 5, block under the floor: rows of tagged slots in place of
+    // the chain. A short block has short chains, which cost less than its rows.
+    const int row = lzp.min_offset > 1 && dict_sz == 0 &&
+                    ((level == ZXC_LEVEL_BALANCED && src_sz >= ZXC_LZ_ROW_MIN_BLOCK_L4) ||
+                     (level == ZXC_LEVEL_COMPACT && src_sz >= ZXC_LZ_ROW_MIN_BLOCK_L5));
 
     const uint32_t offset_mask = ctx->offset_mask;
     // The row parse starts from cleared tags: no epoch.
@@ -2469,28 +2485,29 @@ static int zxc_spl_parse(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, 
     size_t extras_sz = 0;
     uint16_t max_offset = 0;  // Track max offset for 1-byte/2-byte mode decision
 
-    // Levels 3-4, block under the distance floor: two hash tables, no chain.
+    // Level 3, block under the distance floor: two hash tables, no chain.
     // Short-distance blocks keep the chain, whose depth finds their long matches,
     // and so do dictionary blocks, whose seeding writes chain_table.
-    const int dual = level <= ZXC_LEVEL_BALANCED && lzp.min_offset > 1 && dict_sz == 0;
+    const int dual = level <= ZXC_LEVEL_DEFAULT && lzp.min_offset > 1 && dict_sz == 0;
     if (dual && !ctx->long_valid)
         ZXC_MEMSET(ctx->chain_table, 0, sizeof(uint32_t) << ZXC_LZ_LONG_HASH_BITS);
     // Any other parse writes chain links over the long table.
     ctx->long_valid = (uint32_t)dual;
-    if (dual) lzp.split_max = zxc_lz77_dual_split_max(level);
+    if (level <= ZXC_LEVEL_BALANCED && (dual || row))
+        lzp.split_max = zxc_lz77_nochain_split_max(level);
 
     // Level 6+: price-based optimal parser; below it, the loop built for the
     // level at hand.
     int parse_rc;
     if (dual) {
-        parse_rc = (level == ZXC_LEVEL_DEFAULT)
-                       ? zxc_lz77_dual_parse_spl_l3(ctx, src, src_sz, epoch_mark, lzp.min_offset,
-                                                    &seq_c, &lit_c, &extras_sz, &max_offset)
-                       : zxc_lz77_dual_parse_spl_l4(ctx, src, src_sz, epoch_mark, lzp.min_offset,
-                                                    &seq_c, &lit_c, &extras_sz, &max_offset);
+        parse_rc = zxc_lz77_dual_parse_spl(ctx, src, src_sz, epoch_mark, lzp.min_offset, &seq_c,
+                                           &lit_c, &extras_sz, &max_offset);
     } else if (row) {
-        parse_rc = zxc_lz77_row_parse_spl(ctx, src, src_sz, lzp.min_offset, &seq_c, &lit_c,
-                                          &extras_sz, &max_offset);
+        parse_rc = (level == ZXC_LEVEL_BALANCED)
+                       ? zxc_lz77_row_parse_spl_l4(ctx, src, src_sz, lzp.min_offset, &seq_c, &lit_c,
+                                                   &extras_sz, &max_offset)
+                       : zxc_lz77_row_parse_spl_l5(ctx, src, src_sz, lzp.min_offset, &seq_c, &lit_c,
+                                                   &extras_sz, &max_offset);
     } else if (level >= ZXC_LEVEL_DENSITY) {
         parse_rc = zxc_lz77_optimal_parse_spl(ctx, src, src_sz, ctx->hash_table, ctx->hash_tags,
                                               ctx->chain_table, epoch_mark, offset_mask, level,

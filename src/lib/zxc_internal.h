@@ -580,20 +580,29 @@ static_assert(ZXC_SEQ_LL_BITS + ZXC_SEQ_ML_BITS + ZXC_SEQ_OFF_BITS == 32,
 #define ZXC_LZ_HASH_SIZE (1U << ZXC_LZ_HASH_BITS)
 /** @brief Sliding window size (64 KB). */
 #define ZXC_LZ_WINDOW_SIZE (1U << 16)
-/** @brief Address bits of the long-hash table of the dual-hash parse (levels 3-4),
+/** @brief Address bits of the long-hash table of the dual-hash parse (level 3),
  *         which borrows the memory of `chain_table`. */
 #define ZXC_LZ_LONG_HASH_BITS 14
 /** @brief Dual-hash parse: a match shorter than this is challenged at ip + 1. */
 #define ZXC_LZ_DUAL_LAZY_LEN 16
 /** @brief Dual-hash parse: a match shorter than this is challenged from its end. */
 #define ZXC_LZ_DUAL_END_PROBE_LEN 64
-/** @brief Row parse (level 5): log2 of the slots of a row. `chain_table` holds
- *         the positions and `hash_table` their tags, slot 0 of a tag row being its head. */
-#define ZXC_LZ_ROW_LOG 5
-/** @brief Row parse: slots of a row. */
-#define ZXC_LZ_ROW_SLOTS (1U << ZXC_LZ_ROW_LOG)
-/** @brief Row parse: address bits of the rows, for one slot per window position. */
-#define ZXC_LZ_ROW_BITS 11
+/** @brief Dual-hash parse: step acceleration, see zxc_lz77_params_t::step_shift. */
+#define ZXC_LZ_DUAL_STEP_SHIFT 4
+/** @brief Row parse, level 4: log2 of the slots of a row. `chain_table` holds the
+ *         positions and `hash_table` the tags, slot 0 of a tag row being its head. */
+#define ZXC_LZ_ROW_LOG_L4 3
+/** @brief Row parse, level 4: address bits of the rows, for one slot per window position. */
+#define ZXC_LZ_ROW_BITS_L4 13
+/** @brief Row parse, level 4: smallest block it takes. A shorter block has short
+ *         chains, which cost less than clearing and searching its rows. */
+#define ZXC_LZ_ROW_MIN_BLOCK_L4 (16U << 10)
+/** @brief Row parse, level 5: log2 of the slots of a row. */
+#define ZXC_LZ_ROW_LOG_L5 5
+/** @brief Row parse, level 5: address bits of the rows, for one slot per window position. */
+#define ZXC_LZ_ROW_BITS_L5 11
+/** @brief Row parse, level 5: smallest block it takes, see ZXC_LZ_ROW_MIN_BLOCK_L4. */
+#define ZXC_LZ_ROW_MIN_BLOCK_L5 ZXC_LZ_WINDOW_SIZE
 /** @brief Mask for ring-buffer indexing into chain_table (power-of-two window). */
 #define ZXC_LZ_WINDOW_MASK (ZXC_LZ_WINDOW_SIZE - 1U)
 /** @brief Minimum match length for an LZ77 match. */
@@ -626,9 +635,11 @@ static_assert(ZXC_LZ_WINDOW_SIZE <= (1U << ZXC_SEQ_OFF_BITS),
               "chain_table holds window positions in 16 bits");
 static_assert((sizeof(uint32_t) << ZXC_LZ_LONG_HASH_BITS) <= ZXC_LZ_WINDOW_SIZE * sizeof(uint16_t),
               "the long-hash table must fit in chain_table");
-static_assert(ZXC_LZ_ROW_SLOTS == 32, "zxc_row_matches() compares 32 tags");
-static_assert((ZXC_LZ_ROW_SLOTS << ZXC_LZ_ROW_BITS) == ZXC_LZ_WINDOW_SIZE,
-              "the rows fill chain_table");
+static_assert(ZXC_LZ_ROW_LOG_L4 == 3 && ZXC_LZ_ROW_LOG_L5 == 5,
+              "zxc_row_matches() compares 8 or 32 tags");
+static_assert((1U << (ZXC_LZ_ROW_LOG_L4 + ZXC_LZ_ROW_BITS_L4)) <= ZXC_LZ_WINDOW_SIZE &&
+                  (1U << (ZXC_LZ_ROW_LOG_L5 + ZXC_LZ_ROW_BITS_L5)) <= ZXC_LZ_WINDOW_SIZE,
+              "the rows must fit in chain_table");
 static_assert(ZXC_LZ_WINDOW_SIZE <= ZXC_LZ_HASH_SIZE * sizeof(uint32_t),
               "the row tags must fit in hash_table");
 
@@ -1285,8 +1296,8 @@ static ZXC_ALWAYS_INLINE zxc_lz77_params_t zxc_get_lz77_params(const int level) 
     // The distance floor stops at level 5: the slow levels keep every distance.
     // Default match splitting at levels 3-5 only: 1-2 are PAK; favor_decode_speed
     // also reaches 6-7.
-    // Levels 3-4: for the blocks the dual-hash parse leaves to the chain (see
-    // zxc_spl_parse); its own two knobs follow this function.
+    // Levels 3-5: for the blocks that keep the chain (see zxc_spl_parse); the
+    // knobs of the other parses follow this function.
     // search_depth, sufficient_len, use_lazy, lazy_attempts, lazy_len_threshold, step_base,
     // step_shift, min_offset, split_max
     static const zxc_lz77_params_t table[7] = {
@@ -1303,18 +1314,30 @@ static ZXC_ALWAYS_INLINE zxc_lz77_params_t zxc_get_lz77_params(const int level) 
                : table[level < ZXC_LEVEL_FASTEST ? ZXC_LEVEL_FASTEST : level];
 }
 
-/** @brief Step acceleration of the dual-hash parse at @p level (3 or 4): see
- *         zxc_lz77_params_t::step_shift. Its two probes cost less than a chain
- *         walk, so level 4 affords a slower ramp than its chain parse. */
-static ZXC_ALWAYS_INLINE uint32_t zxc_lz77_dual_step_shift(const int level) {
-    return (level <= ZXC_LEVEL_DEFAULT) ? 4 : 6;
+/** @brief zxc_lz77_params_t::split_max for the blocks levels 3 and 4 parse
+ *         without the chain. Higher than the chain's: that is what keeps their
+ *         decode speed where the chain parse had it. */
+static ZXC_ALWAYS_INLINE uint8_t zxc_lz77_nochain_split_max(const int level) {
+    return (level <= ZXC_LEVEL_DEFAULT) ? 40 : 28;
 }
 
-/** @brief zxc_lz77_params_t::split_max for the blocks of the dual-hash parse at
- *         @p level (3 or 4). Higher than the chain's: that is what keeps their
- *         decode speed where the chain parse had it. */
-static ZXC_ALWAYS_INLINE uint8_t zxc_lz77_dual_split_max(const int level) {
-    return (level <= ZXC_LEVEL_DEFAULT) ? 40 : 28;
+/**
+ * @brief Shape of the row parse at one level: see zxc_lz77_row_parse_spl_impl().
+ */
+typedef struct {
+    uint8_t row_log;         /**< log2 of the slots of a row */
+    uint8_t row_bits;        /**< address bits of the rows */
+    uint8_t step_shift;      /**< see zxc_lz77_params_t::step_shift */
+    uint8_t lazy_len;        /**< a match shorter than this is challenged from its end; 0: none */
+    uint16_t sufficient_len; /**< see zxc_lz77_params_t::sufficient_len */
+} zxc_row_params_t;
+
+/** @brief Row parse at @p level (4 or 5). Level 4 has short rows and no lazy
+ *         step: searching at more positions than its chain parse costs less. */
+static ZXC_ALWAYS_INLINE zxc_row_params_t zxc_get_row_params(const int level) {
+    return (level <= ZXC_LEVEL_BALANCED)
+               ? (zxc_row_params_t){ZXC_LZ_ROW_LOG_L4, ZXC_LZ_ROW_BITS_L4, 6, 0, 32}
+               : (zxc_row_params_t){ZXC_LZ_ROW_LOG_L5, ZXC_LZ_ROW_BITS_L5, 8, 128, 256};
 }
 
 /**
