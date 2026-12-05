@@ -782,6 +782,16 @@ static_assert(ZXC_OPT_LONG_MATCH_SKIP <=
  *         Below this, the histogram is too small for its code lengths to be
  *         reliable, so the estimator falls back to RAW cost (8 bits/byte). */
 #define ZXC_OPT_LIT_EST_MIN 1024
+/** @brief Long-chain keys: a match of at least that length is on its chain. */
+#define ZXC_OPT_LONG1_LEN 8
+#define ZXC_OPT_LONG2_LEN 32
+#define ZXC_OPT_LONG_HASH_BITS 16
+/** @brief 5-byte chain candidates before the 8-byte chain takes over. */
+#define ZXC_OPT_SHORT_BUDGET 8
+#define ZXC_OPT_LONG_HEAD_SIZE \
+    ZXC_ALIGN_CL(((size_t)1 << ZXC_OPT_LONG_HASH_BITS) * sizeof(uint32_t))
+#define ZXC_OPT_LONG_CHAIN_SIZE ZXC_ALIGN_CL(ZXC_LZ_WINDOW_SIZE * sizeof(uint16_t))
+#define ZXC_OPT_LONG_SIZE (2 * (ZXC_OPT_LONG_HEAD_SIZE + ZXC_OPT_LONG_CHAIN_SIZE))
 
 /** @} */
 
@@ -790,9 +800,9 @@ static_assert(ZXC_OPT_LONG_MATCH_SKIP <=
  *  (Sec 7.1) and the archive digest (Sec 7.3). The header-hash and digest values
  *  are fixed by the on-disk format; changing them is a version bump.
  *  @{ */
-/** @brief Golden-ratio prime: header hashes and the digest spread. */
+/** @brief Golden-ratio prime: header hashes, digest spread, long LZ hashes. */
 #define ZXC_HASH_GOLDEN64 0x9E3779B97F4A7C15ULL
-/** @brief Vigna's xorshift* multiplier: the 5-byte LZ hash and the digest fold. */
+/** @brief Vigna's xorshift* multiplier: 5- and 32-byte LZ hashes, digest fold. */
 #define ZXC_HASH_XORSHIFT64 0x2545F4914F6CDD1DULL
 /** @brief Marsaglia 32-bit multiplier: the 4-byte LZ and dictionary hash. */
 #define ZXC_HASH_MULT32 0x2D35182DU
@@ -2035,6 +2045,8 @@ typedef struct {
                                             Also the Huffman code-length builder's and
                                             nudge's scratch (::ZXC_HUF_NUDGE_SCRATCH_SIZE). */
     size_t opt_scratch_cap;            /**< Current capacity of opt_scratch in bytes. */
+    uint8_t* opt_long;                 /**< Long-match chains, level >= 6 only. */
+    uint32_t opt_long_epoch;           /**< opt_long epoch: per block, never restored. */
     int checksum_enabled;              /**< 1 if checksum calculation/verification is enabled. */
     int compression_level;             /**< Compression level. */
     uint8_t split_budget_pct;          /**< ZXC_C_FAVOR_DECODE_SPEED: growth budget in
