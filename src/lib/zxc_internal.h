@@ -580,6 +580,25 @@ static_assert(ZXC_SEQ_LL_BITS + ZXC_SEQ_ML_BITS + ZXC_SEQ_OFF_BITS == 32,
 #define ZXC_LZ_HASH_SIZE (1U << ZXC_LZ_HASH_BITS)
 /** @brief Sliding window size (64 KB). */
 #define ZXC_LZ_WINDOW_SIZE (1U << 16)
+/** @brief Dual-hash parse (level 3): address bits of its 8-byte hash table, which
+ *         borrows the memory of `chain_table`. */
+#define ZXC_LZ_LONG_HASH_BITS 14
+/** @brief Dual-hash parse: a match shorter than this is challenged at ip + 1. */
+#define ZXC_LZ_DUAL_LAZY_LEN 16
+/** @brief Dual-hash parse: a match shorter than this is challenged from its end. */
+#define ZXC_LZ_DUAL_END_PROBE_LEN 64
+/** @brief Dual-hash parse: see zxc_lz77_params_t::step_shift. */
+#define ZXC_LZ_DUAL_STEP_SHIFT 4
+/** @brief Dual-hash parse: zxc_lz77_params_t::split_max, above the chain's to keep
+ *         its decode speed. */
+#define ZXC_LZ_DUAL_SPLIT_MAX 40
+/** @brief Row parse, levels 4 and 5: log2 of the slots of a row, and address bits
+ *         of the rows for one slot per window position. `chain_table` holds the
+ *         positions and `hash_table` the tags, slot 0 of a tag row being its head. */
+#define ZXC_LZ_ROW_LOG_L4 3
+#define ZXC_LZ_ROW_BITS_L4 13
+#define ZXC_LZ_ROW_LOG_L5 5
+#define ZXC_LZ_ROW_BITS_L5 11
 /** @brief Mask for ring-buffer indexing into chain_table (power-of-two window). */
 #define ZXC_LZ_WINDOW_MASK (ZXC_LZ_WINDOW_SIZE - 1U)
 /** @brief Minimum match length for an LZ77 match. */
@@ -610,6 +629,15 @@ static_assert((ZXC_LZ_WINDOW_SIZE & ZXC_LZ_WINDOW_MASK) == 0,
               "ZXC_LZ_WINDOW_SIZE must be a power of two (ring mask)");
 static_assert(ZXC_LZ_WINDOW_SIZE <= (1U << ZXC_SEQ_OFF_BITS),
               "chain_table holds window positions in 16 bits");
+static_assert((sizeof(uint32_t) << ZXC_LZ_LONG_HASH_BITS) <= ZXC_LZ_WINDOW_SIZE * sizeof(uint16_t),
+              "the long-hash table must fit in chain_table");
+static_assert(ZXC_LZ_ROW_LOG_L4 == 3 && ZXC_LZ_ROW_LOG_L5 == 5,
+              "zxc_row_matches() compares 8 or 32 tags");
+static_assert((1U << (ZXC_LZ_ROW_LOG_L4 + ZXC_LZ_ROW_BITS_L4)) <= ZXC_LZ_WINDOW_SIZE &&
+                  (1U << (ZXC_LZ_ROW_LOG_L5 + ZXC_LZ_ROW_BITS_L5)) <= ZXC_LZ_WINDOW_SIZE,
+              "the rows must fit in chain_table");
+static_assert(ZXC_LZ_WINDOW_SIZE <= ZXC_LZ_HASH_SIZE * sizeof(uint32_t),
+              "the row tags must fit in hash_table");
 
 /**
  * @brief Reads a Prefix Varint encoded integer.
@@ -1264,6 +1292,8 @@ static ZXC_ALWAYS_INLINE zxc_lz77_params_t zxc_get_lz77_params(const int level) 
     // The distance floor stops at level 5: the slow levels keep every distance.
     // Default match splitting at levels 3-5 only: 1-2 are PAK; favor_decode_speed
     // also reaches 6-7.
+    // Levels 3-5: for the blocks that keep the chain (see zxc_spl_parse); the
+    // knobs of the other parses follow this function.
     // search_depth, sufficient_len, use_lazy, lazy_attempts, lazy_len_threshold, step_base,
     // step_shift, min_offset, split_max
     static const zxc_lz77_params_t table[7] = {
@@ -1278,6 +1308,41 @@ static ZXC_ALWAYS_INLINE zxc_lz77_params_t zxc_get_lz77_params(const int level) 
     return (level >= ZXC_LEVEL_ULTRA)
                ? (zxc_lz77_params_t){128, 256, 0, 0, 0, 1, 8, 1, 0}
                : table[level < ZXC_LEVEL_FASTEST ? ZXC_LEVEL_FASTEST : level];
+}
+
+/** @brief Shape of the row parse at one level: see zxc_lz77_row_parse_spl_impl(). */
+typedef struct {
+    uint8_t row_log;         /**< log2 of the slots of a row */
+    uint8_t row_bits;        /**< address bits of the rows */
+    uint8_t step_shift;      /**< see zxc_lz77_params_t::step_shift */
+    uint8_t split_max;       /**< see zxc_lz77_params_t::split_max */
+    uint8_t lazy_next_len;   /**< a match shorter than this is challenged at ip + 1; 0: none */
+    uint8_t lazy_end_len;    /**< a match shorter than this is challenged from its end; 0: none */
+    uint16_t sufficient_len; /**< see zxc_lz77_params_t::sufficient_len */
+    uint32_t min_block;      /**< a shorter block keeps the chain, short there and cheaper */
+} zxc_row_params_t;
+
+/** @brief Row parse at @p level, 4 or 5. Level 4 searches at more positions than
+ *         its chain parse and challenges its shortest matches only: each one
+ *         left in place is a sequence more to decode. */
+static ZXC_ALWAYS_INLINE zxc_row_params_t zxc_get_row_params(const int level) {
+    if (level <= ZXC_LEVEL_BALANCED)
+        return (zxc_row_params_t){.row_log = ZXC_LZ_ROW_LOG_L4,
+                                  .row_bits = ZXC_LZ_ROW_BITS_L4,
+                                  .step_shift = 6,
+                                  .split_max = 28,
+                                  .lazy_next_len = 7,
+                                  .lazy_end_len = 0,
+                                  .sufficient_len = 32,
+                                  .min_block = 16U << 10};
+    return (zxc_row_params_t){.row_log = ZXC_LZ_ROW_LOG_L5,
+                              .row_bits = ZXC_LZ_ROW_BITS_L5,
+                              .step_shift = 8,
+                              .split_max = 23,
+                              .lazy_next_len = 0,
+                              .lazy_end_len = 128,
+                              .sufficient_len = 256,
+                              .min_block = ZXC_LZ_WINDOW_SIZE};
 }
 
 /**
@@ -1708,6 +1773,16 @@ static ZXC_ALWAYS_INLINE int zxc_ctz64(const uint64_t x) {
 #endif
 }
 
+/** @brief @p x rotated right by @p r bits, @p r in [0, 32). */
+static ZXC_ALWAYS_INLINE uint32_t zxc_rotr32(const uint32_t x, const uint32_t r) {
+    return (x >> r) | (x << ((32 - r) & 31));
+}
+
+/** @brief @p x rotated right by @p r bits, @p r in [0, 64). */
+static ZXC_ALWAYS_INLINE uint64_t zxc_rotr64(const uint64_t x, const uint32_t r) {
+    return (x >> r) | (x << ((64 - r) & 63));
+}
+
 /** @brief Blocks in @p total_decomp bytes of @p block_size: the seek table's entry
  *  count, which the SEK header's field (table size modulo 2^32) cannot give. */
 static ZXC_ALWAYS_INLINE uint64_t zxc_seek_block_count(const uint64_t total_decomp,
@@ -2021,6 +2096,7 @@ typedef struct {
     uint16_t* chain_table; /**< Chain table for collision resolution. */
     void* memory_block;    /**< Single allocation block owner. */
     uint32_t epoch;        /**< Current epoch for lazy hash table invalidation. */
+    uint32_t long_valid;   /**< chain_table holds the long-hash table of the dual-hash parse. */
 
     // Warm zone: sequential access per sequence.
     uint32_t* buf_sequences; /**< Buffer for sequence records (packed: LL(8)|ML(8)|Offset(16)). */

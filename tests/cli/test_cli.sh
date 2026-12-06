@@ -2335,11 +2335,13 @@ if "$ZXC_BIN" -1 --favor-decode-speed -c "$PDS" 2>&1 >/dev/null | grep -q "no ef
 else
     log_fail "--favor-decode-speed silent at level 1"
 fi
-# 39.4 =PCT widens the budget: a different archive that still decodes
+# 39.4 =PCT sets the budget: a different archive that still decodes. Against 5,
+# not the default: 25 may already split every escape of this input.
+"$ZXC_BIN" -3 --favor-decode-speed=5 -c "$PDS" > "$TEST_DIR/pds_on5.zxc"
 "$ZXC_BIN" -3 --favor-decode-speed=100 -c "$PDS" > "$TEST_DIR/pds_on100.zxc"
 "$ZXC_BIN" -d -c "$TEST_DIR/pds_on100.zxc" > "$TEST_DIR/pds_on100.dec"
-if cmp -s "$PDS" "$TEST_DIR/pds_on100.dec" && ! cmp -s "$TEST_DIR/pds_on.zxc" "$TEST_DIR/pds_on100.zxc"; then
-    log_pass "--favor-decode-speed=100 round trip, differs from the default budget"
+if cmp -s "$PDS" "$TEST_DIR/pds_on100.dec" && ! cmp -s "$TEST_DIR/pds_on5.zxc" "$TEST_DIR/pds_on100.zxc"; then
+    log_pass "--favor-decode-speed=100 round trip, differs from budget 5"
 else
     log_fail "--favor-decode-speed=100 round trip or budget ignored"
 fi
