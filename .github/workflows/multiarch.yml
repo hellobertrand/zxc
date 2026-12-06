@@ -21,7 +21,7 @@ jobs:
   build-tier1:
     name: "Tier 1: ${{ matrix.name }}"
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
+    timeout-minutes: 12
     continue-on-error: ${{ matrix.runner == 'ubuntu-24.04-riscv' }}
     strategy:
       fail-fast: false
@@ -127,7 +127,7 @@ jobs:
   build-cross:
     name: "Tier ${{ matrix.tier }}: ${{ matrix.name }} (qemu${{ matrix.qemu_cpu && format(' {0}', matrix.qemu_cpu) || '' }})"
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     container: debian:trixie
     strategy:
       fail-fast: false
@@ -164,6 +164,14 @@ jobs:
             cross_pkg: gcc-loongarch64-linux-gnu
             cross_prefix: loongarch64-linux-gnu
             cmake_processor: loongarch64
+            qemu_binary: qemu-loongarch64
+          # -march=loongarch64 lacks LSX: the scalar path.
+          - name: loong64-nolsx
+            tier: 2
+            cross_pkg: gcc-loongarch64-linux-gnu
+            cross_prefix: loongarch64-linux-gnu
+            cmake_processor: loongarch64
+            cmake_c_flags: "-march=loongarch64"
             qemu_binary: qemu-loongarch64
           # Tier 3
           - name: armv6
@@ -302,6 +310,7 @@ jobs:
 
               echo "Running Tests for $LIB_TYPE via QEMU..."
               "${RUN[@]}" ./$BUILD_DIR/zxc_test
+              "${RUN[@]}" ./$BUILD_DIR/zxc_simd_kernel_test
               "${RUN[@]}" ./$BUILD_DIR/zxc_conformance_test ./tests/conformance
               "${RUN[@]}" ./$BUILD_DIR/zxc_format_golden_test ./tests/format/golden
 
@@ -334,7 +343,7 @@ jobs:
   build-amd64-sde:
     name: "Tier ${{ matrix.tier }}: x86_64 (sde ${{ matrix.simd }}${{ matrix.build_simd_variants && format(', {0}', matrix.build_simd_variants) || '' }}${{ matrix.dict == 'OFF' && ', no dict' || '' }})"
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
+    timeout-minutes: 12
     container: ${{ matrix.container }}
     strategy:
       fail-fast: false
