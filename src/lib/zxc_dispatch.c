@@ -812,7 +812,7 @@ static int64_t zxc_probe_without_dst(const uint8_t* RESTRICT src, const size_t s
         if (UNLIKELY(rc != ZXC_OK)) return rc;
         scanned = &info;
     }
-    if (scanned->dsize != 0) return ZXC_ERROR_DST_TOO_SMALL;
+    if (UNLIKELY(scanned->dsize != 0)) return ZXC_ERROR_DST_TOO_SMALL;
     uint8_t probe_dst[1];
     return zxc_decompress_oneshot(src, src_size, probe_dst, 0, opts);
 }
@@ -1227,7 +1227,7 @@ int zxc_cctx_set_param(zxc_cctx* cctx, const zxc_cparam_t param, const int64_t v
     int64_t lo, hi;
     const int rc = zxc_cparam_bounds(param, &lo, &hi);
     if (UNLIKELY(rc != ZXC_OK)) return rc;
-    if (value != 0 && (value < lo || value > hi)) {
+    if (UNLIKELY(value != 0 && (value < lo || value > hi))) {
         if (param == ZXC_C_LEVEL) return ZXC_ERROR_BAD_LEVEL;
         return param == ZXC_C_BLOCK_SIZE ? ZXC_ERROR_BAD_BLOCK_SIZE : ZXC_ERROR_BAD_PARAM;
     }
@@ -1545,7 +1545,7 @@ int zxc_dctx_set_param(zxc_dctx* dctx, const zxc_dparam_t param, const int64_t v
     int64_t lo, hi;
     const int rc = zxc_dparam_bounds(param, &lo, &hi);
     if (UNLIKELY(rc != ZXC_OK)) return rc;
-    if (value != 0 && (value < lo || value > hi)) return ZXC_ERROR_BAD_PARAM;
+    if (UNLIKELY(value != 0 && (value < lo || value > hi))) return ZXC_ERROR_BAD_PARAM;
     switch (param) {
         case ZXC_D_THREADS:
             dctx->params.n_threads = (int)value;
