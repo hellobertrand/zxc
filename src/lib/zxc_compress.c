@@ -1931,34 +1931,28 @@ static ZXC_ALWAYS_INLINE int zxc_lz77_lazy_parse_spl_impl(
 }
 
 // One instance per lazy level, out of line: see zxc_lz77_lazy_parse_spl_impl().
-static ZXC_NOINLINE int zxc_lz77_lazy_parse_spl_l3(zxc_cctx_t* RESTRICT ctx,
-                                                   const uint8_t* RESTRICT src, const size_t src_sz,
-                                                   const uint32_t epoch_mark,
-                                                   const uint32_t min_offset, uint32_t* seq_c_out,
-                                                   size_t* lit_c_out, size_t* extras_sz_out,
-                                                   uint16_t* max_offset_out) {
+static ZXC_NOINLINE int zxc_lz77_lazy_parse_spl_l3(
+    zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, const size_t src_sz,
+    const uint32_t epoch_mark, const uint32_t min_offset, uint32_t* RESTRICT seq_c_out,
+    size_t* RESTRICT lit_c_out, size_t* RESTRICT extras_sz_out, uint16_t* RESTRICT max_offset_out) {
     return zxc_lz77_lazy_parse_spl_impl(ctx, src, src_sz, epoch_mark, min_offset, seq_c_out,
                                         lit_c_out, extras_sz_out, max_offset_out,
                                         ZXC_LEVEL_DEFAULT);
 }
 
-static ZXC_NOINLINE int zxc_lz77_lazy_parse_spl_l4(zxc_cctx_t* RESTRICT ctx,
-                                                   const uint8_t* RESTRICT src, const size_t src_sz,
-                                                   const uint32_t epoch_mark,
-                                                   const uint32_t min_offset, uint32_t* seq_c_out,
-                                                   size_t* lit_c_out, size_t* extras_sz_out,
-                                                   uint16_t* max_offset_out) {
+static ZXC_NOINLINE int zxc_lz77_lazy_parse_spl_l4(
+    zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, const size_t src_sz,
+    const uint32_t epoch_mark, const uint32_t min_offset, uint32_t* RESTRICT seq_c_out,
+    size_t* RESTRICT lit_c_out, size_t* RESTRICT extras_sz_out, uint16_t* RESTRICT max_offset_out) {
     return zxc_lz77_lazy_parse_spl_impl(ctx, src, src_sz, epoch_mark, min_offset, seq_c_out,
                                         lit_c_out, extras_sz_out, max_offset_out,
                                         ZXC_LEVEL_BALANCED);
 }
 
-static ZXC_NOINLINE int zxc_lz77_lazy_parse_spl_l5(zxc_cctx_t* RESTRICT ctx,
-                                                   const uint8_t* RESTRICT src, const size_t src_sz,
-                                                   const uint32_t epoch_mark,
-                                                   const uint32_t min_offset, uint32_t* seq_c_out,
-                                                   size_t* lit_c_out, size_t* extras_sz_out,
-                                                   uint16_t* max_offset_out) {
+static ZXC_NOINLINE int zxc_lz77_lazy_parse_spl_l5(
+    zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, const size_t src_sz,
+    const uint32_t epoch_mark, const uint32_t min_offset, uint32_t* RESTRICT seq_c_out,
+    size_t* RESTRICT lit_c_out, size_t* RESTRICT extras_sz_out, uint16_t* RESTRICT max_offset_out) {
     return zxc_lz77_lazy_parse_spl_impl(ctx, src, src_sz, epoch_mark, min_offset, seq_c_out,
                                         lit_c_out, extras_sz_out, max_offset_out,
                                         ZXC_LEVEL_COMPACT);
@@ -2441,23 +2435,19 @@ static ZXC_ALWAYS_INLINE int zxc_lz77_row_parse_spl_impl(
 
 // One instance per level, out of line: see zxc_lz77_lazy_parse_spl_impl(). The
 // epoch mark is there for zxc_spl_parser_t: rows use none.
-static ZXC_NOINLINE int zxc_lz77_row_parse_spl_l4(zxc_cctx_t* RESTRICT ctx,
-                                                  const uint8_t* RESTRICT src, const size_t src_sz,
-                                                  const uint32_t epoch_mark,
-                                                  const uint32_t min_offset, uint32_t* seq_c_out,
-                                                  size_t* lit_c_out, size_t* extras_sz_out,
-                                                  uint16_t* max_offset_out) {
+static ZXC_NOINLINE int zxc_lz77_row_parse_spl_l4(
+    zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, const size_t src_sz,
+    const uint32_t epoch_mark, const uint32_t min_offset, uint32_t* RESTRICT seq_c_out,
+    size_t* RESTRICT lit_c_out, size_t* RESTRICT extras_sz_out, uint16_t* RESTRICT max_offset_out) {
     (void)epoch_mark;
     return zxc_lz77_row_parse_spl_impl(ctx, src, src_sz, min_offset, seq_c_out, lit_c_out,
                                        extras_sz_out, max_offset_out, ZXC_LEVEL_BALANCED);
 }
 
-static ZXC_NOINLINE int zxc_lz77_row_parse_spl_l5(zxc_cctx_t* RESTRICT ctx,
-                                                  const uint8_t* RESTRICT src, const size_t src_sz,
-                                                  const uint32_t epoch_mark,
-                                                  const uint32_t min_offset, uint32_t* seq_c_out,
-                                                  size_t* lit_c_out, size_t* extras_sz_out,
-                                                  uint16_t* max_offset_out) {
+static ZXC_NOINLINE int zxc_lz77_row_parse_spl_l5(
+    zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, const size_t src_sz,
+    const uint32_t epoch_mark, const uint32_t min_offset, uint32_t* RESTRICT seq_c_out,
+    size_t* RESTRICT lit_c_out, size_t* RESTRICT extras_sz_out, uint16_t* RESTRICT max_offset_out) {
     (void)epoch_mark;
     return zxc_lz77_row_parse_spl_impl(ctx, src, src_sz, min_offset, seq_c_out, lit_c_out,
                                        extras_sz_out, max_offset_out, ZXC_LEVEL_COMPACT);
@@ -2527,7 +2517,7 @@ static int zxc_spl_parse(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, 
             (level == ZXC_LEVEL_BALANCED) ? zxc_lz77_lazy_parse_spl_l4 : zxc_lz77_lazy_parse_spl_l5;
     }
 
-    uint8_t* const literals = ctx->literals;
+    const uint8_t* const literals = ctx->literals;
     uint8_t* const buf_tokens = ctx->buf_tokens;
     uint16_t* const buf_offsets = ctx->buf_offsets;
     uint8_t* const buf_extras = ctx->buf_extras;
