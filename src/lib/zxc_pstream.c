@@ -1026,14 +1026,14 @@ int64_t zxc_dstream_decompress(zxc_dstream* ds, zxc_outbuf_t* out, zxc_inbuf_t* 
             case DS_NEED_FILE_HEADER: {
                 const int rc = ds_handle_need_file_header(ds, in);
                 if (rc == 1) return (int64_t)produced;
-                if (rc < 0) return rc;
+                if (UNLIKELY(rc < 0)) return rc;
                 break;
             }
 
             case DS_NEED_BLOCK_HEADER: {
                 const int rc = ds_handle_need_block_header(ds, in);
                 if (rc == 1) return (int64_t)produced;
-                if (rc < 0) return rc;
+                if (UNLIKELY(rc < 0)) return rc;
                 break;
             }
 
