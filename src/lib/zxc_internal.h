@@ -2073,6 +2073,16 @@ int zxc_huf_decode_section_dict(const uint8_t* RESTRICT payload, size_t payload_
 // ---------------------------------------------------------------------------
 
 /**
+ * @brief What a parse leaves in `hash_table` and `chain_table`: the next block
+ *        clears what it would misread, see zxc_lz_open_block().
+ */
+typedef enum {
+    ZXC_LZ_TABLES_CHAIN = 0, /**< Epoch-marked heads and chain links; also the initial state. */
+    ZXC_LZ_TABLES_DUAL,      /**< The same heads, and the long-hash table in `chain_table`. */
+    ZXC_LZ_TABLES_ROW        /**< Tags over `hash_table`, row positions in `chain_table`. */
+} zxc_lz_tables_t;
+
+/**
  * @struct zxc_cctx_t
  * @brief Compression / decompression context.
  *
@@ -2087,16 +2097,18 @@ int zxc_huf_decode_section_dict(const uint8_t* RESTRICT payload, size_t payload_
  * - @c epoch: drives "lazy hash table invalidation". Instead of memset-ing
  *   the hash table for every block, we store `(epoch << offset_bits) | offset`; an
  *   entry whose stored epoch differs from `ctx->epoch` is treated as empty.
+ * - @c lz_tables: the levels 3 to 5 keep other structures in the two tables on
+ *   some blocks; it names what the last block left there.
  */
 typedef struct {
     // Hot zone: random access / high frequency.
     // Kept at the start to ensure they reside in the first cache line (64 bytes).
-    uint32_t* hash_table;  /**< Hash table for LZ77 match positions (epoch|pos). */
-    uint8_t* hash_tags;    /**< Split tag table for fast match rejection (8-bit tags). */
-    uint16_t* chain_table; /**< Chain table for collision resolution. */
-    void* memory_block;    /**< Single allocation block owner. */
-    uint32_t epoch;        /**< Current epoch for lazy hash table invalidation. */
-    uint32_t long_valid;   /**< chain_table holds the long-hash table of the dual-hash parse. */
+    uint32_t* hash_table;      /**< Hash table for LZ77 match positions (epoch|pos). */
+    uint8_t* hash_tags;        /**< Split tag table for fast match rejection (8-bit tags). */
+    uint16_t* chain_table;     /**< Chain table for collision resolution. */
+    void* memory_block;        /**< Single allocation block owner. */
+    uint32_t epoch;            /**< Current epoch for lazy hash table invalidation. */
+    zxc_lz_tables_t lz_tables; /**< What the last parse left in the two tables. */
 
     // Warm zone: sequential access per sequence.
     uint32_t* buf_sequences; /**< Buffer for sequence records (packed: LL(8)|ML(8)|Offset(16)). */

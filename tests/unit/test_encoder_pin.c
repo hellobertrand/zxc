@@ -380,14 +380,28 @@ static int64_t reuse_compress(zxc_cctx* cctx, const int level, const size_t bloc
 #define REUSE_WINDOW 65536 /* a block the row parse of levels 4 and 5 takes */
 
 #if TEST_HAS_DICT
-/* One block of @p n bytes of @p data, with @p dict or none. */
-static int64_t reuse_block(zxc_cctx* cctx, const uint8_t* dict, const uint8_t* data, const size_t n,
-                           uint8_t* dst, const size_t cap) {
-    if (zxc_cctx_set_dict(cctx, dict, dict ? REUSE_DICT_SIZE : 0, NULL) != ZXC_OK)
+/* One block of @p n bytes of @p data at @p level, with @p dict or none. */
+static int64_t reuse_block(zxc_cctx* cctx, const int level, const uint8_t* dict,
+                           const uint8_t* data, const size_t n, uint8_t* dst, const size_t cap) {
+    if (zxc_cctx_set_param(cctx, ZXC_C_LEVEL, level) != ZXC_OK ||
+        zxc_cctx_set_dict(cctx, dict, dict ? REUSE_DICT_SIZE : 0, NULL) != ZXC_OK)
         return ZXC_ERROR_BAD_PARAM;
     return zxc_compress_block(cctx, data, n, dst, cap);
 }
 #endif
+
+/* Two blocks of REUSE_WINDOW bytes, cur then prev, laid out like those of the
+ * dictionary case of test_encoder_reused_context(). */
+static uint8_t* reuse_window_pair(void) {
+    uint8_t* const cur = (uint8_t*)test_malloc(2 * REUSE_WINDOW);
+    uint8_t* const prev = cur + REUSE_WINDOW;
+    for (size_t i = 0; i < 2 * REUSE_WINDOW; i++) cur[i] = (uint8_t)pin_rand();
+    for (size_t i = REUSE_PERIOD; i < REUSE_HEAD; i++) prev[i] = prev[i - REUSE_PERIOD];
+    memcpy(prev + REUSE_HEAD, cur + REUSE_HEAD, REUSE_SHARED);
+    for (size_t i = REUSE_WINDOW / 2; i < REUSE_WINDOW; i++)
+        cur[i] = cur[REUSE_HEAD + i % REUSE_PERIOD];
+    return cur;
+}
 
 /* Levels 3 to 5 keep their own structures in the hash and chain tables:
  * whatever a context encoded before, it must write what a fresh one writes. */
@@ -449,7 +463,8 @@ int test_encoder_reused_context(void) {
          * epoch of prev, whose long table must not serve it. Both hold the
          * same bytes at REUSE_HEAD; prev indexes every position after them,
          * cur skips most and then repeats them. The dictionary is noise and
-         * its blocks short, so that chain links cover a part of the table. */
+         * its blocks short, so that chain links cover a part of the table.
+         * Its blocks run at the level of cur, then at level 1. */
         uint8_t* const blk = (uint8_t*)test_malloc(3 * REUSE_BLOCK_SIZE);
         uint8_t* const prev = blk + REUSE_BLOCK_SIZE;
         const uint8_t* const dict = prev + REUSE_BLOCK_SIZE;
@@ -460,38 +475,36 @@ int test_encoder_reused_context(void) {
             blk[i] = blk[REUSE_HEAD + i % REUSE_PERIOD];
 
         zxc_cctx* const fresh = zxc_create_cctx();
-        zxc_cctx* const used = zxc_create_cctx();
-        ok = ok && fresh && used && zxc_cctx_set_param(fresh, ZXC_C_LEVEL, level) == ZXC_OK &&
-             zxc_cctx_set_param(used, ZXC_C_LEVEL, level) == ZXC_OK;
-        const int64_t f =
-            ok ? reuse_block(fresh, NULL, blk, REUSE_BLOCK_SIZE, want, cap) : ZXC_ERROR_BAD_PARAM;
-        int64_t n = f;
-        for (int step = 0; ok && n > 0 && step < 5; step++)
-            n = (step == 2 || step == 4)
-                    ? reuse_block(used, NULL, step == 2 ? prev : blk, REUSE_BLOCK_SIZE, got, cap)
-                    : reuse_block(used, dict, src, 256, got, cap);
-        if (ok && (n <= 0 || n != f || memcmp(got, want, (size_t)n) != 0)) {
-            printf(
-                "  [FAIL] level %d, block after dictionary blocks: %lld bytes, fresh context "
-                "%lld\n",
-                level, (long long)n, (long long)f);
-            ok = 0;
-        }
+        const int64_t f = (ok && fresh)
+                              ? reuse_block(fresh, level, NULL, blk, REUSE_BLOCK_SIZE, want, cap)
+                              : ZXC_ERROR_MEMORY;
         zxc_free_cctx(fresh);
-        zxc_free_cctx(used);
+        for (int pass = 0; ok && pass < 2; pass++) {
+            const int dict_level = pass ? 1 : level;
+            zxc_cctx* const used = zxc_create_cctx();
+            int64_t n = used ? f : ZXC_ERROR_MEMORY;
+            for (int step = 0; n > 0 && step < 5; step++)
+                n = (step == 2 || step == 4)
+                        ? reuse_block(used, level, NULL, step == 2 ? prev : blk, REUSE_BLOCK_SIZE,
+                                      got, cap)
+                        : reuse_block(used, dict_level, dict, src, 256, got, cap);
+            if (n <= 0 || n != f || memcmp(got, want, (size_t)n) != 0) {
+                printf(
+                    "  [FAIL] level %d, block after dictionary blocks at level %d: %lld bytes, "
+                    "fresh context %lld\n",
+                    level, dict_level, (long long)n, (long long)f);
+                ok = 0;
+            }
+            zxc_free_cctx(used);
+        }
         free(blk);
 #endif
     }
 
     /* Block API again, from one block of a window to the next, laid out the
      * same way. */
-    uint8_t* const cur = (uint8_t*)test_malloc(2 * REUSE_WINDOW);
-    uint8_t* const prev = cur + REUSE_WINDOW;
-    for (size_t i = 0; i < 2 * REUSE_WINDOW; i++) cur[i] = (uint8_t)pin_rand();
-    for (size_t i = REUSE_PERIOD; i < REUSE_HEAD; i++) prev[i] = prev[i - REUSE_PERIOD];
-    memcpy(prev + REUSE_HEAD, cur + REUSE_HEAD, REUSE_SHARED);
-    for (size_t i = REUSE_WINDOW / 2; i < REUSE_WINDOW; i++)
-        cur[i] = cur[REUSE_HEAD + i % REUSE_PERIOD];
+    uint8_t* const cur = reuse_window_pair();
+    const uint8_t* const prev = cur + REUSE_WINDOW;
 
     for (int level = 3; ok && level <= 5; level++) {
         zxc_cctx* const fresh = zxc_create_cctx();
@@ -515,6 +528,105 @@ int test_encoder_reused_context(void) {
     free(src);
     free(want);
     free(got);
+    if (ok) printf("PASS\n\n");
+    return ok;
+}
+
+#define REUSE_STALE 32 /* bytes a stale head leads to */
+
+/* One block of @p n bytes on a bare context, at @p level. */
+static int reuse_chunk(zxc_cctx_t* ctx, const int level, const uint8_t* data, const size_t n,
+                       uint8_t* dst, const size_t cap) {
+    ctx->compression_level = level;
+    return zxc_compress_chunk_wrapper(ctx, data, n, dst, cap, 0);
+}
+
+/* A block of REUSE_WINDOW bytes on a new context. */
+static int reuse_fresh(const int level, const uint8_t* data, uint8_t* dst, const size_t cap) {
+    zxc_cctx_t ctx;
+    int n = zxc_cctx_init(&ctx, REUSE_WINDOW, 1, level, 0, 0);
+    if (n == ZXC_OK) n = reuse_chunk(&ctx, level, data, REUSE_WINDOW, dst, cap);
+    zxc_cctx_free(&ctx);
+    return n;
+}
+
+/* The same property where only one value of the epoch shows a stale table:
+ * the context is bare, to set its epoch as so many blocks would. */
+int test_encoder_reused_context_epoch(void) {
+    printf("=== TEST: Encoder - a reused context, at the epoch that revives a table ===\n");
+
+    const size_t cap = zxc_compress_bound(REUSE_WINDOW);
+    uint8_t* const want = (uint8_t*)test_malloc(2 * cap);
+    uint8_t* const got = want + cap;
+    uint8_t* const rows = (uint8_t*)test_malloc(REUSE_WINDOW);
+    uint32_t* const heads = (uint32_t*)test_malloc(ZXC_LZ_HASH_SIZE * sizeof(uint32_t));
+    zxc_cctx_t used;
+
+    g_pin_rng = 0x5A58432D45504F31ULL;
+    uint8_t* const cur = reuse_window_pair();
+    const uint8_t* const prev = cur + REUSE_WINDOW;
+    /* A match and 48 literals per record: the row parse fills its rows. */
+    for (size_t i = 0; i < REUSE_WINDOW; i++)
+        rows[i] = (i >= 64 && i % 64 < 16) ? rows[i - 64] : (uint8_t)pin_rand();
+
+    /* Level 3: prev fills the long table under its epoch, which comes back
+     * after the wrap. The blocks in between are short: they leave most of it. */
+    int ok = zxc_cctx_init(&used, REUSE_WINDOW, 1, 3, 0, 0) == ZXC_OK;
+    int f = reuse_fresh(3, cur, want, cap);
+    int n = ok ? reuse_chunk(&used, 3, prev, REUSE_WINDOW, got, cap) : ZXC_ERROR_MEMORY;
+    const uint32_t prev_epoch = used.epoch;
+    used.epoch = used.max_epoch - 1;
+    for (uint32_t e = 1; n > 0 && e < prev_epoch; e++)
+        n = reuse_chunk(&used, 3, rows, REUSE_PERIOD, got, cap);
+    if (n > 0) n = reuse_chunk(&used, 3, cur, REUSE_WINDOW, got, cap);
+    if (n <= 0 || used.epoch != prev_epoch || n != f || memcmp(got, want, (size_t)n) != 0) {
+        printf("  [FAIL] level 3, epoch wrap: %d bytes at epoch %u, fresh context %d\n", n,
+               used.epoch, f);
+        ok = 0;
+    }
+    zxc_cctx_free(&used);
+
+    /* Rows keep their tags where the chain keeps its heads. Level 2 leaves
+     * the head of position q in a slot, with its tag, and the rows of level 4
+     * write over it tags that read as position p under epoch e. The bytes of
+     * q go to p, which a fresh context does not index: skipped among noise. */
+    ok = ok && zxc_cctx_init(&used, REUSE_WINDOW, 1, 4, 0, 0) == ZXC_OK &&
+         reuse_chunk(&used, 2, cur, REUSE_WINDOW, got, cap) > 0;
+    if (ok) memcpy(heads, used.hash_table, ZXC_LZ_HASH_SIZE * sizeof(uint32_t));
+    const uint32_t head_mark = used.epoch << used.offset_bits;
+    ok = ok && reuse_chunk(&used, 4, rows, REUSE_WINDOW, got, cap) > 0 &&
+         used.lz_tables == ZXC_LZ_TABLES_ROW;
+    uint32_t s = 0;
+    uint32_t p = 0;
+    uint32_t q = 0;
+    for (; ok && s < ZXC_LZ_HASH_SIZE; s++) {
+        p = used.hash_table[s] & used.offset_mask;
+        q = heads[s] ^ head_mark;
+        if (used.hash_table[s] > used.offset_mask && p != 0 && p + REUSE_STALE <= q &&
+            q < REUSE_WINDOW / 2 - REUSE_STALE)
+            break;
+    }
+    if (ok && s == ZXC_LZ_HASH_SIZE) {
+        printf("  [FAIL] no slot whose tags read as an earlier position\n");
+        ok = 0;
+    }
+    if (ok) {
+        memcpy(cur + p, cur + q, REUSE_STALE);
+        used.epoch = (used.hash_table[s] >> used.offset_bits) - 1;
+        f = reuse_fresh(2, cur, want, cap);
+        n = reuse_chunk(&used, 2, cur, REUSE_WINDOW, got, cap);
+        if (n <= 0 || n != f || memcmp(got, want, (size_t)n) != 0) {
+            printf("  [FAIL] level 2 after rows, position %u for %u: %d bytes, fresh context %d\n",
+                   p, q, n, f);
+            ok = 0;
+        }
+    }
+    zxc_cctx_free(&used);
+
+    free(cur);
+    free(rows);
+    free(heads);
+    free(want);
     if (ok) printf("PASS\n\n");
     return ok;
 }
