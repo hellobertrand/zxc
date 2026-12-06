@@ -2021,8 +2021,8 @@ static ZXC_NOINLINE int zxc_lz77_dual_parse_spl(
         }
 
         if (!ref) {
-            const size_t step = 1 + ((size_t)(ip - anchor) >> ZXC_LZ_DUAL_STEP_SHIFT);
-            if (UNLIKELY(step >= (size_t)(search_limit - ip))) break;
+            size_t step = 1 + ((size_t)(ip - anchor) >> ZXC_LZ_DUAL_STEP_SHIFT);
+            if (UNLIKELY(step >= (size_t)(search_limit - ip))) step = 1;
             ip += step;
             continue;
         }

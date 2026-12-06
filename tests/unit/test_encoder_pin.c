@@ -64,7 +64,7 @@ static const pin_t k_pinned_dict[PIN_N_LEVELS] = {
 #define PIN_FAR_FIRST 3
 #define PIN_FAR_LEVELS 3
 static const pin_t k_pinned_far[PIN_FAR_LEVELS] = {
-    {0xAAA2F74FE2B1AE31ULL, 467509}, /* level 3 */
+    {0x0B98F5EB787060D3ULL, 467135}, /* level 3 */
     {0xE9E90CAF57F8C824ULL, 378316}, /* level 4 */
     {0xC1F428C8C99483D2ULL, 375066}, /* level 5 */
 };
