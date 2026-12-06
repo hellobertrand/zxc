@@ -1474,6 +1474,49 @@ static void gen_short_escapes(uint8_t* buf, const size_t n) {
     }
 }
 
+// ZXC_C_FAVOR_ENCODE_SPEED round trips at levels 3-7 and every strength, on
+// sources allocated to their exact size: a shortcut reading past the end shows
+// under ASan.
+int test_favor_encode_speed_round_trip(void) {
+    printf("=== TEST: Unit - ZXC_C_FAVOR_ENCODE_SPEED round trip ===\n");
+    static void (*const gens[])(uint8_t*, size_t) = {gen_split_data, fill_text_like, gen_lz_data,
+                                                     gen_small_offset_data, gen_random_data};
+    static const size_t sizes[] = {1, 13, 64, 1000, 4099, 65539, 300007};
+    int ok = 0;
+    for (size_t g = 0; g < sizeof(gens) / sizeof(gens[0]); g++) {
+        for (size_t z = 0; z < sizeof(sizes) / sizeof(sizes[0]); z++) {
+            const size_t n = sizes[z];
+            const size_t cap = (size_t)zxc_compress_bound(n);
+            uint8_t* const src = malloc(n);
+            uint8_t* const comp = malloc(cap);
+            uint8_t* const back = malloc(n);
+            int pass = src && comp && back;
+            if (pass) gens[g](src, n);
+            for (int lvl = ZXC_LEVEL_DEFAULT; pass && lvl <= ZXC_LEVEL_ULTRA; lvl++) {
+                for (int k = 1; pass && k <= ZXC_FAVOR_ENCODE_SPEED_MAX; k++) {
+                    const int64_t c = test_compress_encode_speed(src, n, comp, cap, lvl, k);
+                    const int64_t d = c > 0 ? zxc_decompress(comp, (size_t)c, back, n) : -1;
+                    if (c <= 0 || d != (int64_t)n || memcmp(back, src, n) != 0) {
+                        printf(
+                            "  [FAIL] generator %zu, %zu bytes, level %d, strength %d: "
+                            "compress %lld, decompress %lld\n",
+                            g, n, lvl, k, (long long)c, (long long)d);
+                        pass = 0;
+                    }
+                }
+            }
+            free(src);
+            free(comp);
+            free(back);
+            if (!pass) goto done;
+        }
+    }
+    printf("PASS\n\n");
+    ok = 1;
+done:
+    return ok;
+}
+
 // ZXC_C_FAVOR_DECODE_SPEED's budget: 0 is off (the plain level), a wider budget
 // never shrinks the output, and even a budget of 1 splits at least as much as
 // the default policy.

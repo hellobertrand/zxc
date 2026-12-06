@@ -44,17 +44,22 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     if (!comp_buf) return 0;
 
     const int level = size > 0 ? (data[0] % (unsigned)zxc_max_level()) + 1 : 1;
-    // Bit 6 of data[0] turns the decode-speed split on, data[1] sizes its budget.
+    // Bit 6 of data[0] turns the decode-speed split on, data[1] sizes its budget;
+    // without it, bit 7 turns encode speed on, data[1] picks its strength.
     const int budget =
         size > 1 && ((data[0] >> 6) & 1) ? 1 + data[1] % ZXC_FAVOR_DECODE_SPEED_MAX : 0;
+    const int encode_speed =
+        size > 1 && !budget && (data[0] >> 7) ? 1 + data[1] % ZXC_FAVOR_ENCODE_SPEED_MAX : 0;
     const size_t block_size = size > 2 ? kBlockSizes[data[2] & 3] : 0;
     int64_t csize = ZXC_ERROR_MEMORY;
-    if (budget || block_size) {
+    if (budget || encode_speed || block_size) {
         zxc_cctx* const cctx = zxc_create_cctx();
         if (cctx)
             csize = zxc_cctx_set_param(cctx, ZXC_C_LEVEL, level) == ZXC_OK &&
                             (!budget || zxc_cctx_set_param(cctx, ZXC_C_FAVOR_DECODE_SPEED,
                                                            budget) == ZXC_OK) &&
+                            (!encode_speed || zxc_cctx_set_param(cctx, ZXC_C_FAVOR_ENCODE_SPEED,
+                                                                 encode_speed) == ZXC_OK) &&
                             (!block_size || zxc_cctx_set_param(cctx, ZXC_C_BLOCK_SIZE,
                                                                (int64_t)block_size) == ZXC_OK)
                         ? zxc_compress_cctx(cctx, data, size, comp_buf, bound)

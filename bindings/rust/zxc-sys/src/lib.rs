@@ -178,6 +178,8 @@ pub const ZXC_MAX_THREADS: i64 = 512;
 pub const ZXC_FAVOR_DECODE_SPEED_DEFAULT: i64 = 25;
 /// Largest [`ZXC_C_FAVOR_DECODE_SPEED`] budget.
 pub const ZXC_FAVOR_DECODE_SPEED_MAX: i64 = 100;
+/// Largest [`ZXC_C_FAVOR_ENCODE_SPEED`] strength.
+pub const ZXC_FAVOR_ENCODE_SPEED_MAX: i64 = 2;
 
 /// Compression parameter identifier (mirrors the C enum `zxc_cparam_t`).
 ///
@@ -201,6 +203,11 @@ pub const ZXC_C_SEEKABLE: zxc_cparam_t = 5;
 /// barely changes anything; [`ZXC_FAVOR_DECODE_SPEED_DEFAULT`] is the knee.
 /// Default 0, off.
 pub const ZXC_C_FAVOR_DECODE_SPEED: zxc_cparam_t = 6;
+/// Favors encode speed over size at levels 3-7, same format; decoding may slow
+/// down. A strength, 1 to [`ZXC_FAVOR_ENCODE_SPEED_MAX`]: each step searches
+/// less. Default 0, off. Exclusive with [`ZXC_C_FAVOR_DECODE_SPEED`]: setting
+/// one while the other is non-zero is refused.
+pub const ZXC_C_FAVOR_ENCODE_SPEED: zxc_cparam_t = 7;
 
 /// Decompression parameter identifier (mirrors the C enum `zxc_dparam_t`).
 ///

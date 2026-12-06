@@ -1359,6 +1359,8 @@ static int zxc_lz77_optimal_parse_spl(zxc_cctx_t* RESTRICT ctx, const uint8_t* R
     uint16_t* const buf_offsets = ctx->buf_offsets;
     uint8_t* const buf_extras = ctx->buf_extras;
     const zxc_lz77_params_t lzp_opt = zxc_get_lz77_params(level);
+    // ZXC_C_FAVOR_ENCODE_SPEED halves the walk per step of strength.
+    const int depth = lzp_opt.search_depth >> ctx->encode_speed;
 
     // With a dictionary, src = [dict | block]. The DP arrays index from the block
     // start, so src_base points at the first block byte for literal copies while
@@ -1457,9 +1459,9 @@ static int zxc_lz77_optimal_parse_spl(zxc_cctx_t* RESTRICT ctx, const uint8_t* R
         // at a more useful DP position. ip is absolute so dict references
         // resolve against src.
         const uint8_t* ip = src_base + p;
-        const zxc_match_t m = zxc_opt_find_match(
-            src, ip, iend, hash_table, hash_tags, chain_table, epoch_mark, offset_mask, level,
-            lzp_opt.search_depth, (uint32_t)lzp_opt.sufficient_len, last_off, &lg);
+        const zxc_match_t m = zxc_opt_find_match(src, ip, iend, hash_table, hash_tags, chain_table,
+                                                 epoch_mark, offset_mask, level, depth,
+                                                 (uint32_t)lzp_opt.sufficient_len, last_off, &lg);
 
         if (m.ref) {
             const uint32_t off = (uint32_t)(ip - m.ref);
@@ -1978,12 +1980,16 @@ static ZXC_ALWAYS_INLINE int zxc_dist_ok(const uint32_t cur, const uint32_t idx,
  * it: the offset of the last match, the 8 bytes at ip + 1, and the 8 bytes that
  * straddle the match end.
  *
- * Parameters and return value: see zxc_lz77_lazy_parse_spl_impl().
+ * @param[in] lazy_len A match shorter than this is challenged at ip + 1; 0: never.
+ * @param[in] end_len  A match shorter than this is challenged from its end; 0: never.
+ *
+ * Other parameters and return value: see zxc_lz77_lazy_parse_spl_impl().
  */
-static ZXC_NOINLINE int zxc_lz77_dual_parse_spl(
+static ZXC_ALWAYS_INLINE int zxc_lz77_dual_parse_spl_impl(
     zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, const size_t src_sz,
-    const uint32_t epoch_mark, const uint32_t min_offset, uint32_t* RESTRICT seq_c_out,
-    size_t* RESTRICT lit_c_out, size_t* RESTRICT extras_sz_out, uint16_t* RESTRICT max_offset_out) {
+    const uint32_t epoch_mark, const uint32_t min_offset, const uint32_t lazy_len,
+    const uint32_t end_len, uint32_t* RESTRICT seq_c_out, size_t* RESTRICT lit_c_out,
+    size_t* RESTRICT extras_sz_out, uint16_t* RESTRICT max_offset_out) {
     const uint32_t offset_mask = ctx->offset_mask;
 
     const uint8_t* ip = src;
@@ -2042,7 +2048,7 @@ static ZXC_NOINLINE int zxc_lz77_dual_parse_spl(
         }
 
         // Lazy: 8 equal bytes at ip + 1 that run longer take over.
-        if (len < ZXC_LZ_DUAL_LAZY_LEN && ip + 1 < search_limit) {
+        if (len < lazy_len && ip + 1 < search_limit) {
             const uint64_t v1 = zxc_le64(ip + 1);
             const uint32_t hl1 = zxc_hash_long(v1);
             const uint32_t il1 = zxc_epoch_pos(long_t[hl1], offset_mask, epoch_mark);
@@ -2059,7 +2065,7 @@ static ZXC_NOINLINE int zxc_lz77_dual_parse_spl(
 
         // End probe: the 8 bytes that straddle the match end name a candidate
         // that covers this match and runs past it.
-        if (len < ZXC_LZ_DUAL_END_PROBE_LEN && ip + len - 4 <= search_limit) {
+        if (len < end_len && ip + len - 4 <= search_limit) {
             const uint32_t back = len - 4;
             const uint32_t qpos = (uint32_t)(ip - src) + back;
             const uint32_t iq =
@@ -2121,6 +2127,22 @@ static ZXC_NOINLINE int zxc_lz77_dual_parse_spl(
     *max_offset_out = max_offset;
     return ZXC_OK;
 }
+
+// Out of line, one instance per ZXC_C_FAVOR_ENCODE_SPEED strength: it drops
+// the end probe, then the lazy step.
+#define ZXC_DUAL_PARSE_INSTANCE(name, lazy_len, end_len)                                        \
+    static ZXC_NOINLINE int name(                                                               \
+        zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, const size_t src_sz,             \
+        const uint32_t epoch_mark, const uint32_t min_offset, uint32_t* seq_c_out,              \
+        size_t* lit_c_out, size_t* extras_sz_out, uint16_t* max_offset_out) {                   \
+        return zxc_lz77_dual_parse_spl_impl(ctx, src, src_sz, epoch_mark, min_offset, lazy_len, \
+                                            end_len, seq_c_out, lit_c_out, extras_sz_out,       \
+                                            max_offset_out);                                    \
+    }
+ZXC_DUAL_PARSE_INSTANCE(zxc_lz77_dual_parse_spl, ZXC_LZ_DUAL_LAZY_LEN, ZXC_LZ_DUAL_END_PROBE_LEN)
+ZXC_DUAL_PARSE_INSTANCE(zxc_lz77_dual_parse_spl_f1, ZXC_LZ_DUAL_LAZY_LEN, 0)
+ZXC_DUAL_PARSE_INSTANCE(zxc_lz77_dual_parse_spl_f2, 0, 0)
+#undef ZXC_DUAL_PARSE_INSTANCE
 
 /** @brief Row parse: hash of the 5 bytes at a position, a row index above an 8-bit tag. */
 static ZXC_ALWAYS_INLINE uint32_t zxc_row_hash(const uint64_t val, const uint32_t row_bits) {
@@ -2269,8 +2291,9 @@ static ZXC_ALWAYS_INLINE void zxc_row_search(const uint16_t* RESTRICT rows,
 static ZXC_ALWAYS_INLINE int zxc_lz77_row_parse_spl_impl(
     zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, const size_t src_sz,
     const uint32_t min_offset, uint32_t* RESTRICT seq_c_out, size_t* RESTRICT lit_c_out,
-    size_t* RESTRICT extras_sz_out, uint16_t* RESTRICT max_offset_out, const int level) {
-    const zxc_row_params_t rp = zxc_get_row_params(level);
+    size_t* RESTRICT extras_sz_out, uint16_t* RESTRICT max_offset_out, const int level,
+    const int encode_speed) {
+    const zxc_row_params_t rp = zxc_get_row_params(level, encode_speed);
     const uint32_t row_log = rp.row_log;
     const uint32_t row_bits = rp.row_bits;
 
@@ -2433,25 +2456,26 @@ static ZXC_ALWAYS_INLINE int zxc_lz77_row_parse_spl_impl(
     return ZXC_OK;
 }
 
-// One instance per level, out of line: see zxc_lz77_lazy_parse_spl_impl(). The
-// epoch mark is there for zxc_spl_parser_t: rows use none.
-static ZXC_NOINLINE int zxc_lz77_row_parse_spl_l4(
-    zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, const size_t src_sz,
-    const uint32_t epoch_mark, const uint32_t min_offset, uint32_t* RESTRICT seq_c_out,
-    size_t* RESTRICT lit_c_out, size_t* RESTRICT extras_sz_out, uint16_t* RESTRICT max_offset_out) {
-    (void)epoch_mark;
-    return zxc_lz77_row_parse_spl_impl(ctx, src, src_sz, min_offset, seq_c_out, lit_c_out,
-                                       extras_sz_out, max_offset_out, ZXC_LEVEL_BALANCED);
-}
-
-static ZXC_NOINLINE int zxc_lz77_row_parse_spl_l5(
-    zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, const size_t src_sz,
-    const uint32_t epoch_mark, const uint32_t min_offset, uint32_t* RESTRICT seq_c_out,
-    size_t* RESTRICT lit_c_out, size_t* RESTRICT extras_sz_out, uint16_t* RESTRICT max_offset_out) {
-    (void)epoch_mark;
-    return zxc_lz77_row_parse_spl_impl(ctx, src, src_sz, min_offset, seq_c_out, lit_c_out,
-                                       extras_sz_out, max_offset_out, ZXC_LEVEL_COMPACT);
-}
+// One instance per level and row shape, out of line: see
+// zxc_lz77_lazy_parse_spl_impl(). The _fast ones serve the top
+// ZXC_C_FAVOR_ENCODE_SPEED strength. The epoch mark is there for
+// zxc_spl_parser_t: rows use none.
+#define ZXC_ROW_PARSE_INSTANCE(name, level, encode_speed)                                       \
+    static ZXC_NOINLINE int name(                                                               \
+        zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, const size_t src_sz,             \
+        const uint32_t epoch_mark, const uint32_t min_offset, uint32_t* seq_c_out,              \
+        size_t* lit_c_out, size_t* extras_sz_out, uint16_t* max_offset_out) {                   \
+        (void)epoch_mark;                                                                       \
+        return zxc_lz77_row_parse_spl_impl(ctx, src, src_sz, min_offset, seq_c_out, lit_c_out,  \
+                                           extras_sz_out, max_offset_out, level, encode_speed); \
+    }
+ZXC_ROW_PARSE_INSTANCE(zxc_lz77_row_parse_spl_l4, ZXC_LEVEL_BALANCED, 0)
+ZXC_ROW_PARSE_INSTANCE(zxc_lz77_row_parse_spl_l4_fast, ZXC_LEVEL_BALANCED,
+                       ZXC_FAVOR_ENCODE_SPEED_MAX)
+ZXC_ROW_PARSE_INSTANCE(zxc_lz77_row_parse_spl_l5, ZXC_LEVEL_COMPACT, 0)
+ZXC_ROW_PARSE_INSTANCE(zxc_lz77_row_parse_spl_l5_fast, ZXC_LEVEL_COMPACT,
+                       ZXC_FAVOR_ENCODE_SPEED_MAX)
+#undef ZXC_ROW_PARSE_INSTANCE
 
 /** @brief A parser of SPL blocks, as zxc_spl_parse() calls it: parameters and
  *         return value of zxc_lz77_lazy_parse_spl_impl(). */
@@ -2496,17 +2520,23 @@ static int zxc_spl_parse(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, 
     // at levels 4 and 5. A short-distance block needs its depth, and a
     // dictionary seeds it. Level 6+: price-based optimal parser.
     const int nochain = lzp.min_offset > 1 && dict_sz == 0;
-    const zxc_row_params_t rp = zxc_get_row_params(level);
+    const int encode_speed = ctx->encode_speed;
+    const int fast = encode_speed >= ZXC_FAVOR_ENCODE_SPEED_MAX;
+    const zxc_row_params_t rp = zxc_get_row_params(level, encode_speed);
     zxc_lz_tables_t tables = ZXC_LZ_TABLES_CHAIN;
     zxc_spl_parser_t parse;
     if (nochain && level <= ZXC_LEVEL_DEFAULT) {
         tables = ZXC_LZ_TABLES_DUAL;
-        parse = zxc_lz77_dual_parse_spl;
+        parse = (encode_speed == 0) ? zxc_lz77_dual_parse_spl
+                : fast              ? zxc_lz77_dual_parse_spl_f2
+                                    : zxc_lz77_dual_parse_spl_f1;
         lzp.split_max = ZXC_LZ_DUAL_SPLIT_MAX;
     } else if (nochain && level <= ZXC_LEVEL_COMPACT && src_sz >= rp.min_block) {
         tables = ZXC_LZ_TABLES_ROW;
-        parse =
-            (level == ZXC_LEVEL_BALANCED) ? zxc_lz77_row_parse_spl_l4 : zxc_lz77_row_parse_spl_l5;
+        if (level == ZXC_LEVEL_BALANCED)
+            parse = fast ? zxc_lz77_row_parse_spl_l4_fast : zxc_lz77_row_parse_spl_l4;
+        else
+            parse = fast ? zxc_lz77_row_parse_spl_l5_fast : zxc_lz77_row_parse_spl_l5;
         lzp.split_max = rp.split_max;
     } else if (level >= ZXC_LEVEL_DENSITY) {
         parse = zxc_lz77_optimal_parse_spl;
@@ -2516,6 +2546,8 @@ static int zxc_spl_parse(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, 
         parse =
             (level == ZXC_LEVEL_BALANCED) ? zxc_lz77_lazy_parse_spl_l4 : zxc_lz77_lazy_parse_spl_l5;
     }
+    // ZXC_C_FAVOR_ENCODE_SPEED: no split, which also skips its analysis.
+    if (encode_speed) lzp.split_max = 0;
 
     const uint8_t* const literals = ctx->literals;
     uint8_t* const buf_tokens = ctx->buf_tokens;

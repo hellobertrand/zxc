@@ -106,6 +106,9 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     const int favor_decode_speed = (data[2] >> 3) & 1;
     const int split_budget_pct =
         1 + (data[2] >> 4) * (ZXC_FAVOR_DECODE_SPEED_MAX - 1) / 15; /* 1..100 */
+    // The same bits give the encode-speed strength, the two being exclusive.
+    const int encode_speed =
+        favor_decode_speed ? 0 : (data[2] >> 4) % (ZXC_FAVOR_ENCODE_SPEED_MAX + 1);
     const size_t dict_cap = ((size_t)data[3] + 1) * 256;
 
     fuzz_raw(data, size, n_threads, checksum);
@@ -137,6 +140,7 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         zxc_cctx_set_param(co, ZXC_C_SEEKABLE, seekable) == ZXC_OK &&
         zxc_cctx_set_param(co, ZXC_C_FAVOR_DECODE_SPEED,
                            favor_decode_speed ? split_budget_pct : 0) == ZXC_OK &&
+        zxc_cctx_set_param(co, ZXC_C_FAVOR_ENCODE_SPEED, encode_speed) == ZXC_OK &&
         zxc_cctx_set_dict(co, dict, dict_size, NULL) == ZXC_OK &&
         zxc_cctx_set_progress(co, cb, NULL) == ZXC_OK &&
         zxc_dctx_set_param(dopts, ZXC_D_THREADS, n_threads) == ZXC_OK &&

@@ -2377,6 +2377,55 @@ else
 fi
 rm -f "$TEST_DIR"/pds_*
 
+# 40. --favor-encode-speed: an encoder policy, same lines as 39.
+echo "Testing --favor-encode-speed..."
+PES="$TEST_DIR/pes.txt"
+awk 'BEGIN { s = 1; for (i = 0; i < 4000; i++) { s = (s * 75 + 74) % 65537
+    printf "the quick brown fox jumps over the lazy dog, line %d\n", s % 97 } }' > "$PES"
+"$ZXC_BIN" -3 -c "$PES" > "$TEST_DIR/pes_off.zxc"
+# 40.1 Bare = the strongest; every strength round trips and changes the archive
+"$ZXC_BIN" -3 --favor-encode-speed -c "$PES" > "$TEST_DIR/pes_on.zxc"
+"$ZXC_BIN" -3 --favor-encode-speed=2 -c "$PES" > "$TEST_DIR/pes_on2.zxc"
+"$ZXC_BIN" -3 --favor-encode-speed 1 -c "$PES" > "$TEST_DIR/pes_on1.zxc"
+"$ZXC_BIN" -d -c "$TEST_DIR/pes_on.zxc" > "$TEST_DIR/pes_on.dec"
+"$ZXC_BIN" -d -c "$TEST_DIR/pes_on1.zxc" > "$TEST_DIR/pes_on1.dec"
+if cmp -s "$PES" "$TEST_DIR/pes_on.dec" && cmp -s "$PES" "$TEST_DIR/pes_on1.dec" && \
+   cmp -s "$TEST_DIR/pes_on.zxc" "$TEST_DIR/pes_on2.zxc" && \
+   ! cmp -s "$TEST_DIR/pes_on.zxc" "$TEST_DIR/pes_off.zxc" && \
+   ! cmp -s "$TEST_DIR/pes_on1.zxc" "$TEST_DIR/pes_off.zxc"; then
+    log_pass "--favor-encode-speed round trips, bare = 2, each strength changes the archive"
+else
+    log_fail "--favor-encode-speed round trip, bare strength or effect wrong"
+fi
+# 40.2 Levels 1-2: same archive, a warning, -j reports it off
+"$ZXC_BIN" -1 -c "$PES" > "$TEST_DIR/pes_off1.zxc"
+WARN=$("$ZXC_BIN" -1 --favor-encode-speed -c "$PES" 2>&1 >"$TEST_DIR/pes_l1.zxc")
+BJ=$("$ZXC_BIN" -1 -b1 -j --favor-encode-speed "$TEST_FILE_ARG" 2>/dev/null)
+if cmp -s "$TEST_DIR/pes_l1.zxc" "$TEST_DIR/pes_off1.zxc" && \
+   echo "$WARN" | grep -q "favor-encode-speed has no effect at levels 1 and 2" && \
+   echo "$BJ" | grep -q '"favor_encode_speed": 0,'; then
+    log_pass "--favor-encode-speed: no effect, a warning and 0 in -j at level 1"
+else
+    log_fail "--favor-encode-speed at level 1: archive, warning or -j wrong"
+fi
+# 40.3 Benchmark mode reports the strength
+if "$ZXC_BIN" -b1 -j --favor-encode-speed=1 "$TEST_FILE_ARG" 2>/dev/null | grep -q '"favor_encode_speed": 1,'; then
+    log_pass "-b -j reports favor_encode_speed"
+else
+    log_fail "-b -j does not report favor_encode_speed"
+fi
+# 40.4 The strength is 1 to 2, and the two policies exclude each other
+if ! "$ZXC_BIN" -3 --favor-encode-speed=0 -c "$PES" > /dev/null 2>&1 && \
+   ! "$ZXC_BIN" -3 --favor-encode-speed=3 -c "$PES" > /dev/null 2>&1 && \
+   ! "$ZXC_BIN" -3 --favor-encode-speed=x -c "$PES" > /dev/null 2>&1 && \
+   ! "$ZXC_BIN" -3 --favor-encode-speed --favor-decode-speed -c "$PES" > /dev/null 2>&1 && \
+   ! "$ZXC_BIN" -3 --favor-decode-speed=5 --favor-encode-speed=1 -c "$PES" > /dev/null 2>&1; then
+    log_pass "--favor-encode-speed rejects a bad strength and --favor-decode-speed"
+else
+    log_fail "--favor-encode-speed accepted a bad strength or --favor-decode-speed"
+fi
+rm -f "$TEST_DIR"/pes*
+
 # 41. An output naming the input in another letter case, on a case-insensitive
 #     filesystem (Windows, default macOS), is the input: refused, input intact
 echo "Testing -f -o onto the input spelled in another case..."

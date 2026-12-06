@@ -1056,6 +1056,7 @@ typedef struct {
     int checksum;
     int seekable;
     uint8_t split_budget_pct; /* ZXC_C_FAVOR_DECODE_SPEED, 0 = off */
+    uint8_t encode_speed;     /* ZXC_C_FAVOR_ENCODE_SPEED, 0 = off */
     size_t block_size;
 } zxc_cctx_opts_t;
 
@@ -1165,6 +1166,7 @@ static zxc_cctx_opts_t zxc_cparams_resolve(const zxc_cparams_t* p) {
                              .checksum = p->checksum_enabled,
                              .seekable = p->seekable,
                              .split_budget_pct = (uint8_t)p->favor_decode_speed,
+                             .encode_speed = (uint8_t)p->favor_encode_speed,
                              .block_size = p->block_size};
 }
 
@@ -1206,6 +1208,10 @@ int zxc_cparam_bounds(const zxc_cparam_t param, int64_t* min, int64_t* max) {
         case ZXC_C_FAVOR_DECODE_SPEED:
             lo = 1;
             hi = ZXC_FAVOR_DECODE_SPEED_MAX;
+            break;
+        case ZXC_C_FAVOR_ENCODE_SPEED:
+            lo = 1;
+            hi = ZXC_FAVOR_ENCODE_SPEED_MAX;
             break;
         default:
             return ZXC_ERROR_BAD_PARAM;
@@ -1265,8 +1271,14 @@ int zxc_cctx_set_param(zxc_cctx* cctx, const zxc_cparam_t param, const int64_t v
         case ZXC_C_SEEKABLE:
             p->seekable = (int)value;
             break;
+        // The two policies pull apart: one may be set only while the other is off.
         case ZXC_C_FAVOR_DECODE_SPEED:
+            if (UNLIKELY(value != 0 && p->favor_encode_speed != 0)) return ZXC_ERROR_BAD_PARAM;
             p->favor_decode_speed = (int)value;
+            break;
+        case ZXC_C_FAVOR_ENCODE_SPEED:
+            if (UNLIKELY(value != 0 && p->favor_decode_speed != 0)) return ZXC_ERROR_BAD_PARAM;
+            p->favor_encode_speed = (int)value;
             break;
         default:
             return ZXC_ERROR_BAD_PARAM;  // LCOV_EXCL_LINE: bounds already refused it
@@ -1295,6 +1307,9 @@ int zxc_cctx_get_param(const zxc_cctx* cctx, const zxc_cparam_t param, int64_t* 
             break;
         case ZXC_C_FAVOR_DECODE_SPEED:
             *value = p->favor_decode_speed;
+            break;
+        case ZXC_C_FAVOR_ENCODE_SPEED:
+            *value = p->favor_encode_speed;
             break;
         default:
             return ZXC_ERROR_BAD_PARAM;
@@ -1408,6 +1423,7 @@ static int64_t zxc_compress_cctx_resolved(zxc_cctx* cctx, const void* RESTRICT s
 
     zxc_cctx_t* const ctx = &cctx->inner;
     ctx->split_budget_pct = o.split_budget_pct;
+    ctx->encode_speed = o.encode_speed;
     ctx->dict_size = dict_size;
     if (UNLIKELY(zxc_ctx_sync_dict_huf(ctx, cctx->huf_cache, &cctx->huf_cached, dict_huf) !=
                  ZXC_OK))
@@ -1980,6 +1996,7 @@ static int zxc_cctx_prepare_block(zxc_cctx* cctx, const void* RESTRICT src, cons
     }
 
     cctx->inner.split_budget_pct = o.split_budget_pct;
+    cctx->inner.encode_speed = o.encode_speed;
     cctx->inner.dict_size = b_dict_size;
     if (UNLIKELY(zxc_ctx_sync_dict_huf(&cctx->inner, cctx->huf_cache, &cctx->huf_cached,
                                        ZXC_OPTS_DICT_HUF(opts)) != ZXC_OK))
