@@ -2131,10 +2131,11 @@ static ZXC_ALWAYS_INLINE int zxc_lz77_dual_parse_spl_impl(
 // Out of line, one instance per ZXC_C_FAVOR_ENCODE_SPEED strength: it drops
 // the end probe, then the lazy step.
 #define ZXC_DUAL_PARSE_INSTANCE(name, lazy_len, end_len)                                        \
-    static ZXC_NOINLINE int name(                                                               \
-        zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, const size_t src_sz,             \
-        const uint32_t epoch_mark, const uint32_t min_offset, uint32_t* seq_c_out,              \
-        size_t* lit_c_out, size_t* extras_sz_out, uint16_t* max_offset_out) {                   \
+    static ZXC_NOINLINE int name(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src,         \
+                                 const size_t src_sz, const uint32_t epoch_mark,                \
+                                 const uint32_t min_offset, uint32_t* RESTRICT seq_c_out,       \
+                                 size_t* RESTRICT lit_c_out, size_t* RESTRICT extras_sz_out,    \
+                                 uint16_t* RESTRICT max_offset_out) {                           \
         return zxc_lz77_dual_parse_spl_impl(ctx, src, src_sz, epoch_mark, min_offset, lazy_len, \
                                             end_len, seq_c_out, lit_c_out, extras_sz_out,       \
                                             max_offset_out);                                    \
@@ -2461,10 +2462,11 @@ static ZXC_ALWAYS_INLINE int zxc_lz77_row_parse_spl_impl(
 // ZXC_C_FAVOR_ENCODE_SPEED strength. The epoch mark is there for
 // zxc_spl_parser_t: rows use none.
 #define ZXC_ROW_PARSE_INSTANCE(name, level, encode_speed)                                       \
-    static ZXC_NOINLINE int name(                                                               \
-        zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, const size_t src_sz,             \
-        const uint32_t epoch_mark, const uint32_t min_offset, uint32_t* seq_c_out,              \
-        size_t* lit_c_out, size_t* extras_sz_out, uint16_t* max_offset_out) {                   \
+    static ZXC_NOINLINE int name(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src,         \
+                                 const size_t src_sz, const uint32_t epoch_mark,                \
+                                 const uint32_t min_offset, uint32_t* RESTRICT seq_c_out,       \
+                                 size_t* RESTRICT lit_c_out, size_t* RESTRICT extras_sz_out,    \
+                                 uint16_t* RESTRICT max_offset_out) {                           \
         (void)epoch_mark;                                                                       \
         return zxc_lz77_row_parse_spl_impl(ctx, src, src_sz, min_offset, seq_c_out, lit_c_out,  \
                                            extras_sz_out, max_offset_out, level, encode_speed); \
