@@ -379,6 +379,7 @@ static int64_t reuse_compress(zxc_cctx* cctx, const int level, const size_t bloc
 #define REUSE_PERIOD 40    /* above the distance floor */
 #define REUSE_WINDOW 65536 /* a block the row parse of levels 4 and 5 takes */
 
+#if TEST_HAS_DICT
 /* One block of @p n bytes of @p data, with @p dict or none. */
 static int64_t reuse_block(zxc_cctx* cctx, const uint8_t* dict, const uint8_t* data, const size_t n,
                            uint8_t* dst, const size_t cap) {
@@ -386,6 +387,7 @@ static int64_t reuse_block(zxc_cctx* cctx, const uint8_t* dict, const uint8_t* d
         return ZXC_ERROR_BAD_PARAM;
     return zxc_compress_block(cctx, data, n, dst, cap);
 }
+#endif
 
 /* Levels 3 to 5 keep their own structures in the hash and chain tables:
  * whatever a context encoded before, it must write what a fresh one writes. */
@@ -450,7 +452,7 @@ int test_encoder_reused_context(void) {
          * its blocks short, so that chain links cover a part of the table. */
         uint8_t* const blk = (uint8_t*)test_malloc(3 * REUSE_BLOCK_SIZE);
         uint8_t* const prev = blk + REUSE_BLOCK_SIZE;
-        uint8_t* const dict = prev + REUSE_BLOCK_SIZE;
+        const uint8_t* const dict = prev + REUSE_BLOCK_SIZE;
         for (size_t i = 0; i < 3 * REUSE_BLOCK_SIZE; i++) blk[i] = (uint8_t)pin_rand();
         for (size_t i = REUSE_PERIOD; i < REUSE_HEAD; i++) prev[i] = prev[i - REUSE_PERIOD];
         memcpy(prev + REUSE_HEAD, blk + REUSE_HEAD, REUSE_SHARED);

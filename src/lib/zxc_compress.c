@@ -2073,6 +2073,7 @@ static ZXC_NOINLINE int zxc_lz77_dual_parse_spl(
         const uint32_t off = (uint32_t)(ip - ref);
         last_off = off;
 
+        // cppcheck-suppress knownConditionTrueFalse
         if (ll > 0) zxc_flush_literals(literals, &lit_c, anchor, ll, iend);
 
         if (UNLIKELY(!zxc_spl_put_seq(buf_tokens, buf_offsets, buf_extras, &seq_c, &extras_sz,
@@ -2293,6 +2294,7 @@ static ZXC_ALWAYS_INLINE int zxc_lz77_row_parse_spl_impl(
         if (UNLIKELY(ip + step >= search_limit)) step = 1;
 
         // ip + step <= search_limit either way: this read stays in the block.
+        // cppcheck-suppress unreadVariable
         const size_t next_row =
             zxc_row_offset(zxc_row_hash(zxc_le64(ip + step), row_bits), row_log);
         ZXC_PREFETCH_READ(&tags[next_row]);
@@ -2396,6 +2398,7 @@ static ZXC_ALWAYS_INLINE int zxc_lz77_row_parse_spl_impl(
         const uint32_t off = (uint32_t)(ip - ref);
         last_off = off;
 
+        // cppcheck-suppress knownConditionTrueFalse
         if (ll > 0) zxc_flush_literals(literals, &lit_c, anchor, ll, iend);
 
         if (UNLIKELY(!zxc_spl_put_seq(buf_tokens, buf_offsets, buf_extras, &seq_c, &extras_sz,
