@@ -1567,7 +1567,7 @@ static int64_t zxc_stdio_read_at(void* vctx, void* dst, size_t len, uint64_t off
     ov.Offset = (DWORD)(offset & 0xFFFFFFFFU);
     ov.OffsetHigh = (DWORD)(offset >> 32);
     DWORD bytes_read = 0;
-    if (!ReadFile(ctx->handle, dst, (DWORD)len, &bytes_read, &ov)) return ZXC_ERROR_IO;
+    if (UNLIKELY(!ReadFile(ctx->handle, dst, (DWORD)len, &bytes_read, &ov))) return ZXC_ERROR_IO;
     return (bytes_read == (DWORD)len) ? (int64_t)len : ZXC_ERROR_IO;
 }
 // LCOV_EXCL_STOP
