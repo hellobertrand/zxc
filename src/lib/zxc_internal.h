@@ -1326,11 +1326,23 @@ typedef struct {
  *         its chain parse and challenges its shortest matches only: each one
  *         left in place is a sequence more to decode. */
 static ZXC_ALWAYS_INLINE zxc_row_params_t zxc_get_row_params(const int level) {
-    return (level <= ZXC_LEVEL_BALANCED)
-               ? (zxc_row_params_t){ZXC_LZ_ROW_LOG_L4, ZXC_LZ_ROW_BITS_L4, 6, 28, 7, 0, 32,
-                                    16U << 10}
-               : (zxc_row_params_t){ZXC_LZ_ROW_LOG_L5, ZXC_LZ_ROW_BITS_L5, 8, 23, 0, 128, 256,
-                                    ZXC_LZ_WINDOW_SIZE};
+    if (level <= ZXC_LEVEL_BALANCED)
+        return (zxc_row_params_t){.row_log = ZXC_LZ_ROW_LOG_L4,
+                                  .row_bits = ZXC_LZ_ROW_BITS_L4,
+                                  .step_shift = 6,
+                                  .split_max = 28,
+                                  .lazy_next_len = 7,
+                                  .lazy_end_len = 0,
+                                  .sufficient_len = 32,
+                                  .min_block = 16U << 10};
+    return (zxc_row_params_t){.row_log = ZXC_LZ_ROW_LOG_L5,
+                              .row_bits = ZXC_LZ_ROW_BITS_L5,
+                              .step_shift = 8,
+                              .split_max = 23,
+                              .lazy_next_len = 0,
+                              .lazy_end_len = 128,
+                              .sufficient_len = 256,
+                              .min_block = ZXC_LZ_WINDOW_SIZE};
 }
 
 /**
@@ -1759,6 +1771,16 @@ static ZXC_ALWAYS_INLINE int zxc_ctz64(const uint64_t x) {
 #else
     return zxc_ctz64_debruijn(x);
 #endif
+}
+
+/** @brief @p x rotated right by @p r bits, @p r in [0, 32). */
+static ZXC_ALWAYS_INLINE uint32_t zxc_rotr32(const uint32_t x, const uint32_t r) {
+    return (x >> r) | (x << ((32 - r) & 31));
+}
+
+/** @brief @p x rotated right by @p r bits, @p r in [0, 64). */
+static ZXC_ALWAYS_INLINE uint64_t zxc_rotr64(const uint64_t x, const uint32_t r) {
+    return (x >> r) | (x << ((64 - r) & 63));
 }
 
 /** @brief Blocks in @p total_decomp bytes of @p block_size: the seek table's entry

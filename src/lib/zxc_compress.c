@@ -1186,9 +1186,9 @@ static ZXC_ALWAYS_INLINE uint32_t zxc_opt_long_insert(zxc_opt_long_t* RESTRICT l
     return prev;
 }
 
-/** @brief Length of the match at @p ref, @p len bytes already known equal. */
-static ZXC_ALWAYS_INLINE uint32_t zxc_opt_match_len(const uint8_t* ip, const uint8_t* ref,
-                                                    uint32_t len, const uint8_t* iend) {
+/** @brief Length of the match of @p ip against @p ref, its first @p len bytes known equal. */
+static ZXC_ALWAYS_INLINE uint32_t zxc_match_len(const uint8_t* ip, const uint8_t* ref, uint32_t len,
+                                                const uint8_t* iend) {
     const uint8_t* const limit_8 = iend - sizeof(uint64_t);
     while (ip + len < limit_8) {
         const uint64_t diff = zxc_le64(ip + len) ^ zxc_le64(ref + len);
@@ -1216,7 +1216,7 @@ static ZXC_ALWAYS_INLINE uint32_t zxc_opt_walk(const uint16_t* RESTRICT chain, c
         // A longer match also covers bytes [best.len-3, best.len].
         if (zxc_le32(ref + best->len - 3) == zxc_le32(ip + best->len - 3) &&
             zxc_le32(ref) == cur_val) {
-            const uint32_t len = zxc_opt_match_len(ip, ref, sizeof(uint32_t), iend);
+            const uint32_t len = zxc_match_len(ip, ref, sizeof(uint32_t), iend);
             if (len > best->len) {
                 best->len = len;
                 best->ref = ref;
@@ -1258,7 +1258,7 @@ static ZXC_ALWAYS_INLINE zxc_match_t zxc_opt_find_match(
     if (last_off != 0U && last_off <= cur_pos) {
         const uint8_t* const rep_ref = ip - last_off;
         if (zxc_le32(rep_ref) == cur_val) {
-            best.len = zxc_opt_match_len(ip, rep_ref, sizeof(uint32_t), iend);
+            best.len = zxc_match_len(ip, rep_ref, sizeof(uint32_t), iend);
             best.ref = rep_ref;
             if (UNLIKELY(best.len >= sufficient || ip + best.len >= iend)) return best;
         }
@@ -1837,7 +1837,7 @@ static ZXC_ALWAYS_INLINE int zxc_lz77_lazy_parse_spl_impl(
     while (LIKELY(ip < search_limit)) {
         const size_t dist = (size_t)(ip - anchor);
         size_t step = lzp.step_base + (dist >> lzp.step_shift);
-        if (UNLIKELY(ip + step >= search_limit)) step = 1;
+        if (UNLIKELY(step >= (size_t)(search_limit - ip))) step = 1;
 
         // ip + step <= search_limit either way, so this read stays in the block.
         // cppcheck-suppress unreadVariable
@@ -1934,19 +1934,6 @@ static ZXC_NOINLINE int zxc_lz77_lazy_parse_spl_l5(zxc_cctx_t* RESTRICT ctx,
 /** @brief Hash of the 8 bytes at a position: the long table of the dual-hash parse. */
 static ZXC_ALWAYS_INLINE uint32_t zxc_hash_long(const uint64_t val) {
     return (uint32_t)((val * ZXC_HASH_GOLDEN64) >> (64 - ZXC_LZ_LONG_HASH_BITS));
-}
-
-/** @brief Length of the match of @p ip against @p ref, its first @p mlen bytes known equal. */
-static ZXC_ALWAYS_INLINE uint32_t zxc_match_len(const uint8_t* ip, const uint8_t* ref,
-                                                uint32_t mlen, const uint8_t* iend) {
-    const uint8_t* const limit_8 = iend - sizeof(uint64_t);
-    while (ip + mlen < limit_8) {
-        const uint64_t diff = zxc_le64(ip + mlen) ^ zxc_le64(ref + mlen);
-        if (diff != 0) return mlen + ((uint32_t)zxc_ctz64(diff) >> 3);
-        mlen += sizeof(uint64_t);
-    }
-    while (ip + mlen < iend && ref[mlen] == ip[mlen]) mlen++;
-    return mlen;
 }
 
 /** @brief Whether table entry @p idx is a legal match source for position @p cur. */
@@ -2155,7 +2142,7 @@ static ZXC_ALWAYS_INLINE uint64_t zxc_row_matches(const uint8_t* tags, const uin
     if (row_log == ZXC_LZ_ROW_LOG_L4) {
         // One word, which beats a vector compare and its move to a general register.
         const uint64_t m = zxc_row_eq8(tags, tag) & ~0xFFULL;
-        return (m >> (8 * head)) | (m << ((64 - 8 * head) & 63));
+        return zxc_rotr64(m, 8 * head);
     }
 #if defined(ZXC_USE_NEON64) || defined(ZXC_USE_NEON32)
     const uint8x16_t t = vdupq_n_u8(tag);
@@ -2168,7 +2155,7 @@ static ZXC_ALWAYS_INLINE uint64_t zxc_row_matches(const uint8_t* tags, const uin
         vshrn_n_u16(vreinterpretq_u16_u8(vceqq_u8(vreinterpretq_u8_u16(pairs.val[1]), t)), 6);
     const uint64_t m =
         vget_lane_u64(vreinterpret_u64_u8(vsli_n_u8(even, odd, 4)), 0) & 0x5555555555555554ULL;
-    return (m >> (2 * head)) | (m << ((64 - 2 * head) & 63));
+    return zxc_rotr64(m, 2 * head);
 #else
 #if defined(ZXC_USE_AVX2)
     const __m256i eq = _mm256_cmpeq_epi8(_mm256_loadu_si256((const __m256i*)(const void*)tags),
@@ -2186,7 +2173,7 @@ static ZXC_ALWAYS_INLINE uint64_t zxc_row_matches(const uint8_t* tags, const uin
         m |= (uint32_t)(((zxc_row_eq8(tags + i, tag) >> 7) * 0x0102040810204080ULL) >> 56) << i;
 #endif
     m &= ~1U;
-    return (m >> head) | (m << ((32 - head) & 31));
+    return zxc_rotr32(m, head);
 #endif
 }
 
@@ -2291,7 +2278,7 @@ static ZXC_ALWAYS_INLINE int zxc_lz77_row_parse_spl_impl(
 
     while (LIKELY(ip < search_limit)) {
         size_t step = 1 + ((size_t)(ip - anchor) >> rp.step_shift);
-        if (UNLIKELY(ip + step >= search_limit)) step = 1;
+        if (UNLIKELY(step >= (size_t)(search_limit - ip))) step = 1;
 
         // ip + step <= search_limit either way: this read stays in the block.
         // cppcheck-suppress unreadVariable
