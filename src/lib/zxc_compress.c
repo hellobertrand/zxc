@@ -655,9 +655,6 @@ static ZXC_ALWAYS_INLINE int zxc_lazy_probe(const uint8_t* src, const uint8_t* l
  * @param[in] offset_mask Mask isolating the position bits in chain/table entries.
  * @param[in] level Compression level (selects search depth and matcher behaviour).
  * @param[in] p LZ77 parameters controlling search depth, lazy matching, and stepping.
- * @param[in] last_off Most recently accepted match offset, used as a repeat-offset
- *            seed probed before the hash-chain walk. Pass 0 to disable (all callers
- *            except the level-6 optimal parser do so).
  * @return zxc_match_t Structure containing the best match information
  *         (reference pointer, length of the match, and backtrack distance).
  */
@@ -665,8 +662,7 @@ static ZXC_ALWAYS_INLINE zxc_match_t zxc_lz77_find_best_match(
     const uint8_t* src, const uint8_t* ip, const uint32_t h, const uint8_t* iend,
     const uint8_t* search_limit, const uint8_t* anchor, uint32_t* RESTRICT hash_table,
     uint8_t* RESTRICT hash_tags, uint16_t* RESTRICT chain_table, const uint32_t epoch_mark,
-    const uint32_t offset_mask, const int level, const zxc_lz77_params_t p,
-    const uint32_t last_off) {
+    const uint32_t offset_mask, const int level, const zxc_lz77_params_t p) {
     const int use_hash5 = zxc_lz77_use_hash5(level);
     // Sentinel length just below the minimum, so any valid match replaces it.
     zxc_match_t best = (zxc_match_t){NULL, ZXC_LZ_MIN_MATCH_LEN - 1, 0};
@@ -700,34 +696,6 @@ static ZXC_ALWAYS_INLINE zxc_match_t zxc_lz77_find_best_match(
     chain_table[cur_pos & ZXC_LZ_WINDOW_MASK] = zxc_chain_delta(cur_pos, match_idx);
 
     int attempts = p.search_depth;
-
-    // Repeat-offset seed (level-6 parser passes last_off; others pass 0).
-    // Probing the previous offset first often finds the longest match right
-    // away, speeding up the chain walk. It only raises best.len, never lowers
-    // it, so the result is unchanged - this is purely a speed optimization.
-    if (last_off != 0U && last_off >= p.min_offset && last_off <= (uint32_t)ZXC_LZ_MAX_DIST &&
-        last_off <= cur_pos) {
-        const uint8_t* const rep_ref = src + (cur_pos - last_off);
-        if (zxc_le32(rep_ref) == cur_val) {
-            uint32_t mlen = sizeof(uint32_t);
-            const uint8_t* const limit_8 = iend - sizeof(uint64_t);
-            while (ip + mlen < limit_8) {
-                const uint64_t diff = zxc_le64(ip + mlen) ^ zxc_le64(rep_ref + mlen);
-                if (diff == 0) {
-                    mlen += sizeof(uint64_t);
-                } else {
-                    mlen += (uint32_t)(zxc_ctz64(diff) >> 3);
-                    goto _rep_done;
-                }
-            }
-            while (ip + mlen < iend && rep_ref[mlen] == ip[mlen]) mlen++;
-        _rep_done:;
-            best.len = mlen;
-            best.ref = rep_ref;
-            if (UNLIKELY(best.len >= (uint32_t)p.sufficient_len || ip + best.len >= iend))
-                goto _finalize_match;
-        }
-    }
 
     if (match_idx == 0) goto _finalize_match;
 
@@ -1178,6 +1146,158 @@ static uint32_t zxc_opt_estimate_lit_bits(const uint8_t* RESTRICT src, const siz
     return (avg < CHAR_BIT) ? avg : CHAR_BIT;
 }
 
+/** @brief Long-match chains of the optimal parser: 8-byte fed at each search, 32-byte lazily. */
+typedef struct {
+    uint32_t* head[2];
+    uint16_t* chain[2];
+    uint32_t next[2];
+    uint32_t epoch_mark;
+    uint32_t offset_mask;
+    uint32_t shift;
+} zxc_opt_long_t;
+
+/** @brief Hash of the first ::ZXC_OPT_LONG1_LEN (k = 0) or ::ZXC_OPT_LONG2_LEN bytes. */
+static ZXC_ALWAYS_INLINE uint32_t zxc_opt_long_hash(const uint8_t* p, const int k,
+                                                    const uint32_t shift) {
+    if (k == 0) return (uint32_t)((zxc_le64(p) * ZXC_HASH_GOLDEN64) >> shift);
+    static_assert(ZXC_OPT_LONG2_LEN == 4 * sizeof(uint64_t), "the long hash reads 4 words");
+    const uint64_t w1 = zxc_le64(p + 8);
+    const uint64_t w3 = zxc_le64(p + 24);
+    const uint64_t a = (zxc_le64(p) ^ ((w1 << 23) | (w1 >> 41))) * ZXC_HASH_XORSHIFT64;
+    const uint64_t b = (zxc_le64(p + 16) ^ ((w3 << 23) | (w3 >> 41))) * ZXC_HASH_GOLDEN64;
+    return (uint32_t)((a ^ (b >> 32) ^ (b << 7)) >> shift);
+}
+
+/** @brief Inserts chain @p k's pending positions up to @p pos; returns its predecessor. */
+static ZXC_ALWAYS_INLINE uint32_t zxc_opt_long_insert(zxc_opt_long_t* RESTRICT lg, const int k,
+                                                      const uint8_t* src, const uint32_t pos) {
+    uint32_t* const head = lg->head[k];
+    uint16_t* const chain = lg->chain[k];
+    uint32_t q = lg->next[k];
+    if (pos - q > ZXC_LZ_MAX_DIST) q = pos - ZXC_LZ_MAX_DIST;
+    uint32_t prev = 0;
+    for (; q <= pos; q++) {
+        const uint32_t h = zxc_opt_long_hash(src + q, k, lg->shift);
+        prev = zxc_epoch_pos(head[h], lg->offset_mask, lg->epoch_mark);
+        head[h] = lg->epoch_mark | q;
+        chain[q & ZXC_LZ_WINDOW_MASK] = zxc_chain_delta(q, prev);
+    }
+    lg->next[k] = pos + 1;
+    return prev;
+}
+
+/** @brief Length of the match at @p ref, @p len bytes already known equal. */
+static ZXC_ALWAYS_INLINE uint32_t zxc_opt_match_len(const uint8_t* ip, const uint8_t* ref,
+                                                    uint32_t len, const uint8_t* iend) {
+    const uint8_t* const limit_8 = iend - sizeof(uint64_t);
+    while (ip + len < limit_8) {
+        const uint64_t diff = zxc_le64(ip + len) ^ zxc_le64(ref + len);
+        if (diff) return len + ((uint32_t)zxc_ctz64(diff) >> 3);
+        len += sizeof(uint64_t);
+    }
+    while (ip + len < iend && ref[len] == ip[len]) len++;
+    return len;
+}
+
+/** @brief Walks a chain into @p best up to @p stop_len; returns where to resume, 0 if spent. */
+static ZXC_ALWAYS_INLINE uint32_t zxc_opt_walk(const uint16_t* RESTRICT chain, const uint8_t* src,
+                                               const uint8_t* ip, const uint8_t* iend, uint32_t idx,
+                                               int* RESTRICT attempts, const uint32_t stop_len,
+                                               zxc_match_t* RESTRICT best) {
+    const uint32_t cur_pos = (uint32_t)(ip - src);
+    const uint32_t cur_val = zxc_le32(ip);
+    while (idx > 0) {
+        if (cur_pos - idx > ZXC_LZ_MAX_DIST) return 0;
+        if ((*attempts)-- <= 0) return idx;
+        const uint8_t* const ref = src + idx;
+        const uint16_t delta = chain[idx & ZXC_LZ_WINDOW_MASK];
+        const uint32_t next_idx = (delta != 0 && delta < idx) ? idx - delta : 0;
+        ZXC_PREFETCH_READ(src + next_idx + best->len - 3);
+        // A longer match also covers bytes [best.len-3, best.len].
+        if (zxc_le32(ref + best->len - 3) == zxc_le32(ip + best->len - 3) &&
+            zxc_le32(ref) == cur_val) {
+            const uint32_t len = zxc_opt_match_len(ip, ref, sizeof(uint32_t), iend);
+            if (len > best->len) {
+                best->len = len;
+                best->ref = ref;
+                if (len >= stop_len || ip + len >= iend) return next_idx;
+            }
+        }
+        idx = next_idx;
+    }
+    return 0;
+}
+
+/**
+ * @brief Longest match at @p ip for the optimal parser.
+ *
+ * A short 5-byte walk, then the 8-byte chain: walked to its end without a hit,
+ * it proves no 8-byte match, so the 5-byte walk resumes only up to 7 bytes.
+ */
+static ZXC_ALWAYS_INLINE zxc_match_t zxc_opt_find_match(
+    const uint8_t* src, const uint8_t* ip, const uint8_t* iend, uint32_t* RESTRICT hash_table,
+    uint8_t* RESTRICT hash_tags, uint16_t* RESTRICT chain_table, const uint32_t epoch_mark,
+    const uint32_t offset_mask, const int level, const int depth, const uint32_t sufficient,
+    const uint32_t last_off, zxc_opt_long_t* RESTRICT lg) {
+    zxc_match_t best = (zxc_match_t){NULL, ZXC_LZ_MIN_MATCH_LEN - 1, 0};
+    const uint32_t cur_val = zxc_le32(ip);
+    const uint8_t cur_tag = zxc_hash_tag(cur_val);
+    const uint32_t cur_pos = (uint32_t)(ip - src);
+    const uint32_t h = zxc_hash_func(zxc_le64(ip), zxc_lz77_use_hash5(level));
+    const uint8_t stored_tag = hash_tags[h];
+    uint32_t idx5 = zxc_epoch_pos(hash_table[h], offset_mask, epoch_mark);
+    hash_table[h] = epoch_mark | cur_pos;
+    hash_tags[h] = cur_tag;
+    chain_table[cur_pos & ZXC_LZ_WINDOW_MASK] = zxc_chain_delta(cur_pos, idx5);
+    // Inserted here, not lazily: the load is shared and nearly every search needs it.
+    uint32_t* const head8 = lg->head[0] + zxc_opt_long_hash(ip, 0, lg->shift);
+    const uint32_t idx8 = zxc_epoch_pos(*head8, offset_mask, lg->epoch_mark);
+    *head8 = lg->epoch_mark | cur_pos;
+    lg->chain[0][cur_pos & ZXC_LZ_WINDOW_MASK] = zxc_chain_delta(cur_pos, idx8);
+
+    if (last_off != 0U && last_off <= cur_pos) {
+        const uint8_t* const rep_ref = ip - last_off;
+        if (zxc_le32(rep_ref) == cur_val) {
+            best.len = zxc_opt_match_len(ip, rep_ref, sizeof(uint32_t), iend);
+            best.ref = rep_ref;
+            if (UNLIKELY(best.len >= sufficient || ip + best.len >= iend)) return best;
+        }
+    }
+
+    if (best.len >= ZXC_OPT_LONG2_LEN && ip + ZXC_OPT_LONG2_LEN <= iend) {
+        int attempts = depth >> 1;
+        (void)zxc_opt_walk(lg->chain[1], src, ip, iend, zxc_opt_long_insert(lg, 1, src, cur_pos),
+                           &attempts, sufficient, &best);
+        return best;
+    }
+
+    int attempts5 = depth;
+    int attempts8 = depth;
+    if (best.len < ZXC_OPT_LONG1_LEN) {
+        if (idx5 == 0) return best;
+        if (stored_tag != cur_tag) {
+            const uint16_t delta = chain_table[idx5 & ZXC_LZ_WINDOW_MASK];
+            idx5 = (delta != 0) ? idx5 - delta : 0;
+            attempts5--;
+        }
+        int budget = ZXC_OPT_SHORT_BUDGET;
+        idx5 = zxc_opt_walk(chain_table, src, ip, iend, idx5, &budget, ZXC_OPT_LONG1_LEN, &best);
+        attempts5 -= ZXC_OPT_SHORT_BUDGET - (budget > 0 ? budget : 0);
+        if (ip + best.len >= iend) return best;
+        if (best.len < ZXC_OPT_LONG1_LEN && idx5 == 0) return best;
+    } else {
+        attempts8 = depth >> 1;
+    }
+
+    const uint32_t cut =
+        zxc_opt_walk(lg->chain[0], src, ip, iend, idx8, &attempts8, sufficient, &best);
+    if (best.len >= ZXC_OPT_LONG1_LEN) return best;
+    const uint32_t stop = cut ? sufficient : ZXC_OPT_LONG1_LEN - 1;
+    if (best.len >= stop || idx5 == 0) return best;
+    (void)zxc_opt_walk(chain_table, src, ip, iend, idx5, &attempts5, stop, &best);
+    return best;
+}
+
 /**
  * @brief Static price-based optimal LZ77 parser for level 6.
  *
@@ -1186,12 +1306,11 @@ static uint32_t zxc_opt_estimate_lit_bits(const uint8_t* RESTRICT src, const siz
  *   - literal: `dp[p+1] = min(dp[p+1], dp[p] + lit_cost`
  *   - match  : `dp[p+L] = min(dp[p+L], dp[p] + match_cost(L))` for L in
  *              `[MIN_MATCH, max_L]`
- * where `max_L` is the longest match found by ::zxc_lz77_find_best_match at
- * `p` (with lazy disabled, the DP itself handles position-based
- * optimization). Backtracking from `dp[src_sz]` reconstructs the
- * optimal token sequence.
+ * where `max_L` is the longest match found by zxc_opt_find_match() at `p`
+ * (no lazy matching: the DP itself handles position-based optimization). Backtracking from
+ * `dp[src_sz]` reconstructs the optimal token sequence.
  *
- * Complexity guard: ::ZXC_OPT_LONG_MATCH_SKIP causes ::zxc_lz77_find_best_match
+ * Complexity guard: ::ZXC_OPT_LONG_MATCH_SKIP causes zxc_opt_find_match()
  * to be skipped at positions strictly inside a long match, without this
  * guard, highly repetitive data (e.g. Lorem-loop with multi-MB matches at
  * every offset) makes the parser quadratic and unit tests run for minutes.
@@ -1232,8 +1351,7 @@ static int zxc_lz77_optimal_parse_spl(zxc_cctx_t* RESTRICT ctx, const uint8_t* R
                                       uint8_t* RESTRICT buf_extras, uint32_t* RESTRICT seq_c_out,
                                       size_t* RESTRICT lit_c_out, size_t* RESTRICT extras_sz_out,
                                       uint16_t* RESTRICT max_offset_out) {
-    zxc_lz77_params_t lzp_opt = zxc_get_lz77_params(level);
-    lzp_opt.use_lazy = 0;  // guard
+    const zxc_lz77_params_t lzp_opt = zxc_get_lz77_params(level);
 
     // With a dictionary, src = [dict | block]. The DP arrays index from the block
     // start, so src_base points at the first block byte for literal copies while
@@ -1254,7 +1372,24 @@ static int zxc_lz77_optimal_parse_spl(zxc_cctx_t* RESTRICT ctx, const uint8_t* R
     }
 
     const size_t search_limit_pos = block_sz - ZXC_LZ_SEARCH_MARGIN;
-    const uint8_t* const search_limit = src + search_limit_pos;
+
+    // Own epoch: a dictionary restore rolls ctx->epoch back.
+    const uint32_t ob = ctx->offset_bits;
+    const size_t head_sz = ZXC_OPT_LONG_HEAD_SIZE(ob);
+    if (UNLIKELY(++ctx->opt_long_epoch >= ctx->max_epoch)) {
+        ZXC_MEMSET(ctx->opt_long, 0, 2 * head_sz);
+        ctx->opt_long_epoch = 1;
+    }
+    zxc_opt_long_t lg;
+    lg.head[0] = (uint32_t*)ctx->opt_long;
+    lg.head[1] = (uint32_t*)(ctx->opt_long + head_sz);
+    lg.chain[0] = (uint16_t*)(ctx->opt_long + 2 * head_sz);
+    lg.chain[1] = (uint16_t*)(ctx->opt_long + 2 * head_sz + ZXC_OPT_LONG_CHAIN_SIZE(ob));
+    lg.next[0] = lg.next[1] = 0;
+    lg.epoch_mark = ctx->opt_long_epoch << ob;
+    lg.offset_mask = offset_mask;
+    lg.shift = 64 - ZXC_OPT_LONG_HEAD_BITS(ob);
+    if (dict_sz > 0) (void)zxc_opt_long_insert(&lg, 0, src, (uint32_t)dict_sz - 1);
 
     // DP arrays carved from ctx->opt_scratch, one allocation reused across
     // blocks, each sub-buffer cache-line padded.
@@ -1293,7 +1428,7 @@ static int zxc_lz77_optimal_parse_spl(zxc_cctx_t* RESTRICT ctx, const uint8_t* R
     // match - the transition from its start already covers dp[p+1..p+L], and
     // re-searching there is what makes the parser quadratic on repetitive data.
     size_t skip_until = 0;
-    // Rolling repeat-offset seed for find_best_match
+    // Rolling repeat-offset seed
     uint32_t last_off = 0;
     // Previous matched position and the length relaxed from it.
     size_t prev_p = 0;
@@ -1315,10 +1450,9 @@ static int zxc_lz77_optimal_parse_spl(zxc_cctx_t* RESTRICT ctx, const uint8_t* R
         // at a more useful DP position. ip is absolute so dict references
         // resolve against src.
         const uint8_t* ip = src_base + p;
-        const zxc_match_t m = zxc_lz77_find_best_match(
-            src, ip, zxc_hash_func(zxc_le64(ip), zxc_lz77_use_hash5(level)), iend, search_limit,
-            /*anchor=*/ip, hash_table, hash_tags, chain_table, epoch_mark, offset_mask, level,
-            lzp_opt, last_off);
+        const zxc_match_t m = zxc_opt_find_match(
+            src, ip, iend, hash_table, hash_tags, chain_table, epoch_mark, offset_mask, level,
+            lzp_opt.search_depth, (uint32_t)lzp_opt.sufficient_len, last_off, &lg);
 
         if (m.ref) {
             const uint32_t off = (uint32_t)(ip - m.ref);
@@ -1384,7 +1518,14 @@ static int zxc_lz77_optimal_parse_spl(zxc_cctx_t* RESTRICT ctx, const uint8_t* R
                         zxc_opt_relax(dp, parent_len, parent_off, p, L, dp[p] + cost, off_biased);
                     }
                 }
-                if (UNLIKELY(L_max >= ZXC_OPT_LONG_MATCH_SKIP)) skip_until = p + L_max - 1;
+                if (UNLIKELY(L_max >= ZXC_OPT_LONG_MATCH_SKIP)) {
+                    skip_until = p + L_max - 1;
+                    // The skipped positions enter no chain.
+                    const uint32_t pos = (uint32_t)(ip - src);
+                    if (lg.next[1] <= pos && ip + ZXC_OPT_LONG2_LEN <= iend)
+                        (void)zxc_opt_long_insert(&lg, 1, src, pos);
+                    lg.next[1] = (uint32_t)(dict_sz + skip_until);
+                }
             }
         }
     }
@@ -1705,8 +1846,7 @@ static ZXC_ALWAYS_INLINE int zxc_lz77_lazy_parse_spl_impl(
 
         const zxc_match_t m = zxc_lz77_find_best_match(
             src, ip, zxc_hash_func(zxc_le64(ip), use_hash5), iend, search_limit, anchor, hash_table,
-            hash_tags, chain_table, epoch_mark, offset_mask, level, lzp,
-            /*last_off=*/0U);
+            hash_tags, chain_table, epoch_mark, offset_mask, level, lzp);
 
         if (m.ref) {
             ip -= m.backtrack;
@@ -2425,9 +2565,9 @@ static ZXC_ALWAYS_INLINE int zxc_lz77_lazy_parse_pak_impl(
             ZXC_PREFETCH_READ(&hash_tags[h_next]);
             ZXC_PREFETCH_READ(&hash_table[h_next]);
 
-            const zxc_match_t m = zxc_lz77_find_best_match(
-                src, ip, h, iend, search_limit, anchor, hash_table, hash_tags, chain_table,
-                epoch_mark, offset_mask, level, lzp, /*last_off=*/0U);
+            const zxc_match_t m = zxc_lz77_find_best_match(src, ip, h, iend, search_limit, anchor,
+                                                           hash_table, hash_tags, chain_table,
+                                                           epoch_mark, offset_mask, level, lzp);
 
             if (m.ref) {
                 ip -= m.backtrack;
