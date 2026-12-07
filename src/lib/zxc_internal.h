@@ -1053,7 +1053,7 @@ typedef struct {
     int checksum_enabled;
     int seekable;
     int favor_decode_speed; /* growth budget in percent, 0 = off */
-    int favor_encode_speed; /* strength, 0 = off */
+    int favor_encode_speed; /* 1 = on */
     const void* dict;
     size_t dict_size;
     const void* dict_huf;
@@ -1325,12 +1325,10 @@ typedef struct {
 
 /** @brief Row parse at @p level, 4 or 5. Level 4 searches at more positions than
  *         its chain parse and challenges its shortest matches only: each one
- *         left in place is a sequence more to decode. At the top
- *         ZXC_C_FAVOR_ENCODE_SPEED strength, level 4 drops that challenge and
- *         level 5 takes the rows of level 4. */
-static ZXC_ALWAYS_INLINE zxc_row_params_t zxc_get_row_params(const int level,
-                                                             const int encode_speed) {
-    const int fast = encode_speed >= ZXC_FAVOR_ENCODE_SPEED_MAX;
+ *         left in place is a sequence more to decode. With @p fast
+ *         (ZXC_C_FAVOR_ENCODE_SPEED), level 4 drops that challenge and level 5
+ *         takes the rows of level 4. */
+static ZXC_ALWAYS_INLINE zxc_row_params_t zxc_get_row_params(const int level, const int fast) {
     if (level <= ZXC_LEVEL_BALANCED)
         return (zxc_row_params_t){.row_log = ZXC_LZ_ROW_LOG_L4,
                                   .row_bits = ZXC_LZ_ROW_BITS_L4,
@@ -2151,7 +2149,7 @@ typedef struct {
     int compression_level;             /**< Compression level. */
     uint8_t split_budget_pct;          /**< ZXC_C_FAVOR_DECODE_SPEED: growth budget in
                                             percent, 0 = off. */
-    uint8_t encode_speed;              /**< ZXC_C_FAVOR_ENCODE_SPEED: strength, 0 = off. */
+    uint8_t encode_speed;              /**< ZXC_C_FAVOR_ENCODE_SPEED: 1 = on. */
     size_t dict_size;                  /**< Dictionary prefill size (0 = no dictionary). */
     uint8_t* dict_buffer;              /**< [dict | data] concat scratch carved from memory_block
                                             when dict_size > 0 (NULL otherwise). */

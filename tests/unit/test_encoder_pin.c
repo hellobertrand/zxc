@@ -48,27 +48,16 @@ static const pin_t k_pinned_dspeed[PIN_N_LEVELS] = {
     {0x053BE2BF3B9A468AULL, 115313}, /* level 7 */
 };
 
-/* Same inputs and block sizes at each ZXC_C_FAVOR_ENCODE_SPEED strength (levels
- * 3-7; 1-2 ignore it). */
-static const pin_t k_pinned_espeed[ZXC_FAVOR_ENCODE_SPEED_MAX][PIN_N_LEVELS] = {
-    {
-        {0x36C96735B3A565DBULL, 223833}, /* level 1 */
-        {0xB5EB4781D0EFE78AULL, 222393}, /* level 2 */
-        {0x11E98DC772C43877ULL, 167254}, /* level 3 */
-        {0xEF65C0D9094DA51AULL, 168614}, /* level 4 */
-        {0x069DB0164204466DULL, 136076}, /* level 5 */
-        {0x8F03FF4804C377BDULL, 126777}, /* level 6 */
-        {0x096C5DE8CFCFCC67ULL, 111125}, /* level 7 */
-    },
-    {
-        {0x36C96735B3A565DBULL, 223833}, /* level 1 */
-        {0xB5EB4781D0EFE78AULL, 222393}, /* level 2 */
-        {0xB2BB61B637BA811BULL, 169066}, /* level 3 */
-        {0x69043E85596BFB7FULL, 169920}, /* level 4 */
-        {0x069DB0164204466DULL, 136076}, /* level 5 */
-        {0x0332799A4C0BB8BFULL, 130427}, /* level 6 */
-        {0x91183EE2B3A3CF2BULL, 113161}, /* level 7 */
-    },
+/* Same inputs and block sizes with ZXC_C_FAVOR_ENCODE_SPEED (levels 3-7; 1-2
+ * ignore it). */
+static const pin_t k_pinned_espeed[PIN_N_LEVELS] = {
+    {0x36C96735B3A565DBULL, 223833}, /* level 1 */
+    {0xB5EB4781D0EFE78AULL, 222393}, /* level 2 */
+    {0xB2BB61B637BA811BULL, 169066}, /* level 3 */
+    {0x69043E85596BFB7FULL, 169920}, /* level 4 */
+    {0x069DB0164204466DULL, 136076}, /* level 5 */
+    {0x0332799A4C0BB8BFULL, 130427}, /* level 6 */
+    {0x91183EE2B3A3CF2BULL, 113161}, /* level 7 */
 };
 
 /* Same inputs in 4 KB blocks, with a dictionary trained on them. */
@@ -92,18 +81,11 @@ static const pin_t k_pinned_far[PIN_FAR_LEVELS] = {
     {0xC1F428C8C99483D2ULL, 375066}, /* level 5 */
 };
 
-/* The same at each ZXC_C_FAVOR_ENCODE_SPEED strength. */
-static const pin_t k_pinned_far_espeed[ZXC_FAVOR_ENCODE_SPEED_MAX][PIN_FAR_LEVELS] = {
-    {
-        {0xCD9135BDBA73D28BULL, 467196}, /* level 3 */
-        {0x9C25A856464ED695ULL, 378272}, /* level 4 */
-        {0x3ED4729E0CC8856AULL, 375034}, /* level 5 */
-    },
-    {
-        {0xCCAA138E39DFAECAULL, 471166}, /* level 3 */
-        {0xD4A9B8AACC326BE4ULL, 381555}, /* level 4 */
-        {0x89D9ED8F720C856BULL, 377536}, /* level 5 */
-    },
+/* The same with ZXC_C_FAVOR_ENCODE_SPEED. */
+static const pin_t k_pinned_far_espeed[PIN_FAR_LEVELS] = {
+    {0xCCAA138E39DFAECAULL, 471166}, /* level 3 */
+    {0xD4A9B8AACC326BE4ULL, 381555}, /* level 4 */
+    {0x89D9ED8F720C856BULL, 377536}, /* level 5 */
 };
 
 /* Own splitmix64: the shared test PRNG stays untouched for the tests that run
@@ -292,14 +274,10 @@ int test_encoder_output_pinned(void) {
                         sizeof(k_block_sizes) / sizeof(k_block_sizes[0]), NULL, 0, NULL, 1, 0, got);
     if (ok) same = pin_check("k_pinned_dspeed", k_pinned_dspeed, got, 1, PIN_N_LEVELS) && same;
 
-    // Each encode-speed strength, pinned on its own.
-    for (int k = 1; ok && k <= ZXC_FAVOR_ENCODE_SPEED_MAX; k++) {
-        ok = pin_pass(src, comp, cap, back, k_block_sizes,
-                      sizeof(k_block_sizes) / sizeof(k_block_sizes[0]), NULL, 0, NULL, 0, k, got);
-        char name[32];
-        snprintf(name, sizeof(name), "k_pinned_espeed[%d]", k - 1);
-        if (ok) same = pin_check(name, k_pinned_espeed[k - 1], got, 1, PIN_N_LEVELS) && same;
-    }
+    // The encode-speed policy, pinned on its own.
+    ok = ok && pin_pass(src, comp, cap, back, k_block_sizes,
+                        sizeof(k_block_sizes) / sizeof(k_block_sizes[0]), NULL, 0, NULL, 0, 1, got);
+    if (ok) same = pin_check("k_pinned_espeed", k_pinned_espeed, got, 1, PIN_N_LEVELS) && same;
 
 #if TEST_HAS_DICT
     // Trained here: its dict_id is in every archive, so the pin covers the
@@ -331,14 +309,13 @@ int test_encoder_output_pinned(void) {
     // Last, for the inputs above to keep their bytes.
     for (size_t in = 0; in < PIN_N_INPUTS; in++)
         pin_gen_far(src + in * PIN_INPUT_SIZE, PIN_INPUT_SIZE);
-    for (int k = 0; ok && k <= ZXC_FAVOR_ENCODE_SPEED_MAX; k++) {
+    for (int k = 0; ok && k <= 1; k++) {
         ok = pin_pass(src, comp, cap, back, k_block_sizes,
                       sizeof(k_block_sizes) / sizeof(k_block_sizes[0]), NULL, 0, NULL, 0, k, got);
-        char name[32];
-        snprintf(name, sizeof(name), k ? "k_pinned_far_espeed[%d]" : "k_pinned_far", k - 1);
         if (ok)
-            same = pin_check(name, k ? k_pinned_far_espeed[k - 1] : k_pinned_far,
-                             got + PIN_FAR_FIRST - 1, PIN_FAR_FIRST, PIN_FAR_LEVELS) &&
+            same = pin_check(k ? "k_pinned_far_espeed" : "k_pinned_far",
+                             k ? k_pinned_far_espeed : k_pinned_far, got + PIN_FAR_FIRST - 1,
+                             PIN_FAR_FIRST, PIN_FAR_LEVELS) &&
                    same;
     }
 

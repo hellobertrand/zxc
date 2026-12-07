@@ -45,11 +45,10 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
 
     const int level = size > 0 ? (data[0] % (unsigned)zxc_max_level()) + 1 : 1;
     // Bit 6 of data[0] turns the decode-speed split on, data[1] sizes its budget;
-    // without it, bit 7 turns encode speed on, data[1] picks its strength.
+    // without it, bit 7 turns encode speed on.
     const int budget =
         size > 1 && ((data[0] >> 6) & 1) ? 1 + data[1] % ZXC_FAVOR_DECODE_SPEED_MAX : 0;
-    const int encode_speed =
-        size > 1 && !budget && (data[0] >> 7) ? 1 + data[1] % ZXC_FAVOR_ENCODE_SPEED_MAX : 0;
+    const int encode_speed = size > 1 && !budget && (data[0] >> 7);
     const size_t block_size = size > 2 ? kBlockSizes[data[2] & 3] : 0;
     int64_t csize = ZXC_ERROR_MEMORY;
     if (budget || encode_speed || block_size) {

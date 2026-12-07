@@ -80,8 +80,6 @@
 #define ZXC_FAVOR_DECODE_SPEED_DEFAULT 25
 /** @brief Largest @ref ZXC_C_FAVOR_DECODE_SPEED budget. */
 #define ZXC_FAVOR_DECODE_SPEED_MAX 100
-/** @brief Largest @ref ZXC_C_FAVOR_ENCODE_SPEED strength. */
-#define ZXC_FAVOR_ENCODE_SPEED_MAX 2
 
 /**
  * @defgroup dictionary Dictionary

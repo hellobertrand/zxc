@@ -302,8 +302,7 @@ static int g_walking = 0;
 // ZXC_FAVOR_DECODE_SPEED_DEFAULT
 static int g_favor_decode_speed = 0;
 static int g_split_budget_pct = 0;
-// --favor-encode-speed[=N]: ZXC_C_FAVOR_ENCODE_SPEED at strength N, bare the
-// strongest; 0 = off
+// --favor-encode-speed: ZXC_C_FAVOR_ENCODE_SPEED
 static int g_encode_speed = 0;
 
 // argv in the order typed; getopt_long reorders the live one. NULL: not kept.
@@ -585,9 +584,9 @@ static void print_help(const char* app) {
         "  --favor-decode-speed [PCT]\n"
         "                    Favor decode speed over size (levels 3-7); PCT = how much\n"
         "                    a block may grow for it, 1-100 {25}\n"
-        "  --favor-encode-speed [N]\n"
-        "                    Favor compression speed over size (levels 3-7); N = 1-2,\n"
-        "                    2 searching least {2}. Not with --favor-decode-speed\n"
+        "  --favor-encode-speed\n"
+        "                    Favor compression speed over size (levels 3-7);\n"
+        "                    not with --favor-decode-speed\n"
         "  -o, --output FILE Write output to FILE (else derived from input;\n"
         "                    for --train: ./dictionary_<dict_id>.zxd, or a directory)\n"
         "  -k, --keep        Keep input file {default}\n"
@@ -979,7 +978,7 @@ static int process_single_file(const char* in_path, const char* out_path_overrid
     if (g_verbose && g_favor_decode_speed && mode == MODE_COMPRESS && level > ZXC_LEVEL_FAST)
         zxc_log("Priority: decode speed, budget %d%%\n", g_split_budget_pct);
     if (g_verbose && g_encode_speed && mode == MODE_COMPRESS && level > ZXC_LEVEL_FAST)
-        zxc_log("Priority: encode speed, strength %d\n", g_encode_speed);
+        zxc_log("Priority: encode speed\n");
 
     // Prepare progress context
     progress_ctx_t pctx = {.start_time = zxc_now(),
@@ -1153,9 +1152,7 @@ static void zxc_color_prescan(const int argc, char** argv, const char* short_opt
             if (opt == OPT_COLOR) {
                 const int color_mode = zxc_color_parse(optarg);
                 if (color_mode >= 0) g_color_mode = color_mode;
-            } else if ((opt == 'b' || opt == OPT_FAVOR_DECODE_SPEED ||
-                        opt == OPT_FAVOR_ENCODE_SPEED) &&
-                       optarg == NULL) {
+            } else if ((opt == 'b' || opt == OPT_FAVOR_DECODE_SPEED) && optarg == NULL) {
                 (void)cli_number_arg(argc, args);  // as the option loop does
             }
         }
@@ -1215,7 +1212,7 @@ int main(int argc, char** argv) {
         {"color", required_argument, 0, OPT_COLOR},
         {"no-preserve", no_argument, 0, OPT_NO_PRESERVE},
         {"favor-decode-speed", optional_argument, 0, OPT_FAVOR_DECODE_SPEED},
-        {"favor-encode-speed", optional_argument, 0, OPT_FAVOR_ENCODE_SPEED},
+        {"favor-encode-speed", no_argument, 0, OPT_FAVOR_ENCODE_SPEED},
         {"output", required_argument, 0, 'o'},
         {"dict", required_argument, 0, 'D'},
         {"compress", no_argument, 0, 'z'},
@@ -1363,20 +1360,9 @@ int main(int argc, char** argv) {
                 g_split_budget_pct = (int)pct;
                 break;
             }
-            case OPT_FAVOR_ENCODE_SPEED: {
-                g_encode_speed = ZXC_FAVOR_ENCODE_SPEED_MAX;
-                const char* const n_arg = optarg ? optarg : cli_number_arg(argc, argv);
-                if (n_arg == NULL) break;
-                char* end = NULL;
-                const long n = strtol(n_arg, &end, 10);
-                if (end == n_arg || *end != '\0' || n < 1 || n > ZXC_FAVOR_ENCODE_SPEED_MAX) {
-                    zxc_err("Error: --favor-encode-speed strength must be 1 to %d\n",
-                            ZXC_FAVOR_ENCODE_SPEED_MAX);
-                    return 1;
-                }
-                g_encode_speed = (int)n;
+            case OPT_FAVOR_ENCODE_SPEED:
+                g_encode_speed = 1;
                 break;
-            }
             case OPT_PROGRESS:
                 if (optarg != NULL && strcmp(optarg, "auto") == 0)
                     g_progress_mode = ZXC_PROGRESS_AUTO;
@@ -1952,7 +1938,7 @@ int main(int argc, char** argv) {
                 "  \"checksum_enabled\": %s,\n"
                 "  \"favor_decode_speed\": %s,\n"
                 "  \"split_budget_pct\": %d,\n"
-                "  \"favor_encode_speed\": %d,\n"
+                "  \"favor_encode_speed\": %s,\n"
                 "  \"compress_speed_mbps\": %.3f,\n"
                 "  \"decompress_speed_mbps\": %.3f,\n"
                 "  \"compress_time_seconds\": %.6f,\n"
@@ -1960,8 +1946,9 @@ int main(int argc, char** argv) {
                 "}\n",
                 in_size, (long long)c_sz, ratio, bench_seconds, compress_iters, decompress_iters,
                 num_threads, level, checksum ? "true" : "false",
-                g_favor_decode_speed ? "true" : "false", g_split_budget_pct, g_encode_speed,
-                compress_speed_mbps, decompress_speed_mbps, best_compress, best_decompress);
+                g_favor_decode_speed ? "true" : "false", g_split_budget_pct,
+                g_encode_speed ? "true" : "false", compress_speed_mbps, decompress_speed_mbps,
+                best_compress, best_decompress);
         } else {
             printf(
                 "Compressed: %lld bytes (ratio %.3f)\n"

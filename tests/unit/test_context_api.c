@@ -292,7 +292,7 @@ int test_cctx_param_contract(void) {
         {ZXC_C_CHECKSUM, "checksum", 0, 1, 0},
         {ZXC_C_SEEKABLE, "seekable", 0, 1, 0},
         {ZXC_C_FAVOR_DECODE_SPEED, "favor_decode_speed", 1, ZXC_FAVOR_DECODE_SPEED_MAX, 0},
-        {ZXC_C_FAVOR_ENCODE_SPEED, "favor_encode_speed", 1, ZXC_FAVOR_ENCODE_SPEED_MAX, 0},
+        {ZXC_C_FAVOR_ENCODE_SPEED, "favor_encode_speed", 0, 1, 0},
     };
     const size_t n_tab = sizeof(tab) / sizeof(tab[0]);
     zxc_cctx* const c = zxc_create_cctx();
@@ -354,7 +354,7 @@ int test_cctx_param_contract(void) {
         {ZXC_C_SEEKABLE, 2, ZXC_ERROR_BAD_PARAM},
         {ZXC_C_FAVOR_DECODE_SPEED, ZXC_FAVOR_DECODE_SPEED_MAX + 1, ZXC_ERROR_BAD_PARAM},
         {ZXC_C_FAVOR_DECODE_SPEED, -1, ZXC_ERROR_BAD_PARAM},
-        {ZXC_C_FAVOR_ENCODE_SPEED, ZXC_FAVOR_ENCODE_SPEED_MAX + 1, ZXC_ERROR_BAD_PARAM},
+        {ZXC_C_FAVOR_ENCODE_SPEED, 2, ZXC_ERROR_BAD_PARAM},
         {ZXC_C_FAVOR_ENCODE_SPEED, -1, ZXC_ERROR_BAD_PARAM},
         {ZXC_C_FAVOR_ENCODE_SPEED, 1, ZXC_ERROR_BAD_PARAM}, /* favor_decode_speed is set */
         {(zxc_cparam_t)0, 1, ZXC_ERROR_BAD_PARAM},
@@ -362,7 +362,7 @@ int test_cctx_param_contract(void) {
         {(zxc_cparam_t)99, 1, ZXC_ERROR_BAD_PARAM},
     };
     /* Non-default values first, so a refusal that resets would show. The
-     * encode-speed strength stays off: favor_decode_speed excludes it. */
+     * encode-speed policy stays off: favor_decode_speed excludes it. */
     static const int64_t custom[] = {5, 65536, 2, 1, 1, 25, 0};
     for (size_t i = 0; i < n_tab; i++) {
         if (zxc_cctx_set_param(c, tab[i].p, custom[i]) != ZXC_OK) {
@@ -1565,7 +1565,7 @@ done:
 }
 
 /* Words drawn from a fixed vocabulary of 256: repeats at every distance, so
- * every search shortcut of ZXC_C_FAVOR_ENCODE_SPEED changes some match. */
+ * ZXC_C_FAVOR_ENCODE_SPEED changes some match at every level. */
 static void gen_word_text(uint8_t* buf, const size_t size) {
     char vocab[256][12];
     uint64_t s = 0x5A58432D57524453ULL;
@@ -1585,9 +1585,9 @@ static void gen_word_text(uint8_t* buf, const size_t size) {
 }
 
 /* ZXC_C_FAVOR_ENCODE_SPEED: refused while ZXC_C_FAVOR_DECODE_SPEED is set and
- * the other way round; at levels 3 to 7 each strength writes its own archive,
- * which decodes, and 0 turns it off again; the block API and a static context
- * honour it. */
+ * the other way round; at levels 3 to 7 it writes another archive, which
+ * decodes, and 0 turns it off again; the block API and a static context honour
+ * it. */
 int test_cctx_favor_encode_speed(void) {
     printf("=== TEST: Opaque Context API - ZXC_C_FAVOR_ENCODE_SPEED ===\n");
 
@@ -1595,13 +1595,12 @@ int test_cctx_favor_encode_speed(void) {
     const uint64_t fb = zxc_compress_bound(src_sz), bb = zxc_compress_block_bound(src_sz);
     const size_t cap = (size_t)(fb > bb ? fb : bb);
     uint8_t* const src = malloc(src_sz);
-    uint8_t* const out[ZXC_FAVOR_ENCODE_SPEED_MAX + 2] = {malloc(cap), malloc(cap), malloc(cap),
-                                                          malloc(cap)};
+    uint8_t* const out[3] = {malloc(cap), malloc(cap), malloc(cap)};
     uint8_t* const back = malloc(src_sz);
     zxc_cctx* const c = zxc_create_cctx();
     zxc_dctx* const dc = zxc_create_dctx();
     int ok = 0;
-    if (!src || !out[0] || !out[1] || !out[2] || !out[3] || !back || !c || !dc) goto done;
+    if (!src || !out[0] || !out[1] || !out[2] || !back || !c || !dc) goto done;
     gen_word_text(src, src_sz);
 
     /* The two policies exclude each other; a refusal leaves both values. */
@@ -1611,7 +1610,7 @@ int test_cctx_favor_encode_speed(void) {
         zxc_cctx_get_param(c, ZXC_C_FAVOR_DECODE_SPEED, &dec) != ZXC_OK || dec != 0 ||
         zxc_cctx_set_param(c, ZXC_C_FAVOR_ENCODE_SPEED, 0) != ZXC_OK ||
         zxc_cctx_set_param(c, ZXC_C_FAVOR_DECODE_SPEED, 25) != ZXC_OK ||
-        zxc_cctx_set_param(c, ZXC_C_FAVOR_ENCODE_SPEED, 2) != ZXC_ERROR_BAD_PARAM ||
+        zxc_cctx_set_param(c, ZXC_C_FAVOR_ENCODE_SPEED, 1) != ZXC_ERROR_BAD_PARAM ||
         zxc_cctx_get_param(c, ZXC_C_FAVOR_ENCODE_SPEED, &enc) != ZXC_OK || enc != 0 ||
         zxc_cctx_set_param(c, ZXC_C_FAVOR_DECODE_SPEED, 0) != ZXC_OK) {
         printf("  [FAIL] the two policies must exclude each other (decode %lld, encode %lld)\n",
@@ -1620,16 +1619,16 @@ int test_cctx_favor_encode_speed(void) {
     }
     printf("  [PASS] refused while favor_decode_speed is set, and the other way round\n");
 
-    /* Strengths 0, 1, 2, then 0 again, on the frame API at levels 3 to 7 and on
-     * the block API at level 5. */
+    /* Off, on, then off again, on the frame API at levels 3 to 7 and on the
+     * block API at level 5. */
     for (int level = 3; level <= 8; level++) {
         const int block_api = level == 8;
         const int lv = block_api ? 5 : level;
-        int64_t n[ZXC_FAVOR_ENCODE_SPEED_MAX + 2];
-        for (int k = 0; k < ZXC_FAVOR_ENCODE_SPEED_MAX + 2; k++) {
-            const int strength = k <= ZXC_FAVOR_ENCODE_SPEED_MAX ? k : 0;
+        int64_t n[3];
+        for (int k = 0; k < 3; k++) {
+            const int on = k == 1;
             n[k] = zxc_cctx_set_param(c, ZXC_C_LEVEL, lv) == ZXC_OK &&
-                           zxc_cctx_set_param(c, ZXC_C_FAVOR_ENCODE_SPEED, strength) == ZXC_OK
+                           zxc_cctx_set_param(c, ZXC_C_FAVOR_ENCODE_SPEED, on) == ZXC_OK
                        ? (block_api ? zxc_compress_block(c, src, src_sz, out[k], cap)
                                     : zxc_compress_cctx(c, src, src_sz, out[k], cap))
                        : -1;
@@ -1638,36 +1637,31 @@ int test_cctx_favor_encode_speed(void) {
                                   ? zxc_decompress_block(dc, out[k], (size_t)n[k], back, src_sz)
                                   : zxc_decompress_dctx(dc, out[k], (size_t)n[k], back, src_sz);
             if (d != (int64_t)src_sz || memcmp(back, src, src_sz) != 0) {
-                printf("  [FAIL] level %d%s, strength %d: %lld bytes, decode %lld\n", lv,
-                       block_api ? " (block)" : "", strength, (long long)n[k], (long long)d);
+                printf("  [FAIL] level %d%s, %s: %lld bytes, decode %lld\n", lv,
+                       block_api ? " (block)" : "", on ? "on" : "off", (long long)n[k],
+                       (long long)d);
                 goto done;
             }
         }
-        int distinct = 1;
-        for (int a = 0; a < ZXC_FAVOR_ENCODE_SPEED_MAX; a++)
-            for (int b = a + 1; b <= ZXC_FAVOR_ENCODE_SPEED_MAX; b++)
-                if (n[a] == n[b] && memcmp(out[a], out[b], (size_t)n[a]) == 0) distinct = 0;
-        const int last = ZXC_FAVOR_ENCODE_SPEED_MAX + 1;
-        const int back_off = n[last] == n[0] && memcmp(out[last], out[0], (size_t)n[0]) == 0;
+        const int distinct = n[0] != n[1] || memcmp(out[0], out[1], (size_t)n[0]) != 0;
+        const int back_off = n[2] == n[0] && memcmp(out[2], out[0], (size_t)n[0]) == 0;
         if (!distinct || !back_off) {
-            printf("  [FAIL] level %d%s: strengths %s, 0 %s it off\n", lv,
-                   block_api ? " (block)" : "", distinct ? "distinct" : "not all distinct",
+            printf("  [FAIL] level %d%s: archive %s, 0 %s it off\n", lv,
+                   block_api ? " (block)" : "", distinct ? "changed" : "unchanged",
                    back_off ? "turns" : "does not turn");
             goto done;
         }
     }
-    printf("  [PASS] levels 3-7 and the block API: one archive per strength, 0 turns it off\n");
+    printf("  [PASS] levels 3-7 and the block API: another archive, 0 turns it off\n");
 
     /* A static context honours it like a heap one. */
     const size_t ws_sz = zxc_static_cctx_workspace_size(ZXC_BLOCK_SIZE_DEFAULT, 5);
     void* const ws = ws_sz ? test_aligned_alloc(64, ws_sz) : NULL;
     zxc_cctx* const sc = ws ? zxc_init_static_cctx(ws, ws_sz, ZXC_BLOCK_SIZE_DEFAULT, 5) : NULL;
-    const int64_t n_static =
-        sc && zxc_cctx_set_param(sc, ZXC_C_FAVOR_ENCODE_SPEED, ZXC_FAVOR_ENCODE_SPEED_MAX) == ZXC_OK
-            ? zxc_compress_cctx(sc, src, src_sz, out[0], cap)
-            : -1;
-    const int64_t n_ref =
-        test_compress_encode_speed(src, src_sz, out[1], cap, 5, ZXC_FAVOR_ENCODE_SPEED_MAX);
+    const int64_t n_static = sc && zxc_cctx_set_param(sc, ZXC_C_FAVOR_ENCODE_SPEED, 1) == ZXC_OK
+                                 ? zxc_compress_cctx(sc, src, src_sz, out[0], cap)
+                                 : -1;
+    const int64_t n_ref = test_compress_encode_speed(src, src_sz, out[1], cap, 5, 1);
     test_aligned_free(ws);
     if (n_static <= 0 || n_static != n_ref || memcmp(out[0], out[1], (size_t)n_ref) != 0) {
         printf("  [FAIL] static context: %lld bytes, heap %lld\n", (long long)n_static,
@@ -1682,7 +1676,7 @@ done:
     zxc_free_cctx(c);
     zxc_free_dctx(dc);
     free(src);
-    for (int k = 0; k < ZXC_FAVOR_ENCODE_SPEED_MAX + 2; k++) free(out[k]);
+    for (int k = 0; k < 3; k++) free(out[k]);
     free(back);
     return ok;
 }

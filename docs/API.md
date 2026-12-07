@@ -283,7 +283,7 @@ typedef enum {
     ZXC_C_CHECKSUM   = 4,   // block checksums + archive digest
     ZXC_C_SEEKABLE   = 5,   // append a seek table
     ZXC_C_FAVOR_DECODE_SPEED = 6, // block growth budget for decode speed, %
-    ZXC_C_FAVOR_ENCODE_SPEED = 7  // encode speed strength
+    ZXC_C_FAVOR_ENCODE_SPEED = 7  // 1 = favor encode speed
 } zxc_cparam_t;
 ```
 
@@ -295,7 +295,7 @@ typedef enum {
 | `ZXC_C_CHECKSUM` | 1 appends the per-block checksums and the archive digest. | 0 | 0 or 1 |
 | `ZXC_C_SEEKABLE` | 1 appends a seek table for random-access decompression. | 0 | 0 or 1 |
 | `ZXC_C_FAVOR_DECODE_SPEED` | Favors decode speed over size at levels 3 to 7: long matches go out as chains of short inline matches, which the decoder handles without its length escape; matches at offsets below 32 bytes stay whole, their one overlapping copy being cheaper than its pieces. Not a flag: the value is how much a block may grow for it, in percent of its size before entropy coding; `ZXC_FAVOR_DECODE_SPEED_DEFAULT` (25) is the knee beyond which decoding barely speeds up, and 1 barely changes anything. A few percent larger, up to 25 percent faster to decode, same format; no effect at levels 1 and 2. Exclusive with `ZXC_C_FAVOR_ENCODE_SPEED`: setting one while the other is non-zero is `ZXC_ERROR_BAD_PARAM`. | 0 (off) | 1 to `ZXC_FAVOR_DECODE_SPEED_MAX` (100) |
-| `ZXC_C_FAVOR_ENCODE_SPEED` | Favors encode speed over size at levels 3 to 7, same format. A strength: 1 drops the match split at levels 3 to 5 (often smaller, faster to encode, slower to decode) and the end probe at level 3, and halves the optimal parser's search at levels 6 and 7; 2 also drops the lazy step at levels 3 and 4, gives level 5 the rows of level 4, and quarters the search at levels 6 and 7. On silesia (M3): 4 to 23 percent faster to encode at 1, 12 to 42 percent at 2, for at most 0.5 percent larger; decoding at levels 3 to 5 is 7 to 14 percent slower. No effect at levels 1 and 2. Exclusive with `ZXC_C_FAVOR_DECODE_SPEED`: setting one while the other is non-zero is `ZXC_ERROR_BAD_PARAM`. | 0 (off) | 1 to `ZXC_FAVOR_ENCODE_SPEED_MAX` (2) |
+| `ZXC_C_FAVOR_ENCODE_SPEED` | 1 favors encode speed over size at levels 3 to 7, same format: no match split at levels 3 to 5, no lazy step at levels 3 and 4 nor end probe at level 3, the rows of level 4 at level 5, and a quarter of the optimal parser's search at levels 6 and 7. On silesia (M3): 12 to 42 percent faster to encode, for at most 0.5 percent larger; decoding at levels 3 to 5 is 7 to 14 percent slower. No effect at levels 1 and 2. Exclusive with `ZXC_C_FAVOR_DECODE_SPEED`: setting one while the other is non-zero is `ZXC_ERROR_BAD_PARAM`. | 0 (off) | 0 or 1 |
 
 **Decompression parameters** (`zxc_dparam_t`):
 

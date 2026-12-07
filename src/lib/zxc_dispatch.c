@@ -1056,7 +1056,7 @@ typedef struct {
     int checksum;
     int seekable;
     uint8_t split_budget_pct; /* ZXC_C_FAVOR_DECODE_SPEED, 0 = off */
-    uint8_t encode_speed;     /* ZXC_C_FAVOR_ENCODE_SPEED, 0 = off */
+    uint8_t encode_speed;     /* ZXC_C_FAVOR_ENCODE_SPEED, 1 = on */
     size_t block_size;
 } zxc_cctx_opts_t;
 
@@ -1202,16 +1202,13 @@ int zxc_cparam_bounds(const zxc_cparam_t param, int64_t* min, int64_t* max) {
             break;
         case ZXC_C_CHECKSUM:
         case ZXC_C_SEEKABLE:
+        case ZXC_C_FAVOR_ENCODE_SPEED:
             lo = 0;
             hi = 1;
             break;
         case ZXC_C_FAVOR_DECODE_SPEED:
             lo = 1;
             hi = ZXC_FAVOR_DECODE_SPEED_MAX;
-            break;
-        case ZXC_C_FAVOR_ENCODE_SPEED:
-            lo = 1;
-            hi = ZXC_FAVOR_ENCODE_SPEED_MAX;
             break;
         default:
             return ZXC_ERROR_BAD_PARAM;

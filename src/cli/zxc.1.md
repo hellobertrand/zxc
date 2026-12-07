@@ -79,8 +79,8 @@ By default **zxc** compresses a single *INPUT-FILE*. Without *OUTPUT-FILE*, the 
 **--favor-decode-speed** [*PCT*]
 : Favor decompression speed over size. At levels 3 to 7 long matches are re-emitted as chains of short inline matches, within a per-block size budget: a few percent larger, up to 25 percent faster to decompress. *PCT* sets that budget, how much a block may grow for it, from 1 to 100 percent (default 25, the point beyond which decompression barely speeds up). The format is unchanged, any decoder reads the result. No effect at levels 1 and 2.
 
-**--favor-encode-speed** [*N*]
-: Favor compression speed over size. At levels 3 to 7 the match search does less work: on silesia, 4 to 23 percent faster at strength 1 and 12 to 42 percent at strength 2, for archives at most 0.5 percent larger; at strength 1, levels 3 to 5 often come out smaller. Decompression at levels 3 to 5 runs 7 to 14 percent slower. *N* is the strength, 1 or 2 (default 2). The format is unchanged, any decoder reads the result. Cannot be combined with **--favor-decode-speed**. No effect at levels 1 and 2.
+**--favor-encode-speed**
+: Favor compression speed over size. At levels 3 to 7 the match search does less work: on silesia, 12 to 42 percent faster for archives at most 0.5 percent larger. Decompression at levels 3 to 5 runs 7 to 14 percent slower. The format is unchanged, any decoder reads the result. Cannot be combined with **--favor-decode-speed**. No effect at levels 1 and 2.
 
 **-k**, **--keep**
 : Keep the input file. This is the default behavior; the flag overrides **--rm**.

@@ -195,7 +195,7 @@ typedef struct {
  * @var zxc_stream_ctx_t::split_budget_pct
  *      Growth budget in percent, 0 = off; copied to each worker.
  * @var zxc_stream_ctx_t::encode_speed
- *      Encode-speed strength, 0 = off; copied to each worker.
+ *      ZXC_C_FAVOR_ENCODE_SPEED, 1 = on; copied to each worker.
  * @var zxc_stream_ctx_t::chunk_size
  *      The size of each data chunk to be processed.
  * @var zxc_stream_ctx_t::checksum_enabled

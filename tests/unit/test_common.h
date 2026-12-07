@@ -175,7 +175,7 @@ int64_t test_compress_decode_speed(const void* src, size_t n, void* dst, size_t 
                                    int budget);
 /* The same with ZXC_C_FAVOR_ENCODE_SPEED (0 = off). */
 int64_t test_compress_encode_speed(const void* src, size_t n, void* dst, size_t cap, int level,
-                                   int strength);
+                                   int on);
 
 /* zxc_decompress_dctx() on a throwaway context that verifies the checksums,
  * which the one-shot zxc_decompress() no longer does. */

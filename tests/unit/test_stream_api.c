@@ -2401,11 +2401,11 @@ done:
     return ok;
 }
 
-/* Compresses input with 2 threads at level, encode-speed strength, into a fresh
+/* Compresses input with 2 threads at level, encode speed on or off, into a fresh
  * buffer, and checks the round trip; the stream size, 0 if tmpfile failed, or
  * -1 on a failure. */
 static long stream_encode_speed(const uint8_t* input, const size_t size, uint8_t* back,
-                                const int level, const int strength, uint8_t** out) {
+                                const int level, const int on, uint8_t** out) {
     FILE* const f_in = tmpfile();
     FILE* const f_comp = tmpfile();
     FILE* const f_dec = tmpfile();
@@ -2413,7 +2413,7 @@ static long stream_encode_speed(const uint8_t* input, const size_t size, uint8_t
     long sz = -1;
     if (!f_in || !f_comp || !f_dec) {
         sz = 0;
-    } else if (co && zxc_cctx_set_param(co, ZXC_C_FAVOR_ENCODE_SPEED, strength) == ZXC_OK &&
+    } else if (co && zxc_cctx_set_param(co, ZXC_C_FAVOR_ENCODE_SPEED, on) == ZXC_OK &&
                fwrite(input, 1, size, f_in) == size && fseek(f_in, 0, SEEK_SET) == 0 &&
                zxc_stream_compress(f_in, f_comp, co) > 0) {
         fseek(f_comp, 0, SEEK_END);
@@ -2452,8 +2452,7 @@ int test_stream_favor_encode_speed(void) {
         uint8_t* out[2] = {NULL, NULL};
         long sz[2];
         for (int k = 0; k < 2; k++)
-            sz[k] = stream_encode_speed(input, size, back, levels[li],
-                                        k ? ZXC_FAVOR_ENCODE_SPEED_MAX : 0, &out[k]);
+            sz[k] = stream_encode_speed(input, size, back, levels[li], k, &out[k]);
         const int same = sz[0] > 0 && sz[0] == sz[1] && memcmp(out[0], out[1], (size_t)sz[0]) == 0;
         free(out[0]);
         free(out[1]);

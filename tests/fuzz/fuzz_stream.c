@@ -106,9 +106,8 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     const int favor_decode_speed = (data[2] >> 3) & 1;
     const int split_budget_pct =
         1 + (data[2] >> 4) * (ZXC_FAVOR_DECODE_SPEED_MAX - 1) / 15; /* 1..100 */
-    // The same bits give the encode-speed strength, the two being exclusive.
-    const int encode_speed =
-        favor_decode_speed ? 0 : (data[2] >> 4) % (ZXC_FAVOR_ENCODE_SPEED_MAX + 1);
+    // Bit 4 turns encode speed on when the exclusive decode speed is off.
+    const int encode_speed = !favor_decode_speed && ((data[2] >> 4) & 1);
     const size_t dict_cap = ((size_t)data[3] + 1) * 256;
 
     fuzz_raw(data, size, n_threads, checksum);

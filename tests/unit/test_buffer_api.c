@@ -1474,7 +1474,7 @@ static void gen_short_escapes(uint8_t* buf, const size_t n) {
     }
 }
 
-// ZXC_C_FAVOR_ENCODE_SPEED round trips at levels 3-7 and every strength, on
+// ZXC_C_FAVOR_ENCODE_SPEED round trips at levels 3-7, on
 // sources allocated to their exact size: a shortcut reading past the end shows
 // under ASan.
 int test_favor_encode_speed_round_trip(void) {
@@ -1493,16 +1493,14 @@ int test_favor_encode_speed_round_trip(void) {
             int pass = src && comp && back;
             if (pass) gens[g](src, n);
             for (int lvl = ZXC_LEVEL_DEFAULT; pass && lvl <= ZXC_LEVEL_ULTRA; lvl++) {
-                for (int k = 1; pass && k <= ZXC_FAVOR_ENCODE_SPEED_MAX; k++) {
-                    const int64_t c = test_compress_encode_speed(src, n, comp, cap, lvl, k);
-                    const int64_t d = c > 0 ? zxc_decompress(comp, (size_t)c, back, n) : -1;
-                    if (c <= 0 || d != (int64_t)n || memcmp(back, src, n) != 0) {
-                        printf(
-                            "  [FAIL] generator %zu, %zu bytes, level %d, strength %d: "
-                            "compress %lld, decompress %lld\n",
-                            g, n, lvl, k, (long long)c, (long long)d);
-                        pass = 0;
-                    }
+                const int64_t c = test_compress_encode_speed(src, n, comp, cap, lvl, 1);
+                const int64_t d = c > 0 ? zxc_decompress(comp, (size_t)c, back, n) : -1;
+                if (c <= 0 || d != (int64_t)n || memcmp(back, src, n) != 0) {
+                    printf(
+                        "  [FAIL] generator %zu, %zu bytes, level %d: compress %lld, "
+                        "decompress %lld\n",
+                        g, n, lvl, (long long)c, (long long)d);
+                    pass = 0;
                 }
             }
             free(src);
