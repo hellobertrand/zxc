@@ -1452,7 +1452,8 @@ int main(int argc, char** argv) {
     // The input stays unless --rm asks otherwise; -k wins over --rm
     if (!rm_input) keep_input = 1;
 
-    if (g_favor_decode_speed && g_encode_speed) {
+    if (g_favor_decode_speed && g_encode_speed &&
+        (mode == MODE_COMPRESS || mode == MODE_BENCHMARK)) {
         zxc_err("Error: --favor-decode-speed and --favor-encode-speed exclude each other\n");
         return 1;
     }

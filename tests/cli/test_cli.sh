@@ -2424,6 +2424,13 @@ if ! "$ZXC_BIN" -3 --favor-encode-speed=0 -c "$PES" > /dev/null 2>&1 && \
 else
     log_fail "--favor-encode-speed accepted a bad strength or --favor-decode-speed"
 fi
+# 40.5 Decompression ignores both options, so their exclusion does not apply
+if "$ZXC_BIN" -d --favor-decode-speed --favor-encode-speed -c "$TEST_DIR/pes_off.zxc" 2>/dev/null | cmp -s - "$PES" && \
+   "$ZXC_BIN" -t --favor-decode-speed --favor-encode-speed "$TEST_DIR/pes_off.zxc" > /dev/null 2>&1; then
+    log_pass "-d and -t accept --favor-decode-speed with --favor-encode-speed"
+else
+    log_fail "-d or -t refused --favor-decode-speed with --favor-encode-speed"
+fi
 rm -f "$TEST_DIR"/pes*
 
 # 41. An output naming the input in another letter case, on a case-insensitive

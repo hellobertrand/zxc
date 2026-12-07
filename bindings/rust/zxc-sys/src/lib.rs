@@ -201,7 +201,7 @@ pub const ZXC_C_SEEKABLE: zxc_cparam_t = 5;
 /// Favors decode speed over size at levels 3-7. Not a flag: the value is the
 /// block growth budget in percent, 1 to [`ZXC_FAVOR_DECODE_SPEED_MAX`], and 1
 /// barely changes anything; [`ZXC_FAVOR_DECODE_SPEED_DEFAULT`] is the knee.
-/// Default 0, off.
+/// Default 0, off. Exclusive with [`ZXC_C_FAVOR_ENCODE_SPEED`].
 pub const ZXC_C_FAVOR_DECODE_SPEED: zxc_cparam_t = 6;
 /// Favors encode speed over size at levels 3-7, same format; decoding may slow
 /// down. A strength, 1 to [`ZXC_FAVOR_ENCODE_SPEED_MAX`]: each step searches
