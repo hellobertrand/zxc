@@ -6,7 +6,7 @@
  */
 
 /**
- * @file fuzz_roundtrip.c
+ * @file fuzz_compress.c
  * @brief Fuzzer for the one-shot compress -> decompress roundtrip.
  *
  * Asserts the core invariant of a lossless codec: decompressing what the
@@ -31,12 +31,12 @@
 #include "../../include/zxc_error.h"
 
 // Bigger inputs grow the OSS-Fuzz corpus past what its pruning finishes.
-#define FUZZ_ROUNDTRIP_MAX_INPUT (256 << 10) /* 256 KiB */
+#define FUZZ_COMPRESS_MAX_INPUT (256 << 10) /* 256 KiB */
 
 static const size_t kBlockSizes[] = {0, 4096, 16384, 65536}; /* 0: default */
 
 int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
-    if (size > FUZZ_ROUNDTRIP_MAX_INPUT) return 0;
+    if (size > FUZZ_COMPRESS_MAX_INPUT) return 0;
 
     const size_t bound = zxc_compress_bound(size);
     if (bound == 0) return 0;
