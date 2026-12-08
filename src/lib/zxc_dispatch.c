@@ -1948,8 +1948,13 @@ static int64_t zxc_decompress_oneshot(const uint8_t* src, const size_t src_size,
  * grow, refuses a source above its pinned block. With a dictionary in @p opts,
  * [dict | block] is assembled in the cctx-owned bounce buffer.
  *
- * @param[out] chunk    What to encode: @p src, or the [dict | block] buffer.
- * @param[out] chunk_sz Its size, the dictionary prefix included.
+ * @param[in,out] cctx     The context to ready.
+ * @param[in]     src      The block.
+ * @param[in]     src_size Its size.
+ * @param[in]     o        Resolved options: level, block size, speed modes.
+ * @param[in]     opts     Parameters holding the dictionary, or NULL for none.
+ * @param[out]    chunk    What to encode: @p src, or the [dict | block] buffer.
+ * @param[out]    chunk_sz Its size, the dictionary prefix included.
  * @return ZXC_OK, or a negative @ref zxc_error_t.
  */
 static int zxc_cctx_prepare_block(zxc_cctx* cctx, const void* RESTRICT src, const size_t src_size,
