@@ -300,6 +300,17 @@ int64_t test_compress_decode_speed(const void* src, const size_t n, void* dst, c
     return r;
 }
 
+int64_t test_compress_encode_speed(const void* src, const size_t n, void* dst, const size_t cap,
+                                   const int level, const int on) {
+    zxc_cctx* const c = zxc_create_cctx();
+    if (!c) return ZXC_ERROR_MEMORY;
+    int rc = zxc_cctx_set_param(c, ZXC_C_LEVEL, level);
+    if (rc == ZXC_OK) rc = zxc_cctx_set_param(c, ZXC_C_FAVOR_ENCODE_SPEED, on);
+    const int64_t r = rc == ZXC_OK ? zxc_compress_cctx(c, src, n, dst, cap) : rc;
+    zxc_free_cctx(c);
+    return r;
+}
+
 int64_t test_decompress_verified(const void* src, const size_t n, void* dst, const size_t cap) {
     zxc_dctx* const d = zxc_create_dctx();
     if (!d) return ZXC_ERROR_MEMORY;

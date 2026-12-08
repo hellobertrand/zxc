@@ -2377,6 +2377,54 @@ else
 fi
 rm -f "$TEST_DIR"/pds_*
 
+# 40. --favor-encode-speed: an encoder policy, same lines as 39.
+echo "Testing --favor-encode-speed..."
+PES="$TEST_DIR/pes.txt"
+awk 'BEGIN { s = 1; for (i = 0; i < 4000; i++) { s = (s * 75 + 74) % 65537
+    printf "the quick brown fox jumps over the lazy dog, line %d\n", s % 97 } }' > "$PES"
+"$ZXC_BIN" -3 -c "$PES" > "$TEST_DIR/pes_off.zxc"
+# 40.1 It round trips and changes the archive
+"$ZXC_BIN" -3 --favor-encode-speed -c "$PES" > "$TEST_DIR/pes_on.zxc"
+"$ZXC_BIN" -d -c "$TEST_DIR/pes_on.zxc" > "$TEST_DIR/pes_on.dec"
+if cmp -s "$PES" "$TEST_DIR/pes_on.dec" && ! cmp -s "$TEST_DIR/pes_on.zxc" "$TEST_DIR/pes_off.zxc"; then
+    log_pass "--favor-encode-speed round trips and changes the archive"
+else
+    log_fail "--favor-encode-speed round trip or effect wrong"
+fi
+# 40.2 Levels 1-2: same archive, a warning, -j reports it off
+"$ZXC_BIN" -1 -c "$PES" > "$TEST_DIR/pes_off1.zxc"
+WARN=$("$ZXC_BIN" -1 --favor-encode-speed -c "$PES" 2>&1 >"$TEST_DIR/pes_l1.zxc")
+BJ=$("$ZXC_BIN" -1 -b1 -j --favor-encode-speed "$TEST_FILE_ARG" 2>/dev/null)
+if cmp -s "$TEST_DIR/pes_l1.zxc" "$TEST_DIR/pes_off1.zxc" && \
+   echo "$WARN" | grep -q "favor-encode-speed has no effect at levels 1 and 2" && \
+   echo "$BJ" | grep -q '"favor_encode_speed": false,'; then
+    log_pass "--favor-encode-speed: no effect, a warning and false in -j at level 1"
+else
+    log_fail "--favor-encode-speed at level 1: archive, warning or -j wrong"
+fi
+# 40.3 Benchmark mode reports it
+if "$ZXC_BIN" -b1 -j --favor-encode-speed "$TEST_FILE_ARG" 2>/dev/null | grep -q '"favor_encode_speed": true,'; then
+    log_pass "-b -j reports favor_encode_speed"
+else
+    log_fail "-b -j does not report favor_encode_speed"
+fi
+# 40.4 It takes no value, and the two policies exclude each other
+if ! "$ZXC_BIN" -3 --favor-encode-speed=1 -c "$PES" > /dev/null 2>&1 && \
+   ! "$ZXC_BIN" -3 --favor-encode-speed --favor-decode-speed -c "$PES" > /dev/null 2>&1 && \
+   ! "$ZXC_BIN" -3 --favor-decode-speed=5 --favor-encode-speed -c "$PES" > /dev/null 2>&1; then
+    log_pass "--favor-encode-speed rejects a value and --favor-decode-speed"
+else
+    log_fail "--favor-encode-speed accepted a value or --favor-decode-speed"
+fi
+# 40.5 Decompression ignores both options, so their exclusion does not apply
+if "$ZXC_BIN" -d --favor-decode-speed --favor-encode-speed -c "$TEST_DIR/pes_off.zxc" 2>/dev/null | cmp -s - "$PES" && \
+   "$ZXC_BIN" -t --favor-decode-speed --favor-encode-speed "$TEST_DIR/pes_off.zxc" > /dev/null 2>&1; then
+    log_pass "-d and -t accept --favor-decode-speed with --favor-encode-speed"
+else
+    log_fail "-d or -t refused --favor-decode-speed with --favor-encode-speed"
+fi
+rm -f "$TEST_DIR"/pes*
+
 # 41. An output naming the input in another letter case, on a case-insensitive
 #     filesystem (Windows, default macOS), is the input: refused, input intact
 echo "Testing -f -o onto the input spelled in another case..."

@@ -2400,3 +2400,79 @@ done:
     free(back);
     return ok;
 }
+
+/* Compresses input with 2 threads at level, encode speed on or off, into a fresh
+ * buffer, and checks the round trip; the stream size, 0 if tmpfile failed, or
+ * -1 on a failure. */
+static long stream_encode_speed(const uint8_t* input, const size_t size, uint8_t* back,
+                                const int level, const int on, uint8_t** out) {
+    FILE* const f_in = tmpfile();
+    FILE* const f_comp = tmpfile();
+    FILE* const f_dec = tmpfile();
+    zxc_cctx* const co = cctx_for(2, level, 0);
+    long sz = -1;
+    if (!f_in || !f_comp || !f_dec) {
+        sz = 0;
+    } else if (co && zxc_cctx_set_param(co, ZXC_C_FAVOR_ENCODE_SPEED, on) == ZXC_OK &&
+               fwrite(input, 1, size, f_in) == size && fseek(f_in, 0, SEEK_SET) == 0 &&
+               zxc_stream_compress(f_in, f_comp, co) > 0) {
+        fseek(f_comp, 0, SEEK_END);
+        const long n = ftell(f_comp);
+        fseek(f_comp, 0, SEEK_SET);
+        *out = n > 0 ? malloc((size_t)n) : NULL;
+        const int read_ok = *out && fread(*out, 1, (size_t)n, f_comp) == (size_t)n;
+        fseek(f_comp, 0, SEEK_SET);
+        const int64_t d = zxc_stream_decompress(f_comp, f_dec, NULL);
+        fseek(f_dec, 0, SEEK_SET);
+        if (read_ok && d == (int64_t)size && fread(back, 1, size, f_dec) == size &&
+            memcmp(back, input, size) == 0)
+            sz = n;
+    }
+    zxc_free_cctx(co);
+    if (f_in) fclose(f_in);
+    if (f_comp) fclose(f_comp);
+    if (f_dec) fclose(f_dec);
+    return sz;
+}
+
+/* ZXC_C_FAVOR_ENCODE_SPEED reaches the workers of a multi-threaded stream:
+ * levels 3 to 7 write another stream, level 1 the same. */
+int test_stream_favor_encode_speed(void) {
+    printf("=== TEST: Stream - ZXC_C_FAVOR_ENCODE_SPEED reaches the workers ===\n");
+
+    const size_t size = 512 * 1024;
+    uint8_t* const input = malloc(size);
+    uint8_t* const back = malloc(size);
+    int ok = 0;
+    if (!input || !back) goto done;
+    gen_split_data(input, size);
+
+    static const int levels[] = {1, 3, 4, 5, 6, 7};
+    for (size_t li = 0; li < sizeof(levels) / sizeof(levels[0]); li++) {
+        uint8_t* out[2] = {NULL, NULL};
+        long sz[2];
+        for (int k = 0; k < 2; k++)
+            sz[k] = stream_encode_speed(input, size, back, levels[li], k, &out[k]);
+        const int same = sz[0] > 0 && sz[0] == sz[1] && memcmp(out[0], out[1], (size_t)sz[0]) == 0;
+        free(out[0]);
+        free(out[1]);
+        if (sz[0] == 0 || sz[1] == 0) {
+            printf("  [SKIP] tmpfile failed\n");
+            ok = 1;
+            goto done;
+        }
+        if (sz[0] < 0 || sz[1] < 0 || (levels[li] <= 2 ? !same : same)) {
+            printf("  [FAIL] level %d: %ld -> %ld bytes, streams %s\n", levels[li], sz[0], sz[1],
+                   same ? "identical" : "differ");
+            goto done;
+        }
+        printf("  [PASS] level %d: %ld -> %ld bytes\n", levels[li], sz[0], sz[1]);
+    }
+    ok = 1;
+    printf("PASS\n\n");
+
+done:
+    free(input);
+    free(back);
+    return ok;
+}

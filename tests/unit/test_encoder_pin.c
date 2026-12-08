@@ -48,6 +48,18 @@ static const pin_t k_pinned_dspeed[PIN_N_LEVELS] = {
     {0x053BE2BF3B9A468AULL, 115313}, /* level 7 */
 };
 
+/* Same inputs and block sizes with ZXC_C_FAVOR_ENCODE_SPEED (levels 3-7; 1-2
+ * ignore it). */
+static const pin_t k_pinned_espeed[PIN_N_LEVELS] = {
+    {0x36C96735B3A565DBULL, 223833}, /* level 1 */
+    {0xB5EB4781D0EFE78AULL, 222393}, /* level 2 */
+    {0xB2BB61B637BA811BULL, 169066}, /* level 3 */
+    {0x69043E85596BFB7FULL, 169920}, /* level 4 */
+    {0x069DB0164204466DULL, 136076}, /* level 5 */
+    {0x0332799A4C0BB8BFULL, 130427}, /* level 6 */
+    {0x91183EE2B3A3CF2BULL, 113161}, /* level 7 */
+};
+
 /* Same inputs in 4 KB blocks, with a dictionary trained on them. */
 static const pin_t k_pinned_dict[PIN_N_LEVELS] = {
     {0xBA0DF6B6EF9B95F3ULL, 119474}, /* level 1 */
@@ -67,6 +79,13 @@ static const pin_t k_pinned_far[PIN_FAR_LEVELS] = {
     {0x0B98F5EB787060D3ULL, 467135}, /* level 3 */
     {0xE9E90CAF57F8C824ULL, 378316}, /* level 4 */
     {0xC1F428C8C99483D2ULL, 375066}, /* level 5 */
+};
+
+/* The same with ZXC_C_FAVOR_ENCODE_SPEED. */
+static const pin_t k_pinned_far_espeed[PIN_FAR_LEVELS] = {
+    {0xCCAA138E39DFAECAULL, 471166}, /* level 3 */
+    {0xD4A9B8AACC326BE4ULL, 381555}, /* level 4 */
+    {0x89D9ED8F720C856BULL, 377536}, /* level 5 */
 };
 
 /* Own splitmix64: the shared test PRNG stays untouched for the tests that run
@@ -165,13 +184,14 @@ static void pin_gen_far(uint8_t* buf, const size_t n) {
 static int pin_pass(const uint8_t* src, uint8_t* comp, const size_t cap, uint8_t* back,
                     const size_t* block_sizes, const size_t n_block_sizes, const void* dict,
                     const size_t dict_size, const void* dict_huf, const int favor_decode_speed,
-                    pin_t got[PIN_N_LEVELS]) {
+                    const int favor_encode_speed, pin_t got[PIN_N_LEVELS]) {
     zxc_cctx* const cctx = zxc_create_cctx();
     zxc_dctx* const dctx = zxc_create_dctx();
     int ok =
         cctx && dctx && zxc_cctx_set_param(cctx, ZXC_C_CHECKSUM, 1) == ZXC_OK &&
         zxc_cctx_set_param(cctx, ZXC_C_FAVOR_DECODE_SPEED,
                            favor_decode_speed ? ZXC_FAVOR_DECODE_SPEED_DEFAULT : 0) == ZXC_OK &&
+        zxc_cctx_set_param(cctx, ZXC_C_FAVOR_ENCODE_SPEED, favor_encode_speed) == ZXC_OK &&
         zxc_cctx_set_dict(cctx, dict, dict_size, dict_huf) == ZXC_OK &&
         zxc_dctx_set_param(dctx, ZXC_D_CHECKSUM, 1) == ZXC_OK &&
         zxc_dctx_set_dict(dctx, dict, dict_size, dict_huf) == ZXC_OK;
@@ -246,13 +266,18 @@ int test_encoder_output_pinned(void) {
     // A mismatch does not stop the dictionary pass: one run prints both tables.
     pin_t got[PIN_N_LEVELS];
     ok = ok && pin_pass(src, comp, cap, back, k_block_sizes,
-                        sizeof(k_block_sizes) / sizeof(k_block_sizes[0]), NULL, 0, NULL, 0, got);
+                        sizeof(k_block_sizes) / sizeof(k_block_sizes[0]), NULL, 0, NULL, 0, 0, got);
     int same = ok && pin_check("k_pinned", k_pinned, got, 1, PIN_N_LEVELS);
 
     // The opt-in split, pinned on its own.
     ok = ok && pin_pass(src, comp, cap, back, k_block_sizes,
-                        sizeof(k_block_sizes) / sizeof(k_block_sizes[0]), NULL, 0, NULL, 1, got);
+                        sizeof(k_block_sizes) / sizeof(k_block_sizes[0]), NULL, 0, NULL, 1, 0, got);
     if (ok) same = pin_check("k_pinned_dspeed", k_pinned_dspeed, got, 1, PIN_N_LEVELS) && same;
+
+    // The encode-speed policy, pinned on its own.
+    ok = ok && pin_pass(src, comp, cap, back, k_block_sizes,
+                        sizeof(k_block_sizes) / sizeof(k_block_sizes[0]), NULL, 0, NULL, 0, 1, got);
+    if (ok) same = pin_check("k_pinned_espeed", k_pinned_espeed, got, 1, PIN_N_LEVELS) && same;
 
 #if TEST_HAS_DICT
     // Trained here: its dict_id is in every archive, so the pin covers the
@@ -273,8 +298,8 @@ int test_encoder_output_pinned(void) {
         printf("  [FAIL] dictionary training (%lld)\n", (long long)dict_size);
         ok = 0;
     }
-    ok = ok &&
-         pin_pass(src, comp, cap, back, k_dict_block_size, 1, dict, (size_t)dict_size, huf, 0, got);
+    ok = ok && pin_pass(src, comp, cap, back, k_dict_block_size, 1, dict, (size_t)dict_size, huf, 0,
+                        0, got);
     if (ok) same = pin_check("k_pinned_dict", k_pinned_dict, got, 1, PIN_N_LEVELS) && same;
 #else
     (void)k_pinned_dict;
@@ -284,12 +309,15 @@ int test_encoder_output_pinned(void) {
     // Last, for the inputs above to keep their bytes.
     for (size_t in = 0; in < PIN_N_INPUTS; in++)
         pin_gen_far(src + in * PIN_INPUT_SIZE, PIN_INPUT_SIZE);
-    ok = ok && pin_pass(src, comp, cap, back, k_block_sizes,
-                        sizeof(k_block_sizes) / sizeof(k_block_sizes[0]), NULL, 0, NULL, 0, got);
-    if (ok)
-        same = pin_check("k_pinned_far", k_pinned_far, got + PIN_FAR_FIRST - 1, PIN_FAR_FIRST,
-                         PIN_FAR_LEVELS) &&
-               same;
+    for (int k = 0; ok && k <= 1; k++) {
+        ok = pin_pass(src, comp, cap, back, k_block_sizes,
+                      sizeof(k_block_sizes) / sizeof(k_block_sizes[0]), NULL, 0, NULL, 0, k, got);
+        if (ok)
+            same = pin_check(k ? "k_pinned_far_espeed" : "k_pinned_far",
+                             k ? k_pinned_far_espeed : k_pinned_far, got + PIN_FAR_FIRST - 1,
+                             PIN_FAR_FIRST, PIN_FAR_LEVELS) &&
+                   same;
+    }
 
     free(src);
     free(comp);

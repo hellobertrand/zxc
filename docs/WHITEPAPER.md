@@ -619,6 +619,7 @@ Peak decode memory drops from *compressed + decompressed* to *decompressed + abo
 *   **Embedded and firmware (3 to 5)**: density on limited flash (kernel, initramfs) with instant-on boot.
 *   **Archival (5 and 6)**: better ratio than LZ4 and far faster retrieval than Zstandard. Level 6 beats LZ4-HC on both axes: 36.28 against 36.75 on silesia, and faster decode on every platform measured (+68 % on Apple Silicon, +26 % on Neoverse-V2, +15 % on Zen 5, +9 % on Zen 3).
 *   **Maximum density (7)**: deep parse (search depth 128), 11-bit codes and Huffman-coded tokens. 33.09 % on silesia, better than `zstd -1` (34.53 %), decoding at 2.2x to 2.9x its speed (5.8 GB/s on Apple M3). It fills the gap between LZ4HC and Zstandard.
+*   **Encode-bound pipelines (3 to 7)**: `ZXC_C_FAVOR_ENCODE_SPEED` trades a little ratio for compression speed without changing the format. It drops the match split at levels 3 to 5 and the lazy step at levels 3 and 4, gives level 5 the rows of level 4 and quarters the optimal parser's search at 6 and 7. On silesia (M3), it compresses 12 % (level 3) to 42 % (level 7) faster for at most 0.5 % larger output, while levels 3 to 5 decode up to 14 % slower.
 *   **Small homogeneous payloads, any level**: a pre-trained dictionary (§5.7) restores the ratio that 4 KB to 128 KB blocks lose (API responses, RPC messages, key-value records, logs, small assets, seekable corpora). One dictionary, trained offline, serves millions of independently decodable payloads at no per-archive cost.
 
 ## 9. Conclusion

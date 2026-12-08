@@ -68,8 +68,15 @@ typedef enum {
     /** Favors decode speed over size at levels 3 to 7, same format. Not a
      *  flag: the value is how much a block may grow for it, in percent, 1 to
      *  @ref ZXC_FAVOR_DECODE_SPEED_MAX, and 1 barely changes anything;
-     *  @ref ZXC_FAVOR_DECODE_SPEED_DEFAULT is the knee. Default 0, off. */
-    ZXC_C_FAVOR_DECODE_SPEED = 6
+     *  @ref ZXC_FAVOR_DECODE_SPEED_DEFAULT is the knee. Default 0, off.
+     *  Exclusive with @ref ZXC_C_FAVOR_ENCODE_SPEED. */
+    ZXC_C_FAVOR_DECODE_SPEED = 6,
+    /** 1 favors encode speed over size at levels 3 to 7, same format: the
+     *  match search does less work, for a block at most a few percent larger,
+     *  and decoding may slow down. Default 0, off. Exclusive with
+     *  @ref ZXC_C_FAVOR_DECODE_SPEED: setting one while the other is non-zero
+     *  is refused. */
+    ZXC_C_FAVOR_ENCODE_SPEED = 7
 } zxc_cparam_t;
 
 /**

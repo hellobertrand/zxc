@@ -194,6 +194,8 @@ typedef struct {
  *      The configured level of compression (trading off speed vs. ratio).
  * @var zxc_stream_ctx_t::split_budget_pct
  *      Growth budget in percent, 0 = off; copied to each worker.
+ * @var zxc_stream_ctx_t::encode_speed
+ *      ZXC_C_FAVOR_ENCODE_SPEED, 1 = on; copied to each worker.
  * @var zxc_stream_ctx_t::chunk_size
  *      The size of each data chunk to be processed.
  * @var zxc_stream_ctx_t::checksum_enabled
@@ -254,6 +256,7 @@ typedef struct {
     int write_idx;
     int compression_level;
     uint8_t split_budget_pct;
+    uint8_t encode_speed;
     size_t chunk_size;
     int checksum_enabled;
     int file_has_checksum;
@@ -543,6 +546,7 @@ static void* zxc_stream_worker(void* arg) {
 
     cctx.compression_level = ctx->compression_level;
     cctx.split_budget_pct = ctx->split_budget_pct;
+    cctx.encode_speed = ctx->encode_speed;
 
     // Per-worker dict buffer for assembling [dict | block_data]
     const size_t dsz = ctx->dict_size;
@@ -1290,6 +1294,7 @@ int64_t zxc_stream_compress(FILE* f_in, FILE* f_out, const zxc_cctx* cfg) {
     const int checksum_enabled = opts ? opts->checksum_enabled : 0;
     const int seekable = opts ? opts->seekable : 0;
     const uint8_t split_budget_pct = opts ? (uint8_t)opts->favor_decode_speed : 0;
+    const uint8_t encode_speed = opts ? (uint8_t)opts->favor_encode_speed : 0;
     const int level = ZXC_OPTS_LEVEL(opts, ZXC_LEVEL_DEFAULT);
     const size_t block_size = ZXC_OPTS_BLOCK_SIZE(opts, ZXC_BLOCK_SIZE_DEFAULT);
     const uint8_t* dict = opts ? (const uint8_t*)opts->dict : NULL;
@@ -1304,6 +1309,7 @@ int64_t zxc_stream_compress(FILE* f_in, FILE* f_out, const zxc_cctx* cfg) {
     ctx->compression_mode = 1;
     ctx->compression_level = level;
     ctx->split_budget_pct = split_budget_pct;
+    ctx->encode_speed = encode_speed;
     ctx->chunk_size = block_size;
     ctx->checksum_enabled = checksum_enabled;
     ctx->file_has_checksum = checksum_enabled;

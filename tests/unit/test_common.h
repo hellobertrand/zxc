@@ -173,6 +173,9 @@ int64_t test_compress_cfg(const void* src, size_t n, void* dst, size_t cap, int 
  * (0 = off); the compressed size or a negative zxc_error_t. */
 int64_t test_compress_decode_speed(const void* src, size_t n, void* dst, size_t cap, int level,
                                    int budget);
+/* The same with ZXC_C_FAVOR_ENCODE_SPEED (0 = off). */
+int64_t test_compress_encode_speed(const void* src, size_t n, void* dst, size_t cap, int level,
+                                   int on);
 
 /* zxc_decompress_dctx() on a throwaway context that verifies the checksums,
  * which the one-shot zxc_decompress() no longer does. */
@@ -186,6 +189,7 @@ int test_buffer_api_scratch_buf(void);
 int test_min_dist_policy(void);
 int test_spl_match_split(void);
 int test_split_budget_pct(void);
+int test_favor_encode_speed_round_trip(void);
 int test_buffer_error_codes(void);
 int test_get_decompressed_size(void);
 int test_frame_info(void);
@@ -219,6 +223,7 @@ int test_context_api_seekable_compress(void);
 int test_cctx_level_raise_reinit(void);
 int test_cctx_param_contract(void);
 int test_cctx_favor_decode_speed(void);
+int test_cctx_favor_encode_speed(void);
 int test_dctx_param_contract(void);
 int test_ctx_dict_copied(void);
 int test_cctx_configured_archives(void);
@@ -240,6 +245,7 @@ int test_static_dctx_inplace(void);
 int test_null_output_decompression(void);
 int test_stream_level_clamp(void);
 int test_stream_favor_decode_speed(void);
+int test_stream_favor_encode_speed(void);
 int test_stream_corrupt_block_header(void);
 int test_stream_dry_run_size(void);
 int test_stream_oversized_dict(void);
