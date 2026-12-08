@@ -523,7 +523,7 @@ const LEVEL_INFO = [
   [4, "Balanced", "General use, a little denser"],
   [5, "Compact", "Embedded and firmware"],
   [6, "Density", "Archives and read-mostly data; beats LZ4HC on both axes"],
-  [7, "Ultra", "When size dominates; smaller than zstd -1, decodes 2.2&times; to 2.9&times; faster"],
+  [7, "Ultra", "When size dominates; smaller than zstd -1, decodes 2.2&times; to 3.3&times; faster"],
 ];
 
 function renderLevels(bench) {
