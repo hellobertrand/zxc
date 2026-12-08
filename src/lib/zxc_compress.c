@@ -2055,10 +2055,18 @@ static ZXC_ALWAYS_INLINE int zxc_dist_ok(const uint32_t cur, const uint32_t idx,
  * it: the offset of the last match, the 8 bytes at ip + 1, and the 8 bytes that
  * straddle the match end.
  *
- * @param[in] lazy_len A match shorter than this is challenged at ip + 1; 0: never.
- * @param[in] end_len  A match shorter than this is challenged from its end; 0: never.
- *
- * Other parameters and return value: see zxc_lz77_lazy_parse_spl_impl().
+ * @param[in,out] ctx            Compression context: hash and chain tables, buffers.
+ * @param[in]     src            Input, prefixed by the dictionary content when one is active.
+ * @param[in]     src_sz         Size of @p src, that prefix included.
+ * @param[in]     epoch_mark     Current epoch, shifted into the slot's epoch bits.
+ * @param[in]     min_offset     Shortest match distance the parser may emit.
+ * @param[in]     lazy_len       A match shorter than this is challenged at ip + 1; 0: never.
+ * @param[in]     end_len        A match shorter than this is challenged from its end; 0: never.
+ * @param[out]    seq_c_out      Number of emitted sequences.
+ * @param[out]    lit_c_out      Number of literal bytes staged.
+ * @param[out]    extras_sz_out  Bytes written to the extras stream.
+ * @param[out]    max_offset_out Widest biased offset emitted.
+ * @return @ref ZXC_OK, or @ref ZXC_ERROR_OVERFLOW; the outputs are set on success only.
  */
 static ZXC_ALWAYS_INLINE int zxc_lz77_dual_parse_spl_impl(
     zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, const size_t src_sz,
