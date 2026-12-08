@@ -74,7 +74,7 @@ typedef enum {
     /** 1 favors encode speed over size at levels 3 to 7, same format: the
      *  match search does less work, for a block at most a few percent larger,
      *  and decoding may slow down. Default 0, off. Exclusive with
-     *  @ref ZXC_C_FAVOR_DECODE_SPEED: setting one while the other is non-zero
+     *  @ref ZXC_C_FAVOR_DECODE_SPEED; setting one while the other is non-zero
      *  is refused. */
     ZXC_C_FAVOR_ENCODE_SPEED = 7
 } zxc_cparam_t;
