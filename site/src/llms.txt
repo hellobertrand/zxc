@@ -5,8 +5,8 @@
 ## When to use it
 
 - Firmware and OTA images, game assets, application bundles, packages, read-heavy storage.
-- Levels 1 to 7, default 3. Levels 1 to 6 decode faster than the LZ4 mode of matching ratio; level 7 is smaller than `zstd -1` and decodes 2.2 to 2.9 times faster.
-- Prefer LZ4 or Zstandard when compression speed matters: levels 6 and 7 compress at about 10 MB/s.
+- Levels 1 to 7, default 3. Levels 1 to 6 decode faster than the LZ4 mode of matching ratio; level 7 is smaller than `zstd -1` and decodes 2.2 to 3.3 times faster.
+- Prefer LZ4 or Zstandard when compression speed matters: levels 6 and 7 compress at 11 to 23 MB/s.
 - Prefer Zstandard when the size decides, for example below 0.4 to 0.6 GB/s of link bandwidth.
 
 ## C API

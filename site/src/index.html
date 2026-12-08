@@ -84,7 +84,7 @@
 
 <p class="note">Size is the compressed size as a percentage of <code>silesia.tar</code>. Speeds are single-threaded on Apple M3 with {{BENCH_TOOL}}. Blocks are 512&nbsp;KB by default; use <code>-B 256K</code> for streaming or memory-constrained targets.</p>
 
-<p><strong>Level 7 fills the gap between LZ4HC and Zstandard.</strong> LZ4HC decodes fast but stops at a lower ratio, and moving to Zstandard means a much lower decoding speed. Level 7 reaches 33.09&nbsp;%, better than <code>zstd -1</code> (34.53&nbsp;%), and decodes 2.2x to almost 3x faster than it, depending on the processor.</p>
+<p><strong>Level 7 fills the gap between LZ4HC and Zstandard.</strong> LZ4HC decodes fast but stops at a lower ratio, and moving to Zstandard means a much lower decoding speed. Level 7 reaches 33.06&nbsp;%, better than <code>zstd -1</code> (34.53&nbsp;%), and decodes 2.2x to 3.3x faster than it, depending on the processor.</p>
 
 <h2 id="benchmarks">Benchmarks</h2>
 
@@ -95,7 +95,7 @@
   <figcaption>Figure 2. Compression ratio of <code>silesia.tar</code> against single-threaded decompression speed (logarithmic scale), on two ARM64 and two x86_64 processors; up and to the right is better. From the <a href="/docs/whitepaper/">whitepaper</a>.</figcaption>
 </figure>
 
-<p>The decoder's speed is paid for at compression time, and on this axis LZ4 and Zstandard are ahead. Levels 1 and 2 still compress at several hundred MB/s; levels 6 and 7 run at about 10&nbsp;MB/s, slower than <code>lz4hc -9</code>, and are meant for data that is compressed once and read many times.</p>
+<p>The decoder's speed is paid for at compression time, and on this axis LZ4 and Zstandard are ahead. Levels 1 and 2 still compress at several hundred MB/s; levels 6 and 7 run at 11 to 23&nbsp;MB/s, slower than <code>lz4hc -9</code>, and are meant for data that is compressed once and read many times.</p>
 
 <figure class="pareto">
   <a href="/assets/figures/bench-pareto-compression.svg"><img src="/assets/figures/bench-pareto-compression.svg" width="960" height="846" alt="Compression ratio against compression speed, on a logarithmic scale, for ZXC, LZ4, Zstandard, LZAV, Snappy and zlib, with the Pareto frontier, one panel per processor: Apple M3, Google Axion, AMD EPYC 9B45 and AMD EPYC 7B13." loading="lazy"></a>
