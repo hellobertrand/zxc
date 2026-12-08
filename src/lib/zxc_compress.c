@@ -2527,7 +2527,7 @@ static int zxc_spl_parse(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, 
         tables = ZXC_LZ_TABLES_DUAL;
         parse = fast ? zxc_lz77_dual_parse_spl_fast : zxc_lz77_dual_parse_spl;
         lzp.split_max = ZXC_LZ_DUAL_SPLIT_MAX;
-    } else if (nochain && level <= ZXC_LEVEL_COMPACT && src_sz >= rp.min_block) {
+    } else if (nochain && level <= ZXC_LEVEL_COMPACT && src_sz >= ZXC_LZ_ROW_MIN_BLOCK) {
         tables = ZXC_LZ_TABLES_ROW;
         if (level == ZXC_LEVEL_BALANCED)
             parse = fast ? zxc_lz77_row_parse_spl_l4_fast : zxc_lz77_row_parse_spl_l4;
