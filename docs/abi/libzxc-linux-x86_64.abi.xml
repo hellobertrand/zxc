@@ -11,6 +11,7 @@
     <elf-symbol name='zxc_compress' type='func-type' binding='global-binding' visibility='default-visibility' is-defined='yes'/>
     <elf-symbol name='zxc_compress_block' type='func-type' binding='global-binding' visibility='default-visibility' is-defined='yes'/>
     <elf-symbol name='zxc_compress_block_bound' type='func-type' binding='global-binding' visibility='default-visibility' is-defined='yes'/>
+    <elf-symbol name='zxc_compress_block_destsize' type='func-type' binding='global-binding' visibility='default-visibility' is-defined='yes'/>
     <elf-symbol name='zxc_compress_bound' type='func-type' binding='global-binding' visibility='default-visibility' is-defined='yes'/>
     <elf-symbol name='zxc_compress_cctx' type='func-type' binding='global-binding' visibility='default-visibility' is-defined='yes'/>
     <elf-symbol name='zxc_cparam_bounds' type='func-type' binding='global-binding' visibility='default-visibility' is-defined='yes'/>
@@ -53,6 +54,7 @@
     <elf-symbol name='zxc_dstream_in_size' type='func-type' binding='global-binding' visibility='default-visibility' is-defined='yes'/>
     <elf-symbol name='zxc_dstream_out_size' type='func-type' binding='global-binding' visibility='default-visibility' is-defined='yes'/>
     <elf-symbol name='zxc_error_name' type='func-type' binding='global-binding' visibility='default-visibility' is-defined='yes'/>
+    <elf-symbol name='zxc_estimate_cctx_memory' type='func-type' binding='global-binding' visibility='default-visibility' is-defined='yes'/>
     <elf-symbol name='zxc_estimate_cctx_size' type='func-type' binding='global-binding' visibility='default-visibility' is-defined='yes'/>
     <elf-symbol name='zxc_frame_info_size' type='func-type' binding='global-binding' visibility='default-visibility' is-defined='yes'/>
     <elf-symbol name='zxc_free_cctx' type='func-type' binding='global-binding' visibility='default-visibility' is-defined='yes'/>
@@ -65,6 +67,7 @@
     <elf-symbol name='zxc_init_static_dctx' type='func-type' binding='global-binding' visibility='default-visibility' is-defined='yes'/>
     <elf-symbol name='zxc_max_level' type='func-type' binding='global-binding' visibility='default-visibility' is-defined='yes'/>
     <elf-symbol name='zxc_min_level' type='func-type' binding='global-binding' visibility='default-visibility' is-defined='yes'/>
+    <elf-symbol name='zxc_requires_dict' type='func-type' binding='global-binding' visibility='default-visibility' is-defined='yes'/>
     <elf-symbol name='zxc_seek_table_size' type='func-type' binding='global-binding' visibility='default-visibility' is-defined='yes'/>
     <elf-symbol name='zxc_seekable_decompress_range' type='func-type' binding='global-binding' visibility='default-visibility' is-defined='yes'/>
     <elf-symbol name='zxc_seekable_decompress_range_mt' type='func-type' binding='global-binding' visibility='default-visibility' is-defined='yes'/>
@@ -183,60 +186,70 @@
     <function-decl name='zxc_frame_info_size' mangled-name='zxc_frame_info_size' filepath='/src/src/lib/zxc_common.c' line='31' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_frame_info_size' hash='e0055d99adb0e173'>
       <return type-id='type-id-12'/>
     </function-decl>
-    <function-decl name='zxc_seek_table_size' mangled-name='zxc_seek_table_size' filepath='/src/src/lib/zxc_common.c' line='717' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_seek_table_size' hash='65e34c706f3f6815'>
-      <parameter type-id='type-id-23' name='num_blocks' filepath='/src/src/lib/zxc_common.c' line='717' column='1'/>
+    <function-decl name='zxc_seek_table_size' mangled-name='zxc_seek_table_size' filepath='/src/src/lib/zxc_common.c' line='758' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_seek_table_size' hash='65e34c706f3f6815'>
+      <parameter type-id='type-id-23' name='num_blocks' filepath='/src/src/lib/zxc_common.c' line='758' column='1'/>
       <return type-id='type-id-12'/>
     </function-decl>
-    <function-decl name='zxc_write_seek_table' mangled-name='zxc_write_seek_table' filepath='/src/src/lib/zxc_common.c' line='772' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_write_seek_table' hash='cd7c49f5ed974f5e'>
-      <parameter type-id='type-id-31' name='dst' filepath='/src/src/lib/zxc_common.c' line='772' column='1'/>
-      <parameter type-id='type-id-19' name='dst_capacity' filepath='/src/src/lib/zxc_common.c' line='772' column='1'/>
-      <parameter type-id='type-id-21' name='comp_sizes' filepath='/src/src/lib/zxc_common.c' line='772' column='1'/>
-      <parameter type-id='type-id-23' name='num_blocks' filepath='/src/src/lib/zxc_common.c' line='773' column='1'/>
+    <function-decl name='zxc_write_seek_table' mangled-name='zxc_write_seek_table' filepath='/src/src/lib/zxc_common.c' line='813' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_write_seek_table' hash='cd7c49f5ed974f5e'>
+      <parameter type-id='type-id-31' name='dst' filepath='/src/src/lib/zxc_common.c' line='813' column='1'/>
+      <parameter type-id='type-id-19' name='dst_capacity' filepath='/src/src/lib/zxc_common.c' line='813' column='1'/>
+      <parameter type-id='type-id-21' name='comp_sizes' filepath='/src/src/lib/zxc_common.c' line='813' column='1'/>
+      <parameter type-id='type-id-23' name='num_blocks' filepath='/src/src/lib/zxc_common.c' line='814' column='1'/>
       <return type-id='type-id-11'/>
     </function-decl>
-    <function-decl name='zxc_compress_bound' mangled-name='zxc_compress_bound' filepath='/src/src/lib/zxc_common.c' line='1015' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_compress_bound' hash='bb74934040ff60e5'>
-      <parameter type-id='type-id-19' name='uncompressed_size' filepath='/src/src/lib/zxc_common.c' line='1055' column='1'/>
+    <function-decl name='zxc_compress_bound' mangled-name='zxc_compress_bound' filepath='/src/src/lib/zxc_common.c' line='1056' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_compress_bound' hash='bb74934040ff60e5'>
+      <parameter type-id='type-id-19' name='uncompressed_size' filepath='/src/src/lib/zxc_common.c' line='1096' column='1'/>
       <return type-id='type-id-12'/>
     </function-decl>
-    <function-decl name='zxc_compress_block_bound' mangled-name='zxc_compress_block_bound' filepath='/src/src/lib/zxc_common.c' line='1034' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_compress_block_bound' hash='bb74934040ff60e5'>
-      <parameter type-id='type-id-19' name='uncompressed_size' filepath='/src/src/lib/zxc_common.c' line='1055' column='1'/>
+    <function-decl name='zxc_compress_block_bound' mangled-name='zxc_compress_block_bound' filepath='/src/src/lib/zxc_common.c' line='1075' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_compress_block_bound' hash='bb74934040ff60e5'>
+      <parameter type-id='type-id-19' name='uncompressed_size' filepath='/src/src/lib/zxc_common.c' line='1096' column='1'/>
       <return type-id='type-id-12'/>
     </function-decl>
-    <function-decl name='zxc_decompress_block_bound' mangled-name='zxc_decompress_block_bound' filepath='/src/src/lib/zxc_common.c' line='1055' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_decompress_block_bound' hash='bb74934040ff60e5'>
-      <parameter type-id='type-id-19' name='uncompressed_size' filepath='/src/src/lib/zxc_common.c' line='1055' column='1'/>
+    <function-decl name='zxc_decompress_block_bound' mangled-name='zxc_decompress_block_bound' filepath='/src/src/lib/zxc_common.c' line='1096' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_decompress_block_bound' hash='bb74934040ff60e5'>
+      <parameter type-id='type-id-19' name='uncompressed_size' filepath='/src/src/lib/zxc_common.c' line='1096' column='1'/>
       <return type-id='type-id-12'/>
     </function-decl>
-    <function-decl name='zxc_estimate_cctx_size' mangled-name='zxc_estimate_cctx_size' filepath='/src/src/lib/zxc_common.c' line='1074' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_estimate_cctx_size' hash='58916a335a4e0270'>
-      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_common.c' line='1074' column='1'/>
-      <parameter type-id='type-id-18' name='level' filepath='/src/src/lib/zxc_common.c' line='1074' column='1'/>
+    <function-decl name='zxc_estimate_cctx_memory' mangled-name='zxc_estimate_cctx_memory' filepath='/src/src/lib/zxc_common.c' line='1105' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_estimate_cctx_memory' hash='d60aa3f5e10bc899'>
+      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_common.c' line='1105' column='1'/>
+      <parameter type-id='type-id-18' name='level' filepath='/src/src/lib/zxc_common.c' line='1105' column='1'/>
+      <parameter type-id='type-id-19' name='dict_size' filepath='/src/src/lib/zxc_common.c' line='1105' column='1'/>
       <return type-id='type-id-12'/>
     </function-decl>
-    <function-decl name='zxc_error_name' mangled-name='zxc_error_name' filepath='/src/src/lib/zxc_common.c' line='1087' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_error_name' hash='20af102126a6fd7a'>
-      <parameter type-id='type-id-18' name='code' filepath='/src/src/lib/zxc_common.c' line='1087' column='1'/>
+    <function-decl name='zxc_estimate_cctx_size' mangled-name='zxc_estimate_cctx_size' filepath='/src/src/lib/zxc_common.c' line='1125' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_estimate_cctx_size' hash='58916a335a4e0270'>
+      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_common.c' line='1125' column='1'/>
+      <parameter type-id='type-id-18' name='level' filepath='/src/src/lib/zxc_common.c' line='1125' column='1'/>
+      <return type-id='type-id-12'/>
+    </function-decl>
+    <function-decl name='zxc_error_name' mangled-name='zxc_error_name' filepath='/src/src/lib/zxc_common.c' line='1136' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_error_name' hash='20af102126a6fd7a'>
+      <parameter type-id='type-id-18' name='code' filepath='/src/src/lib/zxc_common.c' line='1136' column='1'/>
       <return type-id='type-id-17'/>
     </function-decl>
-    <function-decl name='zxc_min_level' mangled-name='zxc_min_level' filepath='/src/src/lib/zxc_common.c' line='1147' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_min_level' hash='388da3fa973fde78'>
+    <function-decl name='zxc_min_level' mangled-name='zxc_min_level' filepath='/src/src/lib/zxc_common.c' line='1196' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_min_level' hash='388da3fa973fde78'>
       <return type-id='type-id-2'/>
     </function-decl>
-    <function-decl name='zxc_max_level' mangled-name='zxc_max_level' filepath='/src/src/lib/zxc_common.c' line='1154' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_max_level' hash='388da3fa973fde78'>
+    <function-decl name='zxc_max_level' mangled-name='zxc_max_level' filepath='/src/src/lib/zxc_common.c' line='1203' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_max_level' hash='388da3fa973fde78'>
       <return type-id='type-id-2'/>
     </function-decl>
-    <function-decl name='zxc_default_level' mangled-name='zxc_default_level' filepath='/src/src/lib/zxc_common.c' line='1161' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_default_level' hash='388da3fa973fde78'>
+    <function-decl name='zxc_default_level' mangled-name='zxc_default_level' filepath='/src/src/lib/zxc_common.c' line='1210' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_default_level' hash='388da3fa973fde78'>
       <return type-id='type-id-2'/>
     </function-decl>
-    <function-decl name='zxc_version_string' mangled-name='zxc_version_string' filepath='/src/src/lib/zxc_common.c' line='1169' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_version_string' hash='53885bde0aa65efe'>
+    <function-decl name='zxc_version_string' mangled-name='zxc_version_string' filepath='/src/src/lib/zxc_common.c' line='1218' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_version_string' hash='53885bde0aa65efe'>
       <return type-id='type-id-17'/>
     </function-decl>
-    <function-decl name='zxc_version_number' mangled-name='zxc_version_number' filepath='/src/src/lib/zxc_common.c' line='1171' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_version_number' hash='2bb88322482ae81c'>
+    <function-decl name='zxc_version_number' mangled-name='zxc_version_number' filepath='/src/src/lib/zxc_common.c' line='1220' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_version_number' hash='2bb88322482ae81c'>
       <return type-id='type-id-5'/>
     </function-decl>
-    <function-decl name='zxc_version_codename' mangled-name='zxc_version_codename' filepath='/src/src/lib/zxc_common.c' line='1173' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_version_codename' hash='53885bde0aa65efe'>
+    <function-decl name='zxc_version_codename' mangled-name='zxc_version_codename' filepath='/src/src/lib/zxc_common.c' line='1222' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_version_codename' hash='53885bde0aa65efe'>
       <return type-id='type-id-17'/>
     </function-decl>
-    <class-decl name='zxc_pivco_tree_t' is-struct='yes' naming-typedef-id='type-id-40' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='814' column='1' id='type-id-43'/>
-    <typedef-decl name='zxc_pivco_tree_t' type-id='type-id-43' filepath='/src/src/lib/zxc_internal.h' line='821' column='1' id='type-id-40'/>
-    <class-decl name='zxc_block_header_t' is-struct='yes' naming-typedef-id='type-id-35' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2176' column='1' id='type-id-44'/>
-    <typedef-decl name='zxc_block_header_t' type-id='type-id-44' filepath='/src/src/lib/zxc_internal.h' line='2182' column='1' id='type-id-35'/>
+    <class-decl name='zxc_pivco_tree_t' is-struct='yes' naming-typedef-id='type-id-40' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='909' column='1' id='type-id-43'/>
+    <typedef-decl name='zxc_pivco_tree_t' type-id='type-id-43' filepath='/src/src/lib/zxc_internal.h' line='916' column='1' id='type-id-40'/>
+    <class-decl name='zxc_block_header_t' is-struct='yes' naming-typedef-id='type-id-35' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2404' column='1' id='type-id-44'/>
+    <typedef-decl name='zxc_block_header_t' type-id='type-id-44' filepath='/src/src/lib/zxc_internal.h' line='2410' column='1' id='type-id-35'/>
+    <function-decl name='malloc' filepath='/usr/include/stdlib.h' line='676' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='malloc' hash='e0055d99adb0e173'>
+      <parameter type-id='type-id-7'/>
+      <return type-id='type-id-33'/>
+    </function-decl>
     <function-decl name='free' filepath='/usr/include/stdlib.h' line='691' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='free' hash='7f32ffea222edbe7'>
       <parameter type-id='type-id-33'/>
       <return type-id='type-id-39'/>
@@ -284,24 +297,24 @@
     <qualified-type-def type-id='type-id-33' restrict='yes' id='type-id-78'/>
     <qualified-type-def type-id='type-id-33' restrict='yes' id='type-id-79'/>
     <qualified-type-def type-id='type-id-33' restrict='yes' id='type-id-80'/>
-    <class-decl name='zxc_pivco_tree_t' is-struct='yes' naming-typedef-id='type-id-66' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='814' column='1' id='type-id-81'/>
-    <class-decl name='zxc_pivco_tree_t' is-struct='yes' naming-typedef-id='type-id-68' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='814' column='1' id='type-id-82'/>
-    <class-decl name='zxc_pivco_tree_t' is-struct='yes' naming-typedef-id='type-id-70' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='814' column='1' id='type-id-83'/>
-    <typedef-decl name='zxc_pivco_tree_t' type-id='type-id-81' filepath='/src/src/lib/zxc_internal.h' line='821' column='1' id='type-id-66'/>
-    <typedef-decl name='zxc_pivco_tree_t' type-id='type-id-82' filepath='/src/src/lib/zxc_internal.h' line='821' column='1' id='type-id-68'/>
-    <typedef-decl name='zxc_pivco_tree_t' type-id='type-id-83' filepath='/src/src/lib/zxc_internal.h' line='821' column='1' id='type-id-70'/>
-    <class-decl name='zxc_gnr_header_t' is-struct='yes' naming-typedef-id='type-id-54' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='1307' column='1' id='type-id-84'/>
-    <class-decl name='zxc_gnr_header_t' is-struct='yes' naming-typedef-id='type-id-56' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='1307' column='1' id='type-id-85'/>
-    <class-decl name='zxc_gnr_header_t' is-struct='yes' naming-typedef-id='type-id-58' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='1307' column='1' id='type-id-86'/>
-    <typedef-decl name='zxc_gnr_header_t' type-id='type-id-84' filepath='/src/src/lib/zxc_internal.h' line='1314' column='1' id='type-id-54'/>
-    <typedef-decl name='zxc_gnr_header_t' type-id='type-id-85' filepath='/src/src/lib/zxc_internal.h' line='1314' column='1' id='type-id-56'/>
-    <typedef-decl name='zxc_gnr_header_t' type-id='type-id-86' filepath='/src/src/lib/zxc_internal.h' line='1314' column='1' id='type-id-58'/>
-    <class-decl name='zxc_block_header_t' is-struct='yes' naming-typedef-id='type-id-45' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2176' column='1' id='type-id-87'/>
-    <class-decl name='zxc_block_header_t' is-struct='yes' naming-typedef-id='type-id-47' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2176' column='1' id='type-id-88'/>
-    <class-decl name='zxc_block_header_t' is-struct='yes' naming-typedef-id='type-id-49' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2176' column='1' id='type-id-89'/>
-    <typedef-decl name='zxc_block_header_t' type-id='type-id-87' filepath='/src/src/lib/zxc_internal.h' line='2182' column='1' id='type-id-45'/>
-    <typedef-decl name='zxc_block_header_t' type-id='type-id-88' filepath='/src/src/lib/zxc_internal.h' line='2182' column='1' id='type-id-47'/>
-    <typedef-decl name='zxc_block_header_t' type-id='type-id-89' filepath='/src/src/lib/zxc_internal.h' line='2182' column='1' id='type-id-49'/>
+    <class-decl name='zxc_pivco_tree_t' is-struct='yes' naming-typedef-id='type-id-66' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='909' column='1' id='type-id-81'/>
+    <class-decl name='zxc_pivco_tree_t' is-struct='yes' naming-typedef-id='type-id-68' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='909' column='1' id='type-id-82'/>
+    <class-decl name='zxc_pivco_tree_t' is-struct='yes' naming-typedef-id='type-id-70' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='909' column='1' id='type-id-83'/>
+    <typedef-decl name='zxc_pivco_tree_t' type-id='type-id-81' filepath='/src/src/lib/zxc_internal.h' line='916' column='1' id='type-id-66'/>
+    <typedef-decl name='zxc_pivco_tree_t' type-id='type-id-82' filepath='/src/src/lib/zxc_internal.h' line='916' column='1' id='type-id-68'/>
+    <typedef-decl name='zxc_pivco_tree_t' type-id='type-id-83' filepath='/src/src/lib/zxc_internal.h' line='916' column='1' id='type-id-70'/>
+    <class-decl name='zxc_gnr_header_t' is-struct='yes' naming-typedef-id='type-id-54' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='1423' column='1' id='type-id-84'/>
+    <class-decl name='zxc_gnr_header_t' is-struct='yes' naming-typedef-id='type-id-56' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='1423' column='1' id='type-id-85'/>
+    <class-decl name='zxc_gnr_header_t' is-struct='yes' naming-typedef-id='type-id-58' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='1423' column='1' id='type-id-86'/>
+    <typedef-decl name='zxc_gnr_header_t' type-id='type-id-84' filepath='/src/src/lib/zxc_internal.h' line='1430' column='1' id='type-id-54'/>
+    <typedef-decl name='zxc_gnr_header_t' type-id='type-id-85' filepath='/src/src/lib/zxc_internal.h' line='1430' column='1' id='type-id-56'/>
+    <typedef-decl name='zxc_gnr_header_t' type-id='type-id-86' filepath='/src/src/lib/zxc_internal.h' line='1430' column='1' id='type-id-58'/>
+    <class-decl name='zxc_block_header_t' is-struct='yes' naming-typedef-id='type-id-45' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2404' column='1' id='type-id-87'/>
+    <class-decl name='zxc_block_header_t' is-struct='yes' naming-typedef-id='type-id-47' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2404' column='1' id='type-id-88'/>
+    <class-decl name='zxc_block_header_t' is-struct='yes' naming-typedef-id='type-id-49' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2404' column='1' id='type-id-89'/>
+    <typedef-decl name='zxc_block_header_t' type-id='type-id-87' filepath='/src/src/lib/zxc_internal.h' line='2410' column='1' id='type-id-45'/>
+    <typedef-decl name='zxc_block_header_t' type-id='type-id-88' filepath='/src/src/lib/zxc_internal.h' line='2410' column='1' id='type-id-47'/>
+    <typedef-decl name='zxc_block_header_t' type-id='type-id-89' filepath='/src/src/lib/zxc_internal.h' line='2410' column='1' id='type-id-49'/>
   </abi-instr>
   <abi-instr address-size='64' path='/src/src/lib/zxc_decompress.c' comp-dir-path='/src/build' language='LANG_C11'>
     <qualified-type-def type-id='type-id-90' const='yes' id='type-id-91'/>
@@ -322,24 +335,24 @@
     <qualified-type-def type-id='type-id-109' restrict='yes' id='type-id-114'/>
     <qualified-type-def type-id='type-id-111' restrict='yes' id='type-id-115'/>
     <qualified-type-def type-id='type-id-113' restrict='yes' id='type-id-116'/>
-    <class-decl name='zxc_pivco_tree_t' is-struct='yes' naming-typedef-id='type-id-90' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='814' column='1' id='type-id-117'/>
-    <class-decl name='zxc_pivco_tree_t' is-struct='yes' naming-typedef-id='type-id-92' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='814' column='1' id='type-id-118'/>
-    <class-decl name='zxc_pivco_tree_t' is-struct='yes' naming-typedef-id='type-id-94' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='814' column='1' id='type-id-119'/>
-    <typedef-decl name='zxc_pivco_tree_t' type-id='type-id-117' filepath='/src/src/lib/zxc_internal.h' line='821' column='1' id='type-id-90'/>
-    <typedef-decl name='zxc_pivco_tree_t' type-id='type-id-118' filepath='/src/src/lib/zxc_internal.h' line='821' column='1' id='type-id-92'/>
-    <typedef-decl name='zxc_pivco_tree_t' type-id='type-id-119' filepath='/src/src/lib/zxc_internal.h' line='821' column='1' id='type-id-94'/>
-    <class-decl name='zxc_gnr_header_t' is-struct='yes' naming-typedef-id='type-id-108' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='1307' column='1' id='type-id-120'/>
-    <class-decl name='zxc_gnr_header_t' is-struct='yes' naming-typedef-id='type-id-110' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='1307' column='1' id='type-id-121'/>
-    <class-decl name='zxc_gnr_header_t' is-struct='yes' naming-typedef-id='type-id-112' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='1307' column='1' id='type-id-122'/>
-    <typedef-decl name='zxc_gnr_header_t' type-id='type-id-120' filepath='/src/src/lib/zxc_internal.h' line='1314' column='1' id='type-id-108'/>
-    <typedef-decl name='zxc_gnr_header_t' type-id='type-id-121' filepath='/src/src/lib/zxc_internal.h' line='1314' column='1' id='type-id-110'/>
-    <typedef-decl name='zxc_gnr_header_t' type-id='type-id-122' filepath='/src/src/lib/zxc_internal.h' line='1314' column='1' id='type-id-112'/>
-    <class-decl name='zxc_cctx_t' is-struct='yes' naming-typedef-id='type-id-102' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='1937' column='1' id='type-id-123'/>
-    <class-decl name='zxc_cctx_t' is-struct='yes' naming-typedef-id='type-id-104' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='1937' column='1' id='type-id-124'/>
-    <class-decl name='zxc_cctx_t' is-struct='yes' naming-typedef-id='type-id-106' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='1937' column='1' id='type-id-125'/>
-    <typedef-decl name='zxc_cctx_t' type-id='type-id-123' filepath='/src/src/lib/zxc_internal.h' line='1996' column='1' id='type-id-102'/>
-    <typedef-decl name='zxc_cctx_t' type-id='type-id-124' filepath='/src/src/lib/zxc_internal.h' line='1996' column='1' id='type-id-104'/>
-    <typedef-decl name='zxc_cctx_t' type-id='type-id-125' filepath='/src/src/lib/zxc_internal.h' line='1996' column='1' id='type-id-106'/>
+    <class-decl name='zxc_pivco_tree_t' is-struct='yes' naming-typedef-id='type-id-90' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='909' column='1' id='type-id-117'/>
+    <class-decl name='zxc_pivco_tree_t' is-struct='yes' naming-typedef-id='type-id-92' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='909' column='1' id='type-id-118'/>
+    <class-decl name='zxc_pivco_tree_t' is-struct='yes' naming-typedef-id='type-id-94' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='909' column='1' id='type-id-119'/>
+    <typedef-decl name='zxc_pivco_tree_t' type-id='type-id-117' filepath='/src/src/lib/zxc_internal.h' line='916' column='1' id='type-id-90'/>
+    <typedef-decl name='zxc_pivco_tree_t' type-id='type-id-118' filepath='/src/src/lib/zxc_internal.h' line='916' column='1' id='type-id-92'/>
+    <typedef-decl name='zxc_pivco_tree_t' type-id='type-id-119' filepath='/src/src/lib/zxc_internal.h' line='916' column='1' id='type-id-94'/>
+    <class-decl name='zxc_gnr_header_t' is-struct='yes' naming-typedef-id='type-id-108' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='1423' column='1' id='type-id-120'/>
+    <class-decl name='zxc_gnr_header_t' is-struct='yes' naming-typedef-id='type-id-110' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='1423' column='1' id='type-id-121'/>
+    <class-decl name='zxc_gnr_header_t' is-struct='yes' naming-typedef-id='type-id-112' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='1423' column='1' id='type-id-122'/>
+    <typedef-decl name='zxc_gnr_header_t' type-id='type-id-120' filepath='/src/src/lib/zxc_internal.h' line='1430' column='1' id='type-id-108'/>
+    <typedef-decl name='zxc_gnr_header_t' type-id='type-id-121' filepath='/src/src/lib/zxc_internal.h' line='1430' column='1' id='type-id-110'/>
+    <typedef-decl name='zxc_gnr_header_t' type-id='type-id-122' filepath='/src/src/lib/zxc_internal.h' line='1430' column='1' id='type-id-112'/>
+    <class-decl name='zxc_cctx_t' is-struct='yes' naming-typedef-id='type-id-102' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2106' column='1' id='type-id-123'/>
+    <class-decl name='zxc_cctx_t' is-struct='yes' naming-typedef-id='type-id-104' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2106' column='1' id='type-id-124'/>
+    <class-decl name='zxc_cctx_t' is-struct='yes' naming-typedef-id='type-id-106' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2106' column='1' id='type-id-125'/>
+    <typedef-decl name='zxc_cctx_t' type-id='type-id-123' filepath='/src/src/lib/zxc_internal.h' line='2175' column='1' id='type-id-102'/>
+    <typedef-decl name='zxc_cctx_t' type-id='type-id-124' filepath='/src/src/lib/zxc_internal.h' line='2175' column='1' id='type-id-104'/>
+    <typedef-decl name='zxc_cctx_t' type-id='type-id-125' filepath='/src/src/lib/zxc_internal.h' line='2175' column='1' id='type-id-106'/>
   </abi-instr>
   <abi-instr address-size='64' path='/src/src/lib/zxc_dict.c' comp-dir-path='/src/build' language='LANG_C11'>
     <pointer-type-def type-id='type-id-19' size-in-bits='64' hash='8d7e925f2a433970' id='type-id-126'/>
@@ -366,7 +379,7 @@
       <return type-id='type-id-13'/>
     </function-decl>
     <function-decl name='zxc_dict_save_bound' mangled-name='zxc_dict_save_bound' filepath='/src/src/lib/zxc_dict.c' line='69' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_dict_save_bound' hash='bb74934040ff60e5'>
-      <parameter type-id='type-id-19' name='uncompressed_size' filepath='/src/src/lib/zxc_common.c' line='1055' column='1'/>
+      <parameter type-id='type-id-19' name='uncompressed_size' filepath='/src/src/lib/zxc_common.c' line='1096' column='1'/>
       <return type-id='type-id-12'/>
     </function-decl>
     <function-decl name='zxc_dict_save' mangled-name='zxc_dict_save' filepath='/src/src/lib/zxc_dict.c' line='79' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_dict_save' hash='93590930de793a36'>
@@ -391,37 +404,33 @@
       <parameter type-id='type-id-19' name='buf_size' filepath='/src/src/lib/zxc_dict.c' line='160' column='1'/>
       <return type-id='type-id-33'/>
     </function-decl>
-    <function-decl name='zxc_dict_train_content' mangled-name='zxc_dict_train_content' filepath='/src/src/lib/zxc_dict.c' line='267' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_dict_train_content' hash='e65c05d01e7de0be'>
-      <parameter type-id='type-id-132' name='samples' filepath='/src/src/lib/zxc_dict.c' line='544' column='1'/>
-      <parameter type-id='type-id-127' name='sample_sizes' filepath='/src/src/lib/zxc_dict.c' line='544' column='1'/>
-      <parameter type-id='type-id-19' name='n_samples' filepath='/src/src/lib/zxc_dict.c' line='545' column='1'/>
-      <parameter type-id='type-id-134' name='zxd_buf' filepath='/src/src/lib/zxc_dict.c' line='545' column='1'/>
-      <parameter type-id='type-id-19' name='zxd_capacity' filepath='/src/src/lib/zxc_dict.c' line='545' column='1'/>
+    <function-decl name='zxc_dict_train_content' mangled-name='zxc_dict_train_content' filepath='/src/src/lib/zxc_dict.c' line='283' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_dict_train_content' hash='e65c05d01e7de0be'>
+      <parameter type-id='type-id-132' name='samples' filepath='/src/src/lib/zxc_dict.c' line='562' column='1'/>
+      <parameter type-id='type-id-127' name='sample_sizes' filepath='/src/src/lib/zxc_dict.c' line='562' column='1'/>
+      <parameter type-id='type-id-19' name='n_samples' filepath='/src/src/lib/zxc_dict.c' line='563' column='1'/>
+      <parameter type-id='type-id-134' name='zxd_buf' filepath='/src/src/lib/zxc_dict.c' line='563' column='1'/>
+      <parameter type-id='type-id-19' name='zxd_capacity' filepath='/src/src/lib/zxc_dict.c' line='563' column='1'/>
       <return type-id='type-id-11'/>
     </function-decl>
-    <function-decl name='zxc_dict_train_huf' mangled-name='zxc_dict_train_huf' filepath='/src/src/lib/zxc_dict.c' line='441' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_dict_train_huf' hash='b829bbdd0fd9f030'>
-      <parameter type-id='type-id-132' name='samples' filepath='/src/src/lib/zxc_dict.c' line='441' column='1'/>
-      <parameter type-id='type-id-127' name='sample_sizes' filepath='/src/src/lib/zxc_dict.c' line='441' column='1'/>
-      <parameter type-id='type-id-19' name='n_samples' filepath='/src/src/lib/zxc_dict.c' line='442' column='1'/>
-      <parameter type-id='type-id-135' name='dict' filepath='/src/src/lib/zxc_dict.c' line='442' column='1'/>
-      <parameter type-id='type-id-19' name='dict_size' filepath='/src/src/lib/zxc_dict.c' line='442' column='1'/>
-      <parameter type-id='type-id-32' name='huf_lengths_out' filepath='/src/src/lib/zxc_dict.c' line='443' column='1'/>
+    <function-decl name='zxc_dict_train_huf' mangled-name='zxc_dict_train_huf' filepath='/src/src/lib/zxc_dict.c' line='458' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_dict_train_huf' hash='b829bbdd0fd9f030'>
+      <parameter type-id='type-id-132' name='samples' filepath='/src/src/lib/zxc_dict.c' line='458' column='1'/>
+      <parameter type-id='type-id-127' name='sample_sizes' filepath='/src/src/lib/zxc_dict.c' line='458' column='1'/>
+      <parameter type-id='type-id-19' name='n_samples' filepath='/src/src/lib/zxc_dict.c' line='459' column='1'/>
+      <parameter type-id='type-id-135' name='dict' filepath='/src/src/lib/zxc_dict.c' line='459' column='1'/>
+      <parameter type-id='type-id-19' name='dict_size' filepath='/src/src/lib/zxc_dict.c' line='459' column='1'/>
+      <parameter type-id='type-id-32' name='huf_lengths_out' filepath='/src/src/lib/zxc_dict.c' line='460' column='1'/>
       <return type-id='type-id-2'/>
     </function-decl>
-    <function-decl name='zxc_dict_train' mangled-name='zxc_dict_train' filepath='/src/src/lib/zxc_dict.c' line='544' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_dict_train' hash='e65c05d01e7de0be'>
-      <parameter type-id='type-id-132' name='samples' filepath='/src/src/lib/zxc_dict.c' line='544' column='1'/>
-      <parameter type-id='type-id-127' name='sample_sizes' filepath='/src/src/lib/zxc_dict.c' line='544' column='1'/>
-      <parameter type-id='type-id-19' name='n_samples' filepath='/src/src/lib/zxc_dict.c' line='545' column='1'/>
-      <parameter type-id='type-id-134' name='zxd_buf' filepath='/src/src/lib/zxc_dict.c' line='545' column='1'/>
-      <parameter type-id='type-id-19' name='zxd_capacity' filepath='/src/src/lib/zxc_dict.c' line='545' column='1'/>
+    <function-decl name='zxc_dict_train' mangled-name='zxc_dict_train' filepath='/src/src/lib/zxc_dict.c' line='562' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_dict_train' hash='e65c05d01e7de0be'>
+      <parameter type-id='type-id-132' name='samples' filepath='/src/src/lib/zxc_dict.c' line='562' column='1'/>
+      <parameter type-id='type-id-127' name='sample_sizes' filepath='/src/src/lib/zxc_dict.c' line='562' column='1'/>
+      <parameter type-id='type-id-19' name='n_samples' filepath='/src/src/lib/zxc_dict.c' line='563' column='1'/>
+      <parameter type-id='type-id-134' name='zxd_buf' filepath='/src/src/lib/zxc_dict.c' line='563' column='1'/>
+      <parameter type-id='type-id-19' name='zxd_capacity' filepath='/src/src/lib/zxc_dict.c' line='563' column='1'/>
       <return type-id='type-id-11'/>
     </function-decl>
-    <class-decl name='zxc_cctx_t' is-struct='yes' naming-typedef-id='type-id-136' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='1937' column='1' id='type-id-139'/>
-    <typedef-decl name='zxc_cctx_t' type-id='type-id-139' filepath='/src/src/lib/zxc_internal.h' line='1996' column='1' id='type-id-136'/>
-    <function-decl name='malloc' filepath='/usr/include/stdlib.h' line='676' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='malloc' hash='e0055d99adb0e173'>
-      <parameter type-id='type-id-7'/>
-      <return type-id='type-id-33'/>
-    </function-decl>
+    <class-decl name='zxc_cctx_t' is-struct='yes' naming-typedef-id='type-id-136' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2106' column='1' id='type-id-139'/>
+    <typedef-decl name='zxc_cctx_t' type-id='type-id-139' filepath='/src/src/lib/zxc_internal.h' line='2175' column='1' id='type-id-136'/>
     <function-decl name='calloc' filepath='/usr/include/stdlib.h' line='679' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='calloc' hash='91495cdf6321a116'>
       <parameter type-id='type-id-7'/>
       <parameter type-id='type-id-7'/>
@@ -429,7 +438,7 @@
     </function-decl>
   </abi-instr>
   <abi-instr address-size='64' path='/src/src/lib/zxc_dispatch.c' comp-dir-path='/src/build' language='LANG_C11'>
-    <enum-decl name='zxc_cparam_t' naming-typedef-id='type-id-140' size-in-bits='32' alignment-in-bits='32' filepath='/src/src/lib/../../include/zxc_opts.h' line='53' column='1' hash='3b126d42ee957504' id='type-id-141'>
+    <enum-decl name='zxc_cparam_t' naming-typedef-id='type-id-140' size-in-bits='32' alignment-in-bits='32' filepath='/src/src/lib/../../include/zxc_opts.h' line='52' column='1' hash='cb4e5956680aec60' id='type-id-141'>
       <underlying-type type-id='type-id-142'/>
       <enumerator name='ZXC_C_LEVEL' value='1'/>
       <enumerator name='ZXC_C_BLOCK_SIZE' value='2'/>
@@ -439,17 +448,17 @@
       <enumerator name='ZXC_C_FAVOR_DECODE_SPEED' value='6'/>
       <enumerator name='ZXC_C_FAVOR_ENCODE_SPEED' value='7'/>
     </enum-decl>
-    <enum-decl name='zxc_dparam_t' naming-typedef-id='type-id-143' size-in-bits='32' alignment-in-bits='32' filepath='/src/src/lib/../../include/zxc_opts.h' line='78' column='1' hash='3677ee15d6f9526e' id='type-id-144'>
+    <enum-decl name='zxc_dparam_t' naming-typedef-id='type-id-143' size-in-bits='32' alignment-in-bits='32' filepath='/src/src/lib/../../include/zxc_opts.h' line='89' column='1' hash='3677ee15d6f9526e' id='type-id-144'>
       <underlying-type type-id='type-id-142'/>
       <enumerator name='ZXC_D_THREADS' value='1'/>
       <enumerator name='ZXC_D_CHECKSUM' value='2'/>
     </enum-decl>
-    <typedef-decl name='zxc_cparam_t' type-id='type-id-141' size-in-bits='32' alignment-in-bits='32' filepath='/src/src/lib/../../include/zxc_opts.h' line='69' column='1' hash='3b126d42ee957504' id='type-id-140'/>
-    <typedef-decl name='zxc_dparam_t' type-id='type-id-144' size-in-bits='32' alignment-in-bits='32' filepath='/src/src/lib/../../include/zxc_opts.h' line='87' column='1' hash='3677ee15d6f9526e' id='type-id-143'/>
-    <typedef-decl name='zxc_progress_callback_t' type-id='type-id-145' size-in-bits='64' filepath='/src/src/lib/../../include/zxc_opts.h' line='40' column='1' hash='fd7a63c0c6c822c4' id='type-id-146'/>
+    <typedef-decl name='zxc_cparam_t' type-id='type-id-141' size-in-bits='32' alignment-in-bits='32' filepath='/src/src/lib/../../include/zxc_opts.h' line='80' column='1' hash='cb4e5956680aec60' id='type-id-140'/>
+    <typedef-decl name='zxc_dparam_t' type-id='type-id-144' size-in-bits='32' alignment-in-bits='32' filepath='/src/src/lib/../../include/zxc_opts.h' line='98' column='1' hash='3677ee15d6f9526e' id='type-id-143'/>
+    <typedef-decl name='zxc_progress_callback_t' type-id='type-id-145' size-in-bits='64' filepath='/src/src/lib/../../include/zxc_opts.h' line='39' column='1' hash='fd7a63c0c6c822c4' id='type-id-146'/>
     <type-decl name='unnamed-enum-underlying-type-32' size-in-bits='32' alignment-in-bits='32' is-anonymous='yes' hash='5181a58e665b3619' id='type-id-142'/>
     <qualified-type-def type-id='type-id-11' const='yes' hash='28a54b28298ecf39' id='type-id-147'/>
-    <qualified-type-def type-id='type-id-140' const='yes' hash='8fb2547803b60ac6' id='type-id-148'/>
+    <qualified-type-def type-id='type-id-140' const='yes' hash='b8c9a2efe2739dc7' id='type-id-148'/>
     <qualified-type-def type-id='type-id-143' const='yes' hash='6860f2e6c77dc3f6' id='type-id-149'/>
     <qualified-type-def type-id='type-id-146' const='yes' hash='910cf40f2b055de8' id='type-id-150'/>
     <pointer-type-def type-id='type-id-11' size-in-bits='64' hash='e24def43c7e4b3b5' id='type-id-151'/>
@@ -478,222 +487,235 @@
     <qualified-type-def type-id='type-id-180' restrict='yes' id='type-id-181'/>
     <pointer-type-def type-id='type-id-182' size-in-bits='64' id='type-id-183'/>
     <pointer-type-def type-id='type-id-163' size-in-bits='64' id='type-id-184'/>
-    <typedef-decl name='zxc_cctx' type-id='type-id-185' filepath='/src/src/lib/../../include/zxc_buffer.h' line='353' column='1' id='type-id-156'/>
-    <typedef-decl name='zxc_dctx' type-id='type-id-186' filepath='/src/src/lib/../../include/zxc_buffer.h' line='355' column='1' id='type-id-163'/>
-    <function-decl name='zxc_decompress_inplace_bound' mangled-name='zxc_decompress_inplace_bound' filepath='/src/src/lib/zxc_dispatch.c' line='790' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_decompress_inplace_bound' hash='bb74934040ff60e5'>
-      <parameter type-id='type-id-33' name='src' filepath='/src/src/lib/zxc_dispatch.c' line='790' column='1'/>
-      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_dispatch.c' line='790' column='1'/>
+    <typedef-decl name='zxc_cctx' type-id='type-id-185' filepath='/src/src/lib/../../include/zxc_buffer.h' line='370' column='1' id='type-id-156'/>
+    <typedef-decl name='zxc_dctx' type-id='type-id-186' filepath='/src/src/lib/../../include/zxc_buffer.h' line='372' column='1' id='type-id-163'/>
+    <function-decl name='zxc_decompress_inplace_bound' mangled-name='zxc_decompress_inplace_bound' filepath='/src/src/lib/zxc_dispatch.c' line='918' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_decompress_inplace_bound' hash='bb74934040ff60e5'>
+      <parameter type-id='type-id-33' name='src' filepath='/src/src/lib/zxc_dispatch.c' line='918' column='1'/>
+      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_dispatch.c' line='918' column='1'/>
       <return type-id='type-id-12'/>
     </function-decl>
-    <function-decl name='zxc_get_decompressed_size' mangled-name='zxc_get_decompressed_size' filepath='/src/src/lib/zxc_dispatch.c' line='844' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_get_decompressed_size' hash='bb74934040ff60e5'>
-      <parameter type-id='type-id-33' name='src' filepath='/src/src/lib/zxc_dispatch.c' line='844' column='1'/>
-      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_dispatch.c' line='844' column='1'/>
+    <function-decl name='zxc_get_decompressed_size' mangled-name='zxc_get_decompressed_size' filepath='/src/src/lib/zxc_dispatch.c' line='972' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_get_decompressed_size' hash='bb74934040ff60e5'>
+      <parameter type-id='type-id-33' name='src' filepath='/src/src/lib/zxc_dispatch.c' line='972' column='1'/>
+      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_dispatch.c' line='972' column='1'/>
       <return type-id='type-id-14'/>
     </function-decl>
-    <function-decl name='zxc_get_dict_id' mangled-name='zxc_get_dict_id' filepath='/src/src/lib/zxc_dispatch.c' line='859' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_get_dict_id' hash='41688c45a47b95ff'>
+    <function-decl name='zxc_get_dict_id' mangled-name='zxc_get_dict_id' filepath='/src/src/lib/zxc_dispatch.c' line='987' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_get_dict_id' hash='41688c45a47b95ff'>
       <parameter type-id='type-id-33' name='buf' filepath='/src/src/lib/zxc_dict.c' line='57' column='1'/>
       <parameter type-id='type-id-19' name='buf_size' filepath='/src/src/lib/zxc_dict.c' line='57' column='1'/>
       <return type-id='type-id-13'/>
     </function-decl>
-    <function-decl name='zxc_get_frame_info' mangled-name='zxc_get_frame_info' filepath='/src/src/lib/zxc_dispatch.c' line='874' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_get_frame_info' hash='549ba6d258d1bebb'>
-      <parameter type-id='type-id-33' name='src' filepath='/src/src/lib/zxc_dispatch.c' line='889' column='1'/>
-      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_dispatch.c' line='889' column='1'/>
-      <parameter type-id='type-id-187' name='info' filepath='/src/src/lib/zxc_dispatch.c' line='889' column='1'/>
-      <parameter type-id='type-id-19' name='info_size' filepath='/src/src/lib/zxc_dispatch.c' line='890' column='1'/>
+    <function-decl name='zxc_requires_dict' mangled-name='zxc_requires_dict' filepath='/src/src/lib/zxc_dispatch.c' line='1002' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_requires_dict' hash='420af5a5d4b5c77a'>
+      <parameter type-id='type-id-33' name='src' filepath='/src/src/lib/zxc_dispatch.c' line='1002' column='1'/>
+      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_dispatch.c' line='1002' column='1'/>
       <return type-id='type-id-2'/>
     </function-decl>
-    <function-decl name='zxc_get_last_frame_info' mangled-name='zxc_get_last_frame_info' filepath='/src/src/lib/zxc_dispatch.c' line='889' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_get_last_frame_info' hash='549ba6d258d1bebb'>
-      <parameter type-id='type-id-33' name='src' filepath='/src/src/lib/zxc_dispatch.c' line='889' column='1'/>
-      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_dispatch.c' line='889' column='1'/>
-      <parameter type-id='type-id-187' name='info' filepath='/src/src/lib/zxc_dispatch.c' line='889' column='1'/>
-      <parameter type-id='type-id-19' name='info_size' filepath='/src/src/lib/zxc_dispatch.c' line='890' column='1'/>
+    <function-decl name='zxc_get_frame_info' mangled-name='zxc_get_frame_info' filepath='/src/src/lib/zxc_dispatch.c' line='1017' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_get_frame_info' hash='549ba6d258d1bebb'>
+      <parameter type-id='type-id-33' name='src' filepath='/src/src/lib/zxc_dispatch.c' line='1032' column='1'/>
+      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_dispatch.c' line='1032' column='1'/>
+      <parameter type-id='type-id-187' name='info' filepath='/src/src/lib/zxc_dispatch.c' line='1032' column='1'/>
+      <parameter type-id='type-id-19' name='info_size' filepath='/src/src/lib/zxc_dispatch.c' line='1033' column='1'/>
       <return type-id='type-id-2'/>
     </function-decl>
-    <function-decl name='zxc_create_cctx' mangled-name='zxc_create_cctx' filepath='/src/src/lib/zxc_dispatch.c' line='1007' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_create_cctx' hash='7f32ffea222edbe7'>
+    <function-decl name='zxc_get_last_frame_info' mangled-name='zxc_get_last_frame_info' filepath='/src/src/lib/zxc_dispatch.c' line='1032' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_get_last_frame_info' hash='549ba6d258d1bebb'>
+      <parameter type-id='type-id-33' name='src' filepath='/src/src/lib/zxc_dispatch.c' line='1032' column='1'/>
+      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_dispatch.c' line='1032' column='1'/>
+      <parameter type-id='type-id-187' name='info' filepath='/src/src/lib/zxc_dispatch.c' line='1032' column='1'/>
+      <parameter type-id='type-id-19' name='info_size' filepath='/src/src/lib/zxc_dispatch.c' line='1033' column='1'/>
+      <return type-id='type-id-2'/>
+    </function-decl>
+    <function-decl name='zxc_create_cctx' mangled-name='zxc_create_cctx' filepath='/src/src/lib/zxc_dispatch.c' line='1178' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_create_cctx' hash='7f32ffea222edbe7'>
       <return type-id='type-id-179'/>
     </function-decl>
-    <function-decl name='zxc_cparam_bounds' mangled-name='zxc_cparam_bounds' filepath='/src/src/lib/zxc_dispatch.c' line='1017' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_cparam_bounds' hash='88b45c8201af1c70'>
-      <parameter type-id='type-id-148' name='param' filepath='/src/src/lib/zxc_dispatch.c' line='1017' column='1'/>
-      <parameter type-id='type-id-151' name='min' filepath='/src/src/lib/zxc_dispatch.c' line='1017' column='1'/>
-      <parameter type-id='type-id-151' name='max' filepath='/src/src/lib/zxc_dispatch.c' line='1017' column='1'/>
+    <function-decl name='zxc_cparam_bounds' mangled-name='zxc_cparam_bounds' filepath='/src/src/lib/zxc_dispatch.c' line='1188' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_cparam_bounds' hash='f9b56f66d91561bd'>
+      <parameter type-id='type-id-148' name='param' filepath='/src/src/lib/zxc_dispatch.c' line='1188' column='1'/>
+      <parameter type-id='type-id-151' name='min' filepath='/src/src/lib/zxc_dispatch.c' line='1188' column='1'/>
+      <parameter type-id='type-id-151' name='max' filepath='/src/src/lib/zxc_dispatch.c' line='1188' column='1'/>
       <return type-id='type-id-2'/>
     </function-decl>
-    <function-decl name='zxc_cctx_set_param' mangled-name='zxc_cctx_set_param' filepath='/src/src/lib/zxc_dispatch.c' line='1052' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_cctx_set_param' hash='cc43281c964ae3df'>
-      <parameter type-id='type-id-179' name='cctx' filepath='/src/src/lib/zxc_dispatch.c' line='1052' column='1'/>
-      <parameter type-id='type-id-148' name='param' filepath='/src/src/lib/zxc_dispatch.c' line='1052' column='1'/>
-      <parameter type-id='type-id-147' name='value' filepath='/src/src/lib/zxc_dispatch.c' line='1052' column='1'/>
+    <function-decl name='zxc_cctx_set_param' mangled-name='zxc_cctx_set_param' filepath='/src/src/lib/zxc_dispatch.c' line='1228' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_cctx_set_param' hash='0443a116b465542b'>
+      <parameter type-id='type-id-179' name='cctx' filepath='/src/src/lib/zxc_dispatch.c' line='1228' column='1'/>
+      <parameter type-id='type-id-148' name='param' filepath='/src/src/lib/zxc_dispatch.c' line='1228' column='1'/>
+      <parameter type-id='type-id-147' name='value' filepath='/src/src/lib/zxc_dispatch.c' line='1228' column='1'/>
       <return type-id='type-id-2'/>
     </function-decl>
-    <function-decl name='zxc_cctx_get_param' mangled-name='zxc_cctx_get_param' filepath='/src/src/lib/zxc_dispatch.c' line='1101' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_cctx_get_param' hash='170e1331457b3b8d'>
-      <parameter type-id='type-id-158' name='cctx' filepath='/src/src/lib/zxc_dispatch.c' line='1101' column='1'/>
-      <parameter type-id='type-id-148' name='param' filepath='/src/src/lib/zxc_dispatch.c' line='1101' column='1'/>
-      <parameter type-id='type-id-151' name='value' filepath='/src/src/lib/zxc_dispatch.c' line='1101' column='1'/>
+    <function-decl name='zxc_cctx_get_param' mangled-name='zxc_cctx_get_param' filepath='/src/src/lib/zxc_dispatch.c' line='1286' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_cctx_get_param' hash='42c2ccaf781ee5a4'>
+      <parameter type-id='type-id-158' name='cctx' filepath='/src/src/lib/zxc_dispatch.c' line='1286' column='1'/>
+      <parameter type-id='type-id-148' name='param' filepath='/src/src/lib/zxc_dispatch.c' line='1286' column='1'/>
+      <parameter type-id='type-id-151' name='value' filepath='/src/src/lib/zxc_dispatch.c' line='1286' column='1'/>
       <return type-id='type-id-2'/>
     </function-decl>
-    <function-decl name='zxc_cctx_set_dict' mangled-name='zxc_cctx_set_dict' filepath='/src/src/lib/zxc_dispatch.c' line='1126' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_cctx_set_dict' hash='420af5a5d4b5c77a'>
-      <parameter type-id='type-id-179' name='cctx' filepath='/src/src/lib/zxc_dispatch.c' line='1126' column='1'/>
-      <parameter type-id='type-id-33' name='dict' filepath='/src/src/lib/zxc_dispatch.c' line='1126' column='1'/>
-      <parameter type-id='type-id-19' name='dict_size' filepath='/src/src/lib/zxc_dispatch.c' line='1126' column='1'/>
-      <parameter type-id='type-id-33' name='dict_huf' filepath='/src/src/lib/zxc_dispatch.c' line='1127' column='1'/>
+    <function-decl name='zxc_cctx_set_dict' mangled-name='zxc_cctx_set_dict' filepath='/src/src/lib/zxc_dispatch.c' line='1317' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_cctx_set_dict' hash='420af5a5d4b5c77a'>
+      <parameter type-id='type-id-179' name='cctx' filepath='/src/src/lib/zxc_dispatch.c' line='1317' column='1'/>
+      <parameter type-id='type-id-33' name='dict' filepath='/src/src/lib/zxc_dispatch.c' line='1317' column='1'/>
+      <parameter type-id='type-id-19' name='dict_size' filepath='/src/src/lib/zxc_dispatch.c' line='1317' column='1'/>
+      <parameter type-id='type-id-33' name='dict_huf' filepath='/src/src/lib/zxc_dispatch.c' line='1318' column='1'/>
       <return type-id='type-id-2'/>
     </function-decl>
-    <function-decl name='zxc_cctx_set_progress' mangled-name='zxc_cctx_set_progress' filepath='/src/src/lib/zxc_dispatch.c' line='1139' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_cctx_set_progress' hash='3f9e7587d8083c64'>
-      <parameter type-id='type-id-179' name='cctx' filepath='/src/src/lib/zxc_dispatch.c' line='1139' column='1'/>
-      <parameter type-id='type-id-150' name='cb' filepath='/src/src/lib/zxc_dispatch.c' line='1139' column='1'/>
-      <parameter type-id='type-id-33' name='user_data' filepath='/src/src/lib/zxc_dispatch.c' line='1139' column='1'/>
+    <function-decl name='zxc_cctx_set_progress' mangled-name='zxc_cctx_set_progress' filepath='/src/src/lib/zxc_dispatch.c' line='1334' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_cctx_set_progress' hash='3f9e7587d8083c64'>
+      <parameter type-id='type-id-179' name='cctx' filepath='/src/src/lib/zxc_dispatch.c' line='1334' column='1'/>
+      <parameter type-id='type-id-150' name='cb' filepath='/src/src/lib/zxc_dispatch.c' line='1334' column='1'/>
+      <parameter type-id='type-id-33' name='user_data' filepath='/src/src/lib/zxc_dispatch.c' line='1334' column='1'/>
       <return type-id='type-id-2'/>
     </function-decl>
-    <function-decl name='zxc_cctx_reset' mangled-name='zxc_cctx_reset' filepath='/src/src/lib/zxc_dispatch.c' line='1146' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_cctx_reset' hash='388da3fa973fde78'>
-      <parameter type-id='type-id-179' name='cctx' filepath='/src/src/lib/zxc_dispatch.c' line='1146' column='1'/>
+    <function-decl name='zxc_cctx_reset' mangled-name='zxc_cctx_reset' filepath='/src/src/lib/zxc_dispatch.c' line='1341' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_cctx_reset' hash='388da3fa973fde78'>
+      <parameter type-id='type-id-179' name='cctx' filepath='/src/src/lib/zxc_dispatch.c' line='1341' column='1'/>
       <return type-id='type-id-2'/>
     </function-decl>
-    <function-decl name='zxc_free_cctx' mangled-name='zxc_free_cctx' filepath='/src/src/lib/zxc_dispatch.c' line='1165' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_free_cctx' hash='7f32ffea222edbe7'>
-      <parameter type-id='type-id-179' name='cctx' filepath='/src/src/lib/zxc_dispatch.c' line='1165' column='1'/>
+    <function-decl name='zxc_free_cctx' mangled-name='zxc_free_cctx' filepath='/src/src/lib/zxc_dispatch.c' line='1360' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_free_cctx' hash='7f32ffea222edbe7'>
+      <parameter type-id='type-id-179' name='cctx' filepath='/src/src/lib/zxc_dispatch.c' line='1360' column='1'/>
       <return type-id='type-id-39'/>
     </function-decl>
-    <function-decl name='zxc_compress_cctx' mangled-name='zxc_compress_cctx' filepath='/src/src/lib/zxc_dispatch.c' line='1300' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_compress_cctx' hash='93590930de793a36'>
-      <parameter type-id='type-id-179' name='cctx' filepath='/src/src/lib/zxc_dispatch.c' line='1799' column='1'/>
-      <parameter type-id='type-id-177' name='src' filepath='/src/src/lib/zxc_dispatch.c' line='1799' column='1'/>
-      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_dispatch.c' line='1799' column='1'/>
-      <parameter type-id='type-id-176' name='dst' filepath='/src/src/lib/zxc_dispatch.c' line='1800' column='1'/>
-      <parameter type-id='type-id-19' name='dst_capacity' filepath='/src/src/lib/zxc_dispatch.c' line='1800' column='1'/>
+    <function-decl name='zxc_compress_cctx' mangled-name='zxc_compress_cctx' filepath='/src/src/lib/zxc_dispatch.c' line='1499' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_compress_cctx' hash='93590930de793a36'>
+      <parameter type-id='type-id-179' name='cctx' filepath='/src/src/lib/zxc_dispatch.c' line='2025' column='1'/>
+      <parameter type-id='type-id-177' name='src' filepath='/src/src/lib/zxc_dispatch.c' line='2025' column='1'/>
+      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_dispatch.c' line='2025' column='1'/>
+      <parameter type-id='type-id-176' name='dst' filepath='/src/src/lib/zxc_dispatch.c' line='2026' column='1'/>
+      <parameter type-id='type-id-19' name='dst_capacity' filepath='/src/src/lib/zxc_dispatch.c' line='2026' column='1'/>
       <return type-id='type-id-11'/>
     </function-decl>
-    <function-decl name='zxc_create_dctx' mangled-name='zxc_create_dctx' filepath='/src/src/lib/zxc_dispatch.c' line='1331' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_create_dctx' hash='7f32ffea222edbe7'>
+    <function-decl name='zxc_create_dctx' mangled-name='zxc_create_dctx' filepath='/src/src/lib/zxc_dispatch.c' line='1530' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_create_dctx' hash='7f32ffea222edbe7'>
       <return type-id='type-id-184'/>
     </function-decl>
-    <function-decl name='zxc_dparam_bounds' mangled-name='zxc_dparam_bounds' filepath='/src/src/lib/zxc_dispatch.c' line='1338' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_dparam_bounds' hash='0947b2c29784ed6c'>
-      <parameter type-id='type-id-149' name='param' filepath='/src/src/lib/zxc_dispatch.c' line='1338' column='1'/>
-      <parameter type-id='type-id-151' name='min' filepath='/src/src/lib/zxc_dispatch.c' line='1338' column='1'/>
-      <parameter type-id='type-id-151' name='max' filepath='/src/src/lib/zxc_dispatch.c' line='1338' column='1'/>
+    <function-decl name='zxc_dparam_bounds' mangled-name='zxc_dparam_bounds' filepath='/src/src/lib/zxc_dispatch.c' line='1537' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_dparam_bounds' hash='0947b2c29784ed6c'>
+      <parameter type-id='type-id-149' name='param' filepath='/src/src/lib/zxc_dispatch.c' line='1537' column='1'/>
+      <parameter type-id='type-id-151' name='min' filepath='/src/src/lib/zxc_dispatch.c' line='1537' column='1'/>
+      <parameter type-id='type-id-151' name='max' filepath='/src/src/lib/zxc_dispatch.c' line='1537' column='1'/>
       <return type-id='type-id-2'/>
     </function-decl>
-    <function-decl name='zxc_dctx_set_param' mangled-name='zxc_dctx_set_param' filepath='/src/src/lib/zxc_dispatch.c' line='1357' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_dctx_set_param' hash='5e6b982655f85343'>
-      <parameter type-id='type-id-184' name='dctx' filepath='/src/src/lib/zxc_dispatch.c' line='1357' column='1'/>
-      <parameter type-id='type-id-149' name='param' filepath='/src/src/lib/zxc_dispatch.c' line='1357' column='1'/>
-      <parameter type-id='type-id-147' name='value' filepath='/src/src/lib/zxc_dispatch.c' line='1357' column='1'/>
+    <function-decl name='zxc_dctx_set_param' mangled-name='zxc_dctx_set_param' filepath='/src/src/lib/zxc_dispatch.c' line='1556' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_dctx_set_param' hash='5e6b982655f85343'>
+      <parameter type-id='type-id-184' name='dctx' filepath='/src/src/lib/zxc_dispatch.c' line='1556' column='1'/>
+      <parameter type-id='type-id-149' name='param' filepath='/src/src/lib/zxc_dispatch.c' line='1556' column='1'/>
+      <parameter type-id='type-id-147' name='value' filepath='/src/src/lib/zxc_dispatch.c' line='1556' column='1'/>
       <return type-id='type-id-2'/>
     </function-decl>
-    <function-decl name='zxc_dctx_get_param' mangled-name='zxc_dctx_get_param' filepath='/src/src/lib/zxc_dispatch.c' line='1376' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_dctx_get_param' hash='67fd90d19f6482ec'>
-      <parameter type-id='type-id-165' name='dctx' filepath='/src/src/lib/zxc_dispatch.c' line='1376' column='1'/>
-      <parameter type-id='type-id-149' name='param' filepath='/src/src/lib/zxc_dispatch.c' line='1376' column='1'/>
-      <parameter type-id='type-id-151' name='value' filepath='/src/src/lib/zxc_dispatch.c' line='1376' column='1'/>
+    <function-decl name='zxc_dctx_get_param' mangled-name='zxc_dctx_get_param' filepath='/src/src/lib/zxc_dispatch.c' line='1575' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_dctx_get_param' hash='67fd90d19f6482ec'>
+      <parameter type-id='type-id-165' name='dctx' filepath='/src/src/lib/zxc_dispatch.c' line='1575' column='1'/>
+      <parameter type-id='type-id-149' name='param' filepath='/src/src/lib/zxc_dispatch.c' line='1575' column='1'/>
+      <parameter type-id='type-id-151' name='value' filepath='/src/src/lib/zxc_dispatch.c' line='1575' column='1'/>
       <return type-id='type-id-2'/>
     </function-decl>
-    <function-decl name='zxc_dctx_set_dict' mangled-name='zxc_dctx_set_dict' filepath='/src/src/lib/zxc_dispatch.c' line='1391' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_dctx_set_dict' hash='420af5a5d4b5c77a'>
-      <parameter type-id='type-id-184' name='dctx' filepath='/src/src/lib/zxc_dispatch.c' line='1391' column='1'/>
-      <parameter type-id='type-id-33' name='dict' filepath='/src/src/lib/zxc_dispatch.c' line='1391' column='1'/>
-      <parameter type-id='type-id-19' name='dict_size' filepath='/src/src/lib/zxc_dispatch.c' line='1391' column='1'/>
-      <parameter type-id='type-id-33' name='dict_huf' filepath='/src/src/lib/zxc_dispatch.c' line='1392' column='1'/>
+    <function-decl name='zxc_dctx_set_dict' mangled-name='zxc_dctx_set_dict' filepath='/src/src/lib/zxc_dispatch.c' line='1590' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_dctx_set_dict' hash='420af5a5d4b5c77a'>
+      <parameter type-id='type-id-184' name='dctx' filepath='/src/src/lib/zxc_dispatch.c' line='1590' column='1'/>
+      <parameter type-id='type-id-33' name='dict' filepath='/src/src/lib/zxc_dispatch.c' line='1590' column='1'/>
+      <parameter type-id='type-id-19' name='dict_size' filepath='/src/src/lib/zxc_dispatch.c' line='1590' column='1'/>
+      <parameter type-id='type-id-33' name='dict_huf' filepath='/src/src/lib/zxc_dispatch.c' line='1591' column='1'/>
       <return type-id='type-id-2'/>
     </function-decl>
-    <function-decl name='zxc_dctx_set_progress' mangled-name='zxc_dctx_set_progress' filepath='/src/src/lib/zxc_dispatch.c' line='1403' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_dctx_set_progress' hash='3f9e7587d8083c64'>
-      <parameter type-id='type-id-184' name='dctx' filepath='/src/src/lib/zxc_dispatch.c' line='1403' column='1'/>
-      <parameter type-id='type-id-150' name='cb' filepath='/src/src/lib/zxc_dispatch.c' line='1403' column='1'/>
-      <parameter type-id='type-id-33' name='user_data' filepath='/src/src/lib/zxc_dispatch.c' line='1403' column='1'/>
+    <function-decl name='zxc_dctx_set_progress' mangled-name='zxc_dctx_set_progress' filepath='/src/src/lib/zxc_dispatch.c' line='1606' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_dctx_set_progress' hash='3f9e7587d8083c64'>
+      <parameter type-id='type-id-184' name='dctx' filepath='/src/src/lib/zxc_dispatch.c' line='1606' column='1'/>
+      <parameter type-id='type-id-150' name='cb' filepath='/src/src/lib/zxc_dispatch.c' line='1606' column='1'/>
+      <parameter type-id='type-id-33' name='user_data' filepath='/src/src/lib/zxc_dispatch.c' line='1606' column='1'/>
       <return type-id='type-id-2'/>
     </function-decl>
-    <function-decl name='zxc_dctx_reset' mangled-name='zxc_dctx_reset' filepath='/src/src/lib/zxc_dispatch.c' line='1410' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_dctx_reset' hash='388da3fa973fde78'>
-      <parameter type-id='type-id-184' name='dctx' filepath='/src/src/lib/zxc_dispatch.c' line='1410' column='1'/>
+    <function-decl name='zxc_dctx_reset' mangled-name='zxc_dctx_reset' filepath='/src/src/lib/zxc_dispatch.c' line='1613' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_dctx_reset' hash='388da3fa973fde78'>
+      <parameter type-id='type-id-184' name='dctx' filepath='/src/src/lib/zxc_dispatch.c' line='1613' column='1'/>
       <return type-id='type-id-2'/>
     </function-decl>
-    <function-decl name='zxc_free_dctx' mangled-name='zxc_free_dctx' filepath='/src/src/lib/zxc_dispatch.c' line='1423' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_free_dctx' hash='7f32ffea222edbe7'>
-      <parameter type-id='type-id-184' name='dctx' filepath='/src/src/lib/zxc_dispatch.c' line='1423' column='1'/>
+    <function-decl name='zxc_free_dctx' mangled-name='zxc_free_dctx' filepath='/src/src/lib/zxc_dispatch.c' line='1626' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_free_dctx' hash='7f32ffea222edbe7'>
+      <parameter type-id='type-id-184' name='dctx' filepath='/src/src/lib/zxc_dispatch.c' line='1626' column='1'/>
       <return type-id='type-id-39'/>
     </function-decl>
-    <function-decl name='zxc_decompress_dctx' mangled-name='zxc_decompress_dctx' filepath='/src/src/lib/zxc_dispatch.c' line='1461' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_decompress_dctx' hash='93590930de793a36'>
-      <parameter type-id='type-id-184' name='dctx' filepath='/src/src/lib/zxc_dispatch.c' line='1974' column='1'/>
-      <parameter type-id='type-id-177' name='src' filepath='/src/src/lib/zxc_dispatch.c' line='1974' column='1'/>
-      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_dispatch.c' line='1974' column='1'/>
-      <parameter type-id='type-id-176' name='dst' filepath='/src/src/lib/zxc_dispatch.c' line='1975' column='1'/>
-      <parameter type-id='type-id-19' name='dst_capacity' filepath='/src/src/lib/zxc_dispatch.c' line='1975' column='1'/>
+    <function-decl name='zxc_decompress_dctx' mangled-name='zxc_decompress_dctx' filepath='/src/src/lib/zxc_dispatch.c' line='1664' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_decompress_dctx' hash='93590930de793a36'>
+      <parameter type-id='type-id-184' name='dctx' filepath='/src/src/lib/zxc_dispatch.c' line='2296' column='1'/>
+      <parameter type-id='type-id-177' name='src' filepath='/src/src/lib/zxc_dispatch.c' line='2296' column='1'/>
+      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_dispatch.c' line='2296' column='1'/>
+      <parameter type-id='type-id-176' name='dst' filepath='/src/src/lib/zxc_dispatch.c' line='2297' column='1'/>
+      <parameter type-id='type-id-19' name='dst_capacity' filepath='/src/src/lib/zxc_dispatch.c' line='2297' column='1'/>
       <return type-id='type-id-11'/>
     </function-decl>
-    <function-decl name='zxc_decompress_inplace_dctx' mangled-name='zxc_decompress_inplace_dctx' filepath='/src/src/lib/zxc_dispatch.c' line='1480' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_decompress_inplace_dctx' hash='93590930de793a36'>
-      <parameter type-id='type-id-184' name='dctx' filepath='/src/src/lib/zxc_dispatch.c' line='1480' column='1'/>
-      <parameter type-id='type-id-33' name='buffer' filepath='/src/src/lib/zxc_dispatch.c' line='1480' column='1'/>
-      <parameter type-id='type-id-19' name='buffer_capacity' filepath='/src/src/lib/zxc_dispatch.c' line='1480' column='1'/>
-      <parameter type-id='type-id-19' name='comp_size' filepath='/src/src/lib/zxc_dispatch.c' line='1481' column='1'/>
+    <function-decl name='zxc_decompress_inplace_dctx' mangled-name='zxc_decompress_inplace_dctx' filepath='/src/src/lib/zxc_dispatch.c' line='1683' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_decompress_inplace_dctx' hash='93590930de793a36'>
+      <parameter type-id='type-id-184' name='dctx' filepath='/src/src/lib/zxc_dispatch.c' line='1683' column='1'/>
+      <parameter type-id='type-id-33' name='buffer' filepath='/src/src/lib/zxc_dispatch.c' line='1683' column='1'/>
+      <parameter type-id='type-id-19' name='buffer_capacity' filepath='/src/src/lib/zxc_dispatch.c' line='1683' column='1'/>
+      <parameter type-id='type-id-19' name='comp_size' filepath='/src/src/lib/zxc_dispatch.c' line='1684' column='1'/>
       <return type-id='type-id-11'/>
     </function-decl>
-    <function-decl name='zxc_compress_block' mangled-name='zxc_compress_block' filepath='/src/src/lib/zxc_dispatch.c' line='1799' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_compress_block' hash='93590930de793a36'>
-      <parameter type-id='type-id-179' name='cctx' filepath='/src/src/lib/zxc_dispatch.c' line='1799' column='1'/>
-      <parameter type-id='type-id-177' name='src' filepath='/src/src/lib/zxc_dispatch.c' line='1799' column='1'/>
-      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_dispatch.c' line='1799' column='1'/>
-      <parameter type-id='type-id-176' name='dst' filepath='/src/src/lib/zxc_dispatch.c' line='1800' column='1'/>
-      <parameter type-id='type-id-19' name='dst_capacity' filepath='/src/src/lib/zxc_dispatch.c' line='1800' column='1'/>
+    <function-decl name='zxc_compress_block' mangled-name='zxc_compress_block' filepath='/src/src/lib/zxc_dispatch.c' line='2025' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_compress_block' hash='93590930de793a36'>
+      <parameter type-id='type-id-179' name='cctx' filepath='/src/src/lib/zxc_dispatch.c' line='2025' column='1'/>
+      <parameter type-id='type-id-177' name='src' filepath='/src/src/lib/zxc_dispatch.c' line='2025' column='1'/>
+      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_dispatch.c' line='2025' column='1'/>
+      <parameter type-id='type-id-176' name='dst' filepath='/src/src/lib/zxc_dispatch.c' line='2026' column='1'/>
+      <parameter type-id='type-id-19' name='dst_capacity' filepath='/src/src/lib/zxc_dispatch.c' line='2026' column='1'/>
       <return type-id='type-id-11'/>
     </function-decl>
-    <function-decl name='zxc_decompress_block' mangled-name='zxc_decompress_block' filepath='/src/src/lib/zxc_dispatch.c' line='1907' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_decompress_block' hash='93590930de793a36'>
-      <parameter type-id='type-id-184' name='dctx' filepath='/src/src/lib/zxc_dispatch.c' line='1974' column='1'/>
-      <parameter type-id='type-id-177' name='src' filepath='/src/src/lib/zxc_dispatch.c' line='1974' column='1'/>
-      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_dispatch.c' line='1974' column='1'/>
-      <parameter type-id='type-id-176' name='dst' filepath='/src/src/lib/zxc_dispatch.c' line='1975' column='1'/>
-      <parameter type-id='type-id-19' name='dst_capacity' filepath='/src/src/lib/zxc_dispatch.c' line='1975' column='1'/>
+    <function-decl name='zxc_compress_block_destsize' mangled-name='zxc_compress_block_destsize' filepath='/src/src/lib/zxc_dispatch.c' line='2086' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_compress_block_destsize' hash='4435faf9103e9477'>
+      <parameter type-id='type-id-179' name='cctx' filepath='/src/src/lib/zxc_dispatch.c' line='2086' column='1'/>
+      <parameter type-id='type-id-177' name='src' filepath='/src/src/lib/zxc_dispatch.c' line='2086' column='1'/>
+      <parameter type-id='type-id-129' name='src_size' filepath='/src/src/lib/zxc_dispatch.c' line='2087' column='1'/>
+      <parameter type-id='type-id-176' name='dst' filepath='/src/src/lib/zxc_dispatch.c' line='2087' column='1'/>
+      <parameter type-id='type-id-19' name='dst_capacity' filepath='/src/src/lib/zxc_dispatch.c' line='2088' column='1'/>
       <return type-id='type-id-11'/>
     </function-decl>
-    <function-decl name='zxc_decompress_block_safe' mangled-name='zxc_decompress_block_safe' filepath='/src/src/lib/zxc_dispatch.c' line='1974' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_decompress_block_safe' hash='93590930de793a36'>
-      <parameter type-id='type-id-184' name='dctx' filepath='/src/src/lib/zxc_dispatch.c' line='1974' column='1'/>
-      <parameter type-id='type-id-177' name='src' filepath='/src/src/lib/zxc_dispatch.c' line='1974' column='1'/>
-      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_dispatch.c' line='1974' column='1'/>
-      <parameter type-id='type-id-176' name='dst' filepath='/src/src/lib/zxc_dispatch.c' line='1975' column='1'/>
-      <parameter type-id='type-id-19' name='dst_capacity' filepath='/src/src/lib/zxc_dispatch.c' line='1975' column='1'/>
+    <function-decl name='zxc_decompress_block' mangled-name='zxc_decompress_block' filepath='/src/src/lib/zxc_dispatch.c' line='2226' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_decompress_block' hash='93590930de793a36'>
+      <parameter type-id='type-id-184' name='dctx' filepath='/src/src/lib/zxc_dispatch.c' line='2296' column='1'/>
+      <parameter type-id='type-id-177' name='src' filepath='/src/src/lib/zxc_dispatch.c' line='2296' column='1'/>
+      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_dispatch.c' line='2296' column='1'/>
+      <parameter type-id='type-id-176' name='dst' filepath='/src/src/lib/zxc_dispatch.c' line='2297' column='1'/>
+      <parameter type-id='type-id-19' name='dst_capacity' filepath='/src/src/lib/zxc_dispatch.c' line='2297' column='1'/>
       <return type-id='type-id-11'/>
     </function-decl>
-    <function-decl name='zxc_static_cctx_workspace_size' mangled-name='zxc_static_cctx_workspace_size' filepath='/src/src/lib/zxc_dispatch.c' line='2030' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_static_cctx_workspace_size' hash='58916a335a4e0270'>
-      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_common.c' line='1074' column='1'/>
-      <parameter type-id='type-id-18' name='level' filepath='/src/src/lib/zxc_common.c' line='1074' column='1'/>
+    <function-decl name='zxc_decompress_block_safe' mangled-name='zxc_decompress_block_safe' filepath='/src/src/lib/zxc_dispatch.c' line='2296' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_decompress_block_safe' hash='93590930de793a36'>
+      <parameter type-id='type-id-184' name='dctx' filepath='/src/src/lib/zxc_dispatch.c' line='2296' column='1'/>
+      <parameter type-id='type-id-177' name='src' filepath='/src/src/lib/zxc_dispatch.c' line='2296' column='1'/>
+      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_dispatch.c' line='2296' column='1'/>
+      <parameter type-id='type-id-176' name='dst' filepath='/src/src/lib/zxc_dispatch.c' line='2297' column='1'/>
+      <parameter type-id='type-id-19' name='dst_capacity' filepath='/src/src/lib/zxc_dispatch.c' line='2297' column='1'/>
+      <return type-id='type-id-11'/>
+    </function-decl>
+    <function-decl name='zxc_static_cctx_workspace_size' mangled-name='zxc_static_cctx_workspace_size' filepath='/src/src/lib/zxc_dispatch.c' line='2352' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_static_cctx_workspace_size' hash='58916a335a4e0270'>
+      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_common.c' line='1125' column='1'/>
+      <parameter type-id='type-id-18' name='level' filepath='/src/src/lib/zxc_common.c' line='1125' column='1'/>
       <return type-id='type-id-12'/>
     </function-decl>
-    <function-decl name='zxc_init_static_cctx' mangled-name='zxc_init_static_cctx' filepath='/src/src/lib/zxc_dispatch.c' line='2038' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_init_static_cctx' hash='05287a8074cfba71'>
-      <parameter type-id='type-id-176' name='workspace' filepath='/src/src/lib/zxc_dispatch.c' line='2038' column='1'/>
-      <parameter type-id='type-id-19' name='workspace_size' filepath='/src/src/lib/zxc_dispatch.c' line='2038' column='1'/>
-      <parameter type-id='type-id-19' name='block_size' filepath='/src/src/lib/zxc_dispatch.c' line='2039' column='1'/>
-      <parameter type-id='type-id-18' name='level' filepath='/src/src/lib/zxc_dispatch.c' line='2039' column='1'/>
+    <function-decl name='zxc_init_static_cctx' mangled-name='zxc_init_static_cctx' filepath='/src/src/lib/zxc_dispatch.c' line='2360' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_init_static_cctx' hash='05287a8074cfba71'>
+      <parameter type-id='type-id-176' name='workspace' filepath='/src/src/lib/zxc_dispatch.c' line='2360' column='1'/>
+      <parameter type-id='type-id-19' name='workspace_size' filepath='/src/src/lib/zxc_dispatch.c' line='2360' column='1'/>
+      <parameter type-id='type-id-19' name='block_size' filepath='/src/src/lib/zxc_dispatch.c' line='2361' column='1'/>
+      <parameter type-id='type-id-18' name='level' filepath='/src/src/lib/zxc_dispatch.c' line='2361' column='1'/>
       <return type-id='type-id-179'/>
     </function-decl>
-    <function-decl name='zxc_static_dctx_workspace_size' mangled-name='zxc_static_dctx_workspace_size' filepath='/src/src/lib/zxc_dispatch.c' line='2073' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_static_dctx_workspace_size' hash='bb74934040ff60e5'>
-      <parameter type-id='type-id-19' name='uncompressed_size' filepath='/src/src/lib/zxc_common.c' line='1055' column='1'/>
+    <function-decl name='zxc_static_dctx_workspace_size' mangled-name='zxc_static_dctx_workspace_size' filepath='/src/src/lib/zxc_dispatch.c' line='2395' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_static_dctx_workspace_size' hash='bb74934040ff60e5'>
+      <parameter type-id='type-id-19' name='uncompressed_size' filepath='/src/src/lib/zxc_common.c' line='1096' column='1'/>
       <return type-id='type-id-12'/>
     </function-decl>
-    <function-decl name='zxc_init_static_dctx' mangled-name='zxc_init_static_dctx' filepath='/src/src/lib/zxc_dispatch.c' line='2080' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_init_static_dctx' hash='d505d1eead97dedc'>
-      <parameter type-id='type-id-176' name='workspace' filepath='/src/src/lib/zxc_dispatch.c' line='2080' column='1'/>
-      <parameter type-id='type-id-19' name='workspace_size' filepath='/src/src/lib/zxc_dispatch.c' line='2080' column='1'/>
-      <parameter type-id='type-id-19' name='block_size' filepath='/src/src/lib/zxc_dispatch.c' line='2081' column='1'/>
+    <function-decl name='zxc_init_static_dctx' mangled-name='zxc_init_static_dctx' filepath='/src/src/lib/zxc_dispatch.c' line='2402' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_init_static_dctx' hash='d505d1eead97dedc'>
+      <parameter type-id='type-id-176' name='workspace' filepath='/src/src/lib/zxc_dispatch.c' line='2402' column='1'/>
+      <parameter type-id='type-id-19' name='workspace_size' filepath='/src/src/lib/zxc_dispatch.c' line='2402' column='1'/>
+      <parameter type-id='type-id-19' name='block_size' filepath='/src/src/lib/zxc_dispatch.c' line='2403' column='1'/>
       <return type-id='type-id-184'/>
     </function-decl>
-    <function-decl name='zxc_compress' mangled-name='zxc_compress' filepath='/src/src/lib/zxc_dispatch.c' line='2115' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_compress' hash='d3363d5502ff58a3'>
-      <parameter type-id='type-id-177' name='src' filepath='/src/src/lib/zxc_dispatch.c' line='2115' column='1'/>
-      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_dispatch.c' line='2115' column='1'/>
-      <parameter type-id='type-id-176' name='dst' filepath='/src/src/lib/zxc_dispatch.c' line='2115' column='1'/>
-      <parameter type-id='type-id-19' name='dst_capacity' filepath='/src/src/lib/zxc_dispatch.c' line='2116' column='1'/>
-      <parameter type-id='type-id-18' name='level' filepath='/src/src/lib/zxc_dispatch.c' line='2116' column='1'/>
+    <function-decl name='zxc_compress' mangled-name='zxc_compress' filepath='/src/src/lib/zxc_dispatch.c' line='2437' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_compress' hash='d3363d5502ff58a3'>
+      <parameter type-id='type-id-177' name='src' filepath='/src/src/lib/zxc_dispatch.c' line='2437' column='1'/>
+      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_dispatch.c' line='2437' column='1'/>
+      <parameter type-id='type-id-176' name='dst' filepath='/src/src/lib/zxc_dispatch.c' line='2437' column='1'/>
+      <parameter type-id='type-id-19' name='dst_capacity' filepath='/src/src/lib/zxc_dispatch.c' line='2438' column='1'/>
+      <parameter type-id='type-id-18' name='level' filepath='/src/src/lib/zxc_dispatch.c' line='2438' column='1'/>
       <return type-id='type-id-11'/>
     </function-decl>
-    <function-decl name='zxc_decompress' mangled-name='zxc_decompress' filepath='/src/src/lib/zxc_dispatch.c' line='2137' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_decompress' hash='93590930de793a36'>
-      <parameter type-id='type-id-177' name='src' filepath='/src/src/lib/zxc_dispatch.c' line='2137' column='1'/>
-      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_dispatch.c' line='2137' column='1'/>
-      <parameter type-id='type-id-176' name='dst' filepath='/src/src/lib/zxc_dispatch.c' line='2137' column='1'/>
-      <parameter type-id='type-id-19' name='dst_capacity' filepath='/src/src/lib/zxc_dispatch.c' line='2138' column='1'/>
+    <function-decl name='zxc_decompress' mangled-name='zxc_decompress' filepath='/src/src/lib/zxc_dispatch.c' line='2459' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_decompress' hash='93590930de793a36'>
+      <parameter type-id='type-id-177' name='src' filepath='/src/src/lib/zxc_dispatch.c' line='2459' column='1'/>
+      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_dispatch.c' line='2459' column='1'/>
+      <parameter type-id='type-id-176' name='dst' filepath='/src/src/lib/zxc_dispatch.c' line='2459' column='1'/>
+      <parameter type-id='type-id-19' name='dst_capacity' filepath='/src/src/lib/zxc_dispatch.c' line='2460' column='1'/>
       <return type-id='type-id-11'/>
     </function-decl>
-    <function-decl name='zxc_decompress_inplace' mangled-name='zxc_decompress_inplace' filepath='/src/src/lib/zxc_dispatch.c' line='2154' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_decompress_inplace' hash='93590930de793a36'>
-      <parameter type-id='type-id-33' name='buffer' filepath='/src/src/lib/zxc_dispatch.c' line='2154' column='1'/>
-      <parameter type-id='type-id-19' name='buffer_capacity' filepath='/src/src/lib/zxc_dispatch.c' line='2154' column='1'/>
-      <parameter type-id='type-id-19' name='comp_size' filepath='/src/src/lib/zxc_dispatch.c' line='2154' column='1'/>
+    <function-decl name='zxc_decompress_inplace' mangled-name='zxc_decompress_inplace' filepath='/src/src/lib/zxc_dispatch.c' line='2476' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_decompress_inplace' hash='93590930de793a36'>
+      <parameter type-id='type-id-33' name='buffer' filepath='/src/src/lib/zxc_dispatch.c' line='2476' column='1'/>
+      <parameter type-id='type-id-19' name='buffer_capacity' filepath='/src/src/lib/zxc_dispatch.c' line='2476' column='1'/>
+      <parameter type-id='type-id-19' name='comp_size' filepath='/src/src/lib/zxc_dispatch.c' line='2476' column='1'/>
       <return type-id='type-id-11'/>
     </function-decl>
-    <class-decl name='zxc_pivco_tree_t' is-struct='yes' naming-typedef-id='type-id-169' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='814' column='1' id='type-id-188'/>
-    <typedef-decl name='zxc_pivco_tree_t' type-id='type-id-188' filepath='/src/src/lib/zxc_internal.h' line='821' column='1' id='type-id-169'/>
-    <class-decl name='zxc_cctx_t' is-struct='yes' naming-typedef-id='type-id-159' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='1937' column='1' id='type-id-189'/>
-    <typedef-decl name='zxc_cctx_t' type-id='type-id-189' filepath='/src/src/lib/zxc_internal.h' line='1996' column='1' id='type-id-159'/>
-    <class-decl name='zxc_block_header_t' is-struct='yes' naming-typedef-id='type-id-153' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2176' column='1' id='type-id-190'/>
-    <typedef-decl name='zxc_block_header_t' type-id='type-id-190' filepath='/src/src/lib/zxc_internal.h' line='2182' column='1' id='type-id-153'/>
-    <typedef-decl name='zxc_scan_src_t' type-id='type-id-191' filepath='/src/src/lib/zxc_internal.h' line='2253' column='1' id='type-id-173'/>
-    <class-decl name='zxc_container_info_t' is-struct='yes' naming-typedef-id='type-id-182' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2262' column='1' id='type-id-192'/>
-    <typedef-decl name='zxc_container_info_t' type-id='type-id-192' filepath='/src/src/lib/zxc_internal.h' line='2267' column='1' id='type-id-182'/>
-    <class-decl name='zxc_footer_layout_t' is-struct='yes' naming-typedef-id='type-id-166' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2367' column='1' id='type-id-193'/>
-    <typedef-decl name='zxc_footer_layout_t' type-id='type-id-193' filepath='/src/src/lib/zxc_internal.h' line='2373' column='1' id='type-id-166'/>
+    <class-decl name='zxc_pivco_tree_t' is-struct='yes' naming-typedef-id='type-id-169' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='909' column='1' id='type-id-188'/>
+    <typedef-decl name='zxc_pivco_tree_t' type-id='type-id-188' filepath='/src/src/lib/zxc_internal.h' line='916' column='1' id='type-id-169'/>
+    <class-decl name='zxc_cctx_t' is-struct='yes' naming-typedef-id='type-id-159' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2106' column='1' id='type-id-189'/>
+    <typedef-decl name='zxc_cctx_t' type-id='type-id-189' filepath='/src/src/lib/zxc_internal.h' line='2175' column='1' id='type-id-159'/>
+    <class-decl name='zxc_block_header_t' is-struct='yes' naming-typedef-id='type-id-153' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2404' column='1' id='type-id-190'/>
+    <typedef-decl name='zxc_block_header_t' type-id='type-id-190' filepath='/src/src/lib/zxc_internal.h' line='2410' column='1' id='type-id-153'/>
+    <typedef-decl name='zxc_scan_src_t' type-id='type-id-191' filepath='/src/src/lib/zxc_internal.h' line='2486' column='1' id='type-id-173'/>
+    <class-decl name='zxc_container_info_t' is-struct='yes' naming-typedef-id='type-id-182' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2495' column='1' id='type-id-192'/>
+    <typedef-decl name='zxc_container_info_t' type-id='type-id-192' filepath='/src/src/lib/zxc_internal.h' line='2499' column='1' id='type-id-182'/>
+    <class-decl name='zxc_footer_layout_t' is-struct='yes' naming-typedef-id='type-id-166' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2600' column='1' id='type-id-193'/>
+    <typedef-decl name='zxc_footer_layout_t' type-id='type-id-193' filepath='/src/src/lib/zxc_internal.h' line='2606' column='1' id='type-id-166'/>
     <function-type size-in-bits='64' hash='91495cdf6321a116' id='type-id-152'>
       <parameter type-id='type-id-14'/>
       <parameter type-id='type-id-14'/>
@@ -939,30 +961,30 @@
         <var-decl name='tv_nsec' type-id='type-id-194' visibility='default' filepath='/usr/include/x86_64-linux-gnu/bits/types/struct_timespec.h' line='21' column='1'/>
       </data-member>
     </class-decl>
-    <class-decl name='zxc_frame_info_t' is-struct='yes' naming-typedef-id='type-id-241' visibility='default' size-in-bits='320' filepath='/src/src/lib/../../include/zxc_buffer.h' line='258' column='1' hash='0e4b2b9c553ac765' id='type-id-242'>
+    <class-decl name='zxc_frame_info_t' is-struct='yes' naming-typedef-id='type-id-241' visibility='default' size-in-bits='320' filepath='/src/src/lib/../../include/zxc_buffer.h' line='275' column='1' hash='0e4b2b9c553ac765' id='type-id-242'>
       <data-member access='public' layout-offset-in-bits='0'>
-        <var-decl name='decompressed_size' type-id='type-id-14' visibility='default' filepath='/src/src/lib/../../include/zxc_buffer.h' line='259' column='1'/>
+        <var-decl name='decompressed_size' type-id='type-id-14' visibility='default' filepath='/src/src/lib/../../include/zxc_buffer.h' line='276' column='1'/>
       </data-member>
       <data-member access='public' layout-offset-in-bits='64'>
-        <var-decl name='compressed_size' type-id='type-id-14' visibility='default' filepath='/src/src/lib/../../include/zxc_buffer.h' line='260' column='1'/>
+        <var-decl name='compressed_size' type-id='type-id-14' visibility='default' filepath='/src/src/lib/../../include/zxc_buffer.h' line='277' column='1'/>
       </data-member>
       <data-member access='public' layout-offset-in-bits='128'>
-        <var-decl name='digest' type-id='type-id-14' visibility='default' filepath='/src/src/lib/../../include/zxc_buffer.h' line='261' column='1'/>
+        <var-decl name='digest' type-id='type-id-14' visibility='default' filepath='/src/src/lib/../../include/zxc_buffer.h' line='278' column='1'/>
       </data-member>
       <data-member access='public' layout-offset-in-bits='192'>
-        <var-decl name='block_size' type-id='type-id-12' visibility='default' filepath='/src/src/lib/../../include/zxc_buffer.h' line='262' column='1'/>
+        <var-decl name='block_size' type-id='type-id-12' visibility='default' filepath='/src/src/lib/../../include/zxc_buffer.h' line='279' column='1'/>
       </data-member>
       <data-member access='public' layout-offset-in-bits='256'>
-        <var-decl name='dict_id' type-id='type-id-13' visibility='default' filepath='/src/src/lib/../../include/zxc_buffer.h' line='263' column='1'/>
+        <var-decl name='dict_id' type-id='type-id-13' visibility='default' filepath='/src/src/lib/../../include/zxc_buffer.h' line='280' column='1'/>
       </data-member>
       <data-member access='public' layout-offset-in-bits='288'>
-        <var-decl name='format_version' type-id='type-id-15' visibility='default' filepath='/src/src/lib/../../include/zxc_buffer.h' line='264' column='1'/>
+        <var-decl name='format_version' type-id='type-id-15' visibility='default' filepath='/src/src/lib/../../include/zxc_buffer.h' line='281' column='1'/>
       </data-member>
       <data-member access='public' layout-offset-in-bits='296'>
-        <var-decl name='has_checksum' type-id='type-id-15' visibility='default' filepath='/src/src/lib/../../include/zxc_buffer.h' line='265' column='1'/>
+        <var-decl name='has_checksum' type-id='type-id-15' visibility='default' filepath='/src/src/lib/../../include/zxc_buffer.h' line='282' column='1'/>
       </data-member>
       <data-member access='public' layout-offset-in-bits='304'>
-        <var-decl name='has_seek_table' type-id='type-id-15' visibility='default' filepath='/src/src/lib/../../include/zxc_buffer.h' line='266' column='1'/>
+        <var-decl name='has_seek_table' type-id='type-id-15' visibility='default' filepath='/src/src/lib/../../include/zxc_buffer.h' line='283' column='1'/>
       </data-member>
     </class-decl>
     <class-decl name='zxc_reader_t' is-struct='yes' naming-typedef-id='type-id-243' visibility='default' size-in-bits='192' filepath='/src/src/lib/../../include/zxc_seekable.h' line='122' column='1' hash='c7be64ce5b77103d' id='type-id-244'>
@@ -1008,7 +1030,7 @@
     <typedef-decl name='pthread_mutexattr_t' type-id='type-id-259' size-in-bits='32' filepath='/usr/include/x86_64-linux-gnu/bits/pthreadtypes.h' line='36' column='1' id='type-id-260'/>
     <typedef-decl name='pthread_t' type-id='type-id-7' size-in-bits='64' filepath='/usr/include/x86_64-linux-gnu/bits/pthreadtypes.h' line='27' column='1' hash='8fdc5eea2983a729' id='type-id-261'/>
     <typedef-decl name='ssize_t' type-id='type-id-250' size-in-bits='64' filepath='/usr/include/stdio.h' line='82' column='1' hash='b119fe0931d2ee10' id='type-id-262'/>
-    <typedef-decl name='zxc_frame_info_t' type-id='type-id-242' size-in-bits='320' filepath='/src/src/lib/../../include/zxc_buffer.h' line='267' column='1' id='type-id-241'/>
+    <typedef-decl name='zxc_frame_info_t' type-id='type-id-242' size-in-bits='320' filepath='/src/src/lib/../../include/zxc_buffer.h' line='284' column='1' id='type-id-241'/>
     <typedef-decl name='zxc_reader_t' type-id='type-id-244' size-in-bits='192' filepath='/src/src/lib/../../include/zxc_seekable.h' line='141' column='1' id='type-id-243'/>
     <union-decl name='__atomic_wide_counter' naming-typedef-id='type-id-224' visibility='default' size-in-bits='64' filepath='/usr/include/x86_64-linux-gnu/bits/atomic_wide_counter.h' line='25' column='1' hash='2a784d7816fb6e59' id='type-id-249'>
       <data-member access='public'>
@@ -1129,56 +1151,56 @@
     <qualified-type-def type-id='type-id-319' restrict='yes' id='type-id-320'/>
     <pointer-type-def type-id='type-id-321' size-in-bits='64' id='type-id-322'/>
     <pointer-type-def type-id='type-id-323' size-in-bits='64' id='type-id-324'/>
-    <typedef-decl name='zxc_cctx' type-id='type-id-185' filepath='/src/src/lib/../../include/zxc_buffer.h' line='353' column='1' id='type-id-294'/>
-    <typedef-decl name='zxc_dctx' type-id='type-id-186' filepath='/src/src/lib/../../include/zxc_buffer.h' line='355' column='1' id='type-id-304'/>
+    <typedef-decl name='zxc_cctx' type-id='type-id-185' filepath='/src/src/lib/../../include/zxc_buffer.h' line='370' column='1' id='type-id-294'/>
+    <typedef-decl name='zxc_dctx' type-id='type-id-186' filepath='/src/src/lib/../../include/zxc_buffer.h' line='372' column='1' id='type-id-304'/>
     <typedef-decl name='zxc_seekable' type-id='type-id-316' filepath='/src/src/lib/../../include/zxc_seekable.h' line='90' column='1' id='type-id-323'/>
-    <function-decl name='zxc_stream_compress' mangled-name='zxc_stream_compress' filepath='/src/src/lib/zxc_driver.c' line='1233' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_stream_compress' hash='4ac4475ddca6ad85'>
-      <parameter type-id='type-id-265' name='f_in' filepath='/src/src/lib/zxc_driver.c' line='1233' column='1'/>
-      <parameter type-id='type-id-265' name='f_out' filepath='/src/src/lib/zxc_driver.c' line='1233' column='1'/>
-      <parameter type-id='type-id-296' name='cfg' filepath='/src/src/lib/zxc_driver.c' line='1233' column='1'/>
+    <function-decl name='zxc_stream_compress' mangled-name='zxc_stream_compress' filepath='/src/src/lib/zxc_driver.c' line='1289' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_stream_compress' hash='4ac4475ddca6ad85'>
+      <parameter type-id='type-id-265' name='f_in' filepath='/src/src/lib/zxc_driver.c' line='1289' column='1'/>
+      <parameter type-id='type-id-265' name='f_out' filepath='/src/src/lib/zxc_driver.c' line='1289' column='1'/>
+      <parameter type-id='type-id-296' name='cfg' filepath='/src/src/lib/zxc_driver.c' line='1289' column='1'/>
       <return type-id='type-id-11'/>
     </function-decl>
-    <function-decl name='zxc_stream_decompress' mangled-name='zxc_stream_decompress' filepath='/src/src/lib/zxc_driver.c' line='1315' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_stream_decompress' hash='4ac4475ddca6ad85'>
-      <parameter type-id='type-id-265' name='f_in' filepath='/src/src/lib/zxc_driver.c' line='1315' column='1'/>
-      <parameter type-id='type-id-265' name='f_out' filepath='/src/src/lib/zxc_driver.c' line='1315' column='1'/>
-      <parameter type-id='type-id-306' name='cfg' filepath='/src/src/lib/zxc_driver.c' line='1315' column='1'/>
+    <function-decl name='zxc_stream_decompress' mangled-name='zxc_stream_decompress' filepath='/src/src/lib/zxc_driver.c' line='1377' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_stream_decompress' hash='4ac4475ddca6ad85'>
+      <parameter type-id='type-id-265' name='f_in' filepath='/src/src/lib/zxc_driver.c' line='1377' column='1'/>
+      <parameter type-id='type-id-265' name='f_out' filepath='/src/src/lib/zxc_driver.c' line='1377' column='1'/>
+      <parameter type-id='type-id-306' name='cfg' filepath='/src/src/lib/zxc_driver.c' line='1377' column='1'/>
       <return type-id='type-id-11'/>
     </function-decl>
-    <function-decl name='zxc_stream_get_decompressed_size' mangled-name='zxc_stream_get_decompressed_size' filepath='/src/src/lib/zxc_driver.c' line='1420' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_stream_get_decompressed_size' hash='eb0e1ae48e8b4470'>
-      <parameter type-id='type-id-265' name='f_in' filepath='/src/src/lib/zxc_driver.c' line='1420' column='1'/>
+    <function-decl name='zxc_stream_get_decompressed_size' mangled-name='zxc_stream_get_decompressed_size' filepath='/src/src/lib/zxc_driver.c' line='1487' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_stream_get_decompressed_size' hash='eb0e1ae48e8b4470'>
+      <parameter type-id='type-id-265' name='f_in' filepath='/src/src/lib/zxc_driver.c' line='1487' column='1'/>
       <return type-id='type-id-11'/>
     </function-decl>
-    <function-decl name='zxc_stream_get_frame_info' mangled-name='zxc_stream_get_frame_info' filepath='/src/src/lib/zxc_driver.c' line='1441' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_stream_get_frame_info' hash='5d0f5e6872a894c8'>
-      <parameter type-id='type-id-265' name='f_in' filepath='/src/src/lib/zxc_driver.c' line='1441' column='1'/>
-      <parameter type-id='type-id-187' name='info' filepath='/src/src/lib/zxc_driver.c' line='1441' column='1'/>
-      <parameter type-id='type-id-19' name='info_size' filepath='/src/src/lib/zxc_driver.c' line='1441' column='1'/>
+    <function-decl name='zxc_stream_get_frame_info' mangled-name='zxc_stream_get_frame_info' filepath='/src/src/lib/zxc_driver.c' line='1508' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_stream_get_frame_info' hash='5d0f5e6872a894c8'>
+      <parameter type-id='type-id-265' name='f_in' filepath='/src/src/lib/zxc_driver.c' line='1508' column='1'/>
+      <parameter type-id='type-id-187' name='info' filepath='/src/src/lib/zxc_driver.c' line='1508' column='1'/>
+      <parameter type-id='type-id-19' name='info_size' filepath='/src/src/lib/zxc_driver.c' line='1508' column='1'/>
       <return type-id='type-id-2'/>
     </function-decl>
-    <function-decl name='zxc_stream_get_last_frame_info' mangled-name='zxc_stream_get_last_frame_info' filepath='/src/src/lib/zxc_driver.c' line='1455' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_stream_get_last_frame_info' hash='1030f9bf669cf562'>
-      <parameter type-id='type-id-265' name='f_in' filepath='/src/src/lib/zxc_driver.c' line='1455' column='1'/>
-      <parameter type-id='type-id-23' name='end' filepath='/src/src/lib/zxc_driver.c' line='1455' column='1'/>
-      <parameter type-id='type-id-187' name='info' filepath='/src/src/lib/zxc_driver.c' line='1455' column='1'/>
-      <parameter type-id='type-id-19' name='info_size' filepath='/src/src/lib/zxc_driver.c' line='1456' column='1'/>
+    <function-decl name='zxc_stream_get_last_frame_info' mangled-name='zxc_stream_get_last_frame_info' filepath='/src/src/lib/zxc_driver.c' line='1522' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_stream_get_last_frame_info' hash='1030f9bf669cf562'>
+      <parameter type-id='type-id-265' name='f_in' filepath='/src/src/lib/zxc_driver.c' line='1522' column='1'/>
+      <parameter type-id='type-id-23' name='end' filepath='/src/src/lib/zxc_driver.c' line='1522' column='1'/>
+      <parameter type-id='type-id-187' name='info' filepath='/src/src/lib/zxc_driver.c' line='1522' column='1'/>
+      <parameter type-id='type-id-19' name='info_size' filepath='/src/src/lib/zxc_driver.c' line='1523' column='1'/>
       <return type-id='type-id-2'/>
     </function-decl>
-    <function-decl name='zxc_seekable_open_file' mangled-name='zxc_seekable_open_file' filepath='/src/src/lib/zxc_driver.c' line='1550' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_seekable_open_file' hash='2c833d407d937488'>
-      <parameter type-id='type-id-265' name='f' filepath='/src/src/lib/zxc_driver.c' line='1550' column='1'/>
+    <function-decl name='zxc_seekable_open_file' mangled-name='zxc_seekable_open_file' filepath='/src/src/lib/zxc_driver.c' line='1617' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_seekable_open_file' hash='2c833d407d937488'>
+      <parameter type-id='type-id-265' name='f' filepath='/src/src/lib/zxc_driver.c' line='1617' column='1'/>
       <return type-id='type-id-324'/>
     </function-decl>
-    <class-decl name='zxc_cparams_t' is-struct='yes' naming-typedef-id='type-id-301' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='954' column='1' id='type-id-325'/>
-    <typedef-decl name='zxc_cparams_t' type-id='type-id-325' filepath='/src/src/lib/zxc_internal.h' line='965' column='1' id='type-id-301'/>
-    <class-decl name='zxc_dparams_t' is-struct='yes' naming-typedef-id='type-id-307' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='968' column='1' id='type-id-326'/>
-    <typedef-decl name='zxc_dparams_t' type-id='type-id-326' filepath='/src/src/lib/zxc_internal.h' line='976' column='1' id='type-id-307'/>
-    <class-decl name='zxc_cctx_t' is-struct='yes' naming-typedef-id='type-id-297' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='1937' column='1' id='type-id-327'/>
-    <typedef-decl name='zxc_cctx_t' type-id='type-id-327' filepath='/src/src/lib/zxc_internal.h' line='1996' column='1' id='type-id-297'/>
-    <class-decl name='zxc_block_header_t' is-struct='yes' naming-typedef-id='type-id-291' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2176' column='1' id='type-id-328'/>
-    <typedef-decl name='zxc_block_header_t' type-id='type-id-328' filepath='/src/src/lib/zxc_internal.h' line='2182' column='1' id='type-id-291'/>
-    <class-decl name='zxc_scan_src_s' is-struct='yes' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2246' column='1' id='type-id-191'/>
-    <typedef-decl name='zxc_scan_src_t' type-id='type-id-191' filepath='/src/src/lib/zxc_internal.h' line='2253' column='1' id='type-id-313'/>
-    <class-decl name='zxc_container_info_t' is-struct='yes' naming-typedef-id='type-id-321' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2262' column='1' id='type-id-329'/>
-    <typedef-decl name='zxc_container_info_t' type-id='type-id-329' filepath='/src/src/lib/zxc_internal.h' line='2267' column='1' id='type-id-321'/>
-    <class-decl name='zxc_footer_layout_t' is-struct='yes' naming-typedef-id='type-id-310' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2367' column='1' id='type-id-330'/>
-    <typedef-decl name='zxc_footer_layout_t' type-id='type-id-330' filepath='/src/src/lib/zxc_internal.h' line='2373' column='1' id='type-id-310'/>
+    <class-decl name='zxc_cparams_t' is-struct='yes' naming-typedef-id='type-id-301' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='1049' column='1' id='type-id-325'/>
+    <typedef-decl name='zxc_cparams_t' type-id='type-id-325' filepath='/src/src/lib/zxc_internal.h' line='1062' column='1' id='type-id-301'/>
+    <class-decl name='zxc_dparams_t' is-struct='yes' naming-typedef-id='type-id-307' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='1065' column='1' id='type-id-326'/>
+    <typedef-decl name='zxc_dparams_t' type-id='type-id-326' filepath='/src/src/lib/zxc_internal.h' line='1073' column='1' id='type-id-307'/>
+    <class-decl name='zxc_cctx_t' is-struct='yes' naming-typedef-id='type-id-297' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2106' column='1' id='type-id-327'/>
+    <typedef-decl name='zxc_cctx_t' type-id='type-id-327' filepath='/src/src/lib/zxc_internal.h' line='2175' column='1' id='type-id-297'/>
+    <class-decl name='zxc_block_header_t' is-struct='yes' naming-typedef-id='type-id-291' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2404' column='1' id='type-id-328'/>
+    <typedef-decl name='zxc_block_header_t' type-id='type-id-328' filepath='/src/src/lib/zxc_internal.h' line='2410' column='1' id='type-id-291'/>
+    <class-decl name='zxc_scan_src_s' is-struct='yes' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2479' column='1' id='type-id-191'/>
+    <typedef-decl name='zxc_scan_src_t' type-id='type-id-191' filepath='/src/src/lib/zxc_internal.h' line='2486' column='1' id='type-id-313'/>
+    <class-decl name='zxc_container_info_t' is-struct='yes' naming-typedef-id='type-id-321' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2495' column='1' id='type-id-329'/>
+    <typedef-decl name='zxc_container_info_t' type-id='type-id-329' filepath='/src/src/lib/zxc_internal.h' line='2499' column='1' id='type-id-321'/>
+    <class-decl name='zxc_footer_layout_t' is-struct='yes' naming-typedef-id='type-id-310' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2600' column='1' id='type-id-330'/>
+    <typedef-decl name='zxc_footer_layout_t' type-id='type-id-330' filepath='/src/src/lib/zxc_internal.h' line='2606' column='1' id='type-id-310'/>
     <function-decl name='__errno_location' filepath='/usr/include/errno.h' line='37' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='__errno_location' hash='c0e4f5f42afc96e0'>
       <return type-id='type-id-277'/>
     </function-decl>
@@ -1312,12 +1334,12 @@
     <qualified-type-def type-id='type-id-337' restrict='yes' id='type-id-340'/>
     <qualified-type-def type-id='type-id-338' restrict='yes' id='type-id-341'/>
     <qualified-type-def type-id='type-id-339' restrict='yes' id='type-id-342'/>
-    <class-decl name='zxc_pivco_tree_t' is-struct='yes' naming-typedef-id='type-id-331' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='814' column='1' id='type-id-343'/>
-    <class-decl name='zxc_pivco_tree_t' is-struct='yes' naming-typedef-id='type-id-333' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='814' column='1' id='type-id-344'/>
-    <class-decl name='zxc_pivco_tree_t' is-struct='yes' naming-typedef-id='type-id-335' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='814' column='1' id='type-id-345'/>
-    <typedef-decl name='zxc_pivco_tree_t' type-id='type-id-343' filepath='/src/src/lib/zxc_internal.h' line='821' column='1' id='type-id-331'/>
-    <typedef-decl name='zxc_pivco_tree_t' type-id='type-id-344' filepath='/src/src/lib/zxc_internal.h' line='821' column='1' id='type-id-333'/>
-    <typedef-decl name='zxc_pivco_tree_t' type-id='type-id-345' filepath='/src/src/lib/zxc_internal.h' line='821' column='1' id='type-id-335'/>
+    <class-decl name='zxc_pivco_tree_t' is-struct='yes' naming-typedef-id='type-id-331' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='909' column='1' id='type-id-343'/>
+    <class-decl name='zxc_pivco_tree_t' is-struct='yes' naming-typedef-id='type-id-333' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='909' column='1' id='type-id-344'/>
+    <class-decl name='zxc_pivco_tree_t' is-struct='yes' naming-typedef-id='type-id-335' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='909' column='1' id='type-id-345'/>
+    <typedef-decl name='zxc_pivco_tree_t' type-id='type-id-343' filepath='/src/src/lib/zxc_internal.h' line='916' column='1' id='type-id-331'/>
+    <typedef-decl name='zxc_pivco_tree_t' type-id='type-id-344' filepath='/src/src/lib/zxc_internal.h' line='916' column='1' id='type-id-333'/>
+    <typedef-decl name='zxc_pivco_tree_t' type-id='type-id-345' filepath='/src/src/lib/zxc_internal.h' line='916' column='1' id='type-id-335'/>
   </abi-instr>
   <abi-instr address-size='64' path='/src/src/lib/zxc_pivco_tables.c' comp-dir-path='/src/build' language='LANG_C11'>
     <array-type-def dimensions='2' type-id='type-id-24' size-in-bits='16384' hash='dd8dfa483d420bd2' id='type-id-346'>
@@ -1331,30 +1353,30 @@
     </array-type-def>
   </abi-instr>
   <abi-instr address-size='64' path='/src/src/lib/zxc_pstream.c' comp-dir-path='/src/build' language='LANG_C11'>
-    <class-decl name='zxc_inbuf_t' is-struct='yes' naming-typedef-id='type-id-350' visibility='default' size-in-bits='192' filepath='/src/src/lib/../../include/zxc_pstream.h' line='84' column='1' hash='e3bd6b1246bd9e90' id='type-id-351'>
+    <class-decl name='zxc_inbuf_t' is-struct='yes' naming-typedef-id='type-id-350' visibility='default' size-in-bits='192' filepath='/src/src/lib/../../include/zxc_pstream.h' line='83' column='1' hash='e3bd6b1246bd9e90' id='type-id-351'>
       <data-member access='public' layout-offset-in-bits='0'>
-        <var-decl name='src' type-id='type-id-33' visibility='default' filepath='/src/src/lib/../../include/zxc_pstream.h' line='85' column='1'/>
+        <var-decl name='src' type-id='type-id-33' visibility='default' filepath='/src/src/lib/../../include/zxc_pstream.h' line='84' column='1'/>
       </data-member>
       <data-member access='public' layout-offset-in-bits='64'>
-        <var-decl name='size' type-id='type-id-12' visibility='default' filepath='/src/src/lib/../../include/zxc_pstream.h' line='86' column='1'/>
+        <var-decl name='size' type-id='type-id-12' visibility='default' filepath='/src/src/lib/../../include/zxc_pstream.h' line='85' column='1'/>
       </data-member>
       <data-member access='public' layout-offset-in-bits='128'>
-        <var-decl name='pos' type-id='type-id-12' visibility='default' filepath='/src/src/lib/../../include/zxc_pstream.h' line='87' column='1'/>
+        <var-decl name='pos' type-id='type-id-12' visibility='default' filepath='/src/src/lib/../../include/zxc_pstream.h' line='86' column='1'/>
       </data-member>
     </class-decl>
-    <class-decl name='zxc_outbuf_t' is-struct='yes' naming-typedef-id='type-id-352' visibility='default' size-in-bits='192' filepath='/src/src/lib/../../include/zxc_pstream.h' line='103' column='1' hash='21c6151d5a473476' id='type-id-353'>
+    <class-decl name='zxc_outbuf_t' is-struct='yes' naming-typedef-id='type-id-352' visibility='default' size-in-bits='192' filepath='/src/src/lib/../../include/zxc_pstream.h' line='102' column='1' hash='21c6151d5a473476' id='type-id-353'>
       <data-member access='public' layout-offset-in-bits='0'>
-        <var-decl name='dst' type-id='type-id-33' visibility='default' filepath='/src/src/lib/../../include/zxc_pstream.h' line='104' column='1'/>
+        <var-decl name='dst' type-id='type-id-33' visibility='default' filepath='/src/src/lib/../../include/zxc_pstream.h' line='103' column='1'/>
       </data-member>
       <data-member access='public' layout-offset-in-bits='64'>
-        <var-decl name='size' type-id='type-id-12' visibility='default' filepath='/src/src/lib/../../include/zxc_pstream.h' line='105' column='1'/>
+        <var-decl name='size' type-id='type-id-12' visibility='default' filepath='/src/src/lib/../../include/zxc_pstream.h' line='104' column='1'/>
       </data-member>
       <data-member access='public' layout-offset-in-bits='128'>
-        <var-decl name='pos' type-id='type-id-12' visibility='default' filepath='/src/src/lib/../../include/zxc_pstream.h' line='106' column='1'/>
+        <var-decl name='pos' type-id='type-id-12' visibility='default' filepath='/src/src/lib/../../include/zxc_pstream.h' line='105' column='1'/>
       </data-member>
     </class-decl>
-    <typedef-decl name='zxc_inbuf_t' type-id='type-id-351' size-in-bits='192' filepath='/src/src/lib/../../include/zxc_pstream.h' line='88' column='1' id='type-id-350'/>
-    <typedef-decl name='zxc_outbuf_t' type-id='type-id-353' size-in-bits='192' filepath='/src/src/lib/../../include/zxc_pstream.h' line='107' column='1' id='type-id-352'/>
+    <typedef-decl name='zxc_inbuf_t' type-id='type-id-351' size-in-bits='192' filepath='/src/src/lib/../../include/zxc_pstream.h' line='87' column='1' id='type-id-350'/>
+    <typedef-decl name='zxc_outbuf_t' type-id='type-id-353' size-in-bits='192' filepath='/src/src/lib/../../include/zxc_pstream.h' line='106' column='1' id='type-id-352'/>
     <pointer-type-def type-id='type-id-350' size-in-bits='64' hash='2fe318dd999ce675' id='type-id-354'/>
     <pointer-type-def type-id='type-id-352' size-in-bits='64' hash='4d97d88cdf6de4fe' id='type-id-355'/>
     <qualified-type-def type-id='type-id-356' const='yes' id='type-id-357'/>
@@ -1385,20 +1407,20 @@
     <pointer-type-def type-id='type-id-362' size-in-bits='64' id='type-id-390'/>
     <pointer-type-def type-id='type-id-369' size-in-bits='64' id='type-id-391'/>
     <pointer-type-def type-id='type-id-378' size-in-bits='64' id='type-id-392'/>
-    <typedef-decl name='zxc_cctx' type-id='type-id-384' filepath='/src/src/lib/../../include/zxc_buffer.h' line='353' column='1' id='type-id-359'/>
-    <typedef-decl name='zxc_dctx' type-id='type-id-385' filepath='/src/src/lib/../../include/zxc_buffer.h' line='355' column='1' id='type-id-372'/>
-    <typedef-decl name='zxc_cstream' type-id='type-id-393' filepath='/src/src/lib/../../include/zxc_pstream.h' line='111' column='1' id='type-id-369'/>
-    <typedef-decl name='zxc_dstream' type-id='type-id-394' filepath='/src/src/lib/../../include/zxc_pstream.h' line='113' column='1' id='type-id-378'/>
-    <class-decl name='zxc_cparams_t' is-struct='yes' naming-typedef-id='type-id-366' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='954' column='1' id='type-id-395'/>
-    <typedef-decl name='zxc_cparams_t' type-id='type-id-395' filepath='/src/src/lib/zxc_internal.h' line='965' column='1' id='type-id-366'/>
-    <class-decl name='zxc_dparams_t' is-struct='yes' naming-typedef-id='type-id-375' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='968' column='1' id='type-id-396'/>
-    <typedef-decl name='zxc_dparams_t' type-id='type-id-396' filepath='/src/src/lib/zxc_internal.h' line='976' column='1' id='type-id-375'/>
-    <class-decl name='zxc_cctx_t' is-struct='yes' naming-typedef-id='type-id-362' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='1937' column='1' id='type-id-397'/>
-    <typedef-decl name='zxc_cctx_t' type-id='type-id-397' filepath='/src/src/lib/zxc_internal.h' line='1996' column='1' id='type-id-362'/>
-    <class-decl name='zxc_block_header_t' is-struct='yes' naming-typedef-id='type-id-356' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2176' column='1' id='type-id-398'/>
-    <typedef-decl name='zxc_block_header_t' type-id='type-id-398' filepath='/src/src/lib/zxc_internal.h' line='2182' column='1' id='type-id-356'/>
-    <class-decl name='zxc_footer_layout_t' is-struct='yes' naming-typedef-id='type-id-381' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2367' column='1' id='type-id-399'/>
-    <typedef-decl name='zxc_footer_layout_t' type-id='type-id-399' filepath='/src/src/lib/zxc_internal.h' line='2373' column='1' id='type-id-381'/>
+    <typedef-decl name='zxc_cctx' type-id='type-id-384' filepath='/src/src/lib/../../include/zxc_buffer.h' line='370' column='1' id='type-id-359'/>
+    <typedef-decl name='zxc_dctx' type-id='type-id-385' filepath='/src/src/lib/../../include/zxc_buffer.h' line='372' column='1' id='type-id-372'/>
+    <typedef-decl name='zxc_cstream' type-id='type-id-393' filepath='/src/src/lib/../../include/zxc_pstream.h' line='110' column='1' id='type-id-369'/>
+    <typedef-decl name='zxc_dstream' type-id='type-id-394' filepath='/src/src/lib/../../include/zxc_pstream.h' line='112' column='1' id='type-id-378'/>
+    <class-decl name='zxc_cparams_t' is-struct='yes' naming-typedef-id='type-id-366' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='1049' column='1' id='type-id-395'/>
+    <typedef-decl name='zxc_cparams_t' type-id='type-id-395' filepath='/src/src/lib/zxc_internal.h' line='1062' column='1' id='type-id-366'/>
+    <class-decl name='zxc_dparams_t' is-struct='yes' naming-typedef-id='type-id-375' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='1065' column='1' id='type-id-396'/>
+    <typedef-decl name='zxc_dparams_t' type-id='type-id-396' filepath='/src/src/lib/zxc_internal.h' line='1073' column='1' id='type-id-375'/>
+    <class-decl name='zxc_cctx_t' is-struct='yes' naming-typedef-id='type-id-362' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2106' column='1' id='type-id-397'/>
+    <typedef-decl name='zxc_cctx_t' type-id='type-id-397' filepath='/src/src/lib/zxc_internal.h' line='2175' column='1' id='type-id-362'/>
+    <class-decl name='zxc_block_header_t' is-struct='yes' naming-typedef-id='type-id-356' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2404' column='1' id='type-id-398'/>
+    <typedef-decl name='zxc_block_header_t' type-id='type-id-398' filepath='/src/src/lib/zxc_internal.h' line='2410' column='1' id='type-id-356'/>
+    <class-decl name='zxc_footer_layout_t' is-struct='yes' naming-typedef-id='type-id-381' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2600' column='1' id='type-id-399'/>
+    <typedef-decl name='zxc_footer_layout_t' type-id='type-id-399' filepath='/src/src/lib/zxc_internal.h' line='2606' column='1' id='type-id-381'/>
     <class-decl name='zxc_cstream_s' is-struct='yes' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_pstream.c' line='124' column='1' id='type-id-393'/>
     <function-decl name='zxc_cstream_create' mangled-name='zxc_cstream_create' filepath='/src/src/lib/zxc_pstream.c' line='263' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_cstream_create' hash='7f32ffea222edbe7'>
       <parameter type-id='type-id-361' name='cfg' filepath='/src/src/lib/zxc_pstream.c' line='263' column='1'/>
@@ -1469,69 +1491,69 @@
     <qualified-type-def type-id='type-id-413' restrict='yes' id='type-id-414'/>
     <pointer-type-def type-id='type-id-407' size-in-bits='64' id='type-id-415'/>
     <typedef-decl name='zxc_seekable' type-id='type-id-316' filepath='/src/src/lib/../../include/zxc_seekable.h' line='90' column='1' id='type-id-407'/>
-    <class-decl name='zxc_cctx_t' is-struct='yes' naming-typedef-id='type-id-400' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='1937' column='1' id='type-id-416'/>
-    <typedef-decl name='zxc_cctx_t' type-id='type-id-416' filepath='/src/src/lib/zxc_internal.h' line='1996' column='1' id='type-id-400'/>
-    <class-decl name='zxc_block_header_t' is-struct='yes' naming-typedef-id='type-id-411' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2176' column='1' id='type-id-417'/>
-    <typedef-decl name='zxc_block_header_t' type-id='type-id-417' filepath='/src/src/lib/zxc_internal.h' line='2182' column='1' id='type-id-411'/>
-    <typedef-decl name='zxc_scan_src_t' type-id='type-id-191' filepath='/src/src/lib/zxc_internal.h' line='2253' column='1' id='type-id-404'/>
-    <function-decl name='zxc_seekable_open' mangled-name='zxc_seekable_open' filepath='/src/src/lib/zxc_seekable.c' line='409' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_seekable_open' hash='aeda937b33f6b89c'>
-      <parameter type-id='type-id-33' name='src' filepath='/src/src/lib/zxc_seekable.c' line='409' column='1'/>
-      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_seekable.c' line='409' column='1'/>
+    <class-decl name='zxc_cctx_t' is-struct='yes' naming-typedef-id='type-id-400' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2106' column='1' id='type-id-416'/>
+    <typedef-decl name='zxc_cctx_t' type-id='type-id-416' filepath='/src/src/lib/zxc_internal.h' line='2175' column='1' id='type-id-400'/>
+    <class-decl name='zxc_block_header_t' is-struct='yes' naming-typedef-id='type-id-411' visibility='default' is-declaration-only='yes' filepath='/src/src/lib/zxc_internal.h' line='2404' column='1' id='type-id-417'/>
+    <typedef-decl name='zxc_block_header_t' type-id='type-id-417' filepath='/src/src/lib/zxc_internal.h' line='2410' column='1' id='type-id-411'/>
+    <typedef-decl name='zxc_scan_src_t' type-id='type-id-191' filepath='/src/src/lib/zxc_internal.h' line='2486' column='1' id='type-id-404'/>
+    <function-decl name='zxc_seekable_open' mangled-name='zxc_seekable_open' filepath='/src/src/lib/zxc_seekable.c' line='412' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_seekable_open' hash='aeda937b33f6b89c'>
+      <parameter type-id='type-id-33' name='src' filepath='/src/src/lib/zxc_seekable.c' line='412' column='1'/>
+      <parameter type-id='type-id-19' name='src_size' filepath='/src/src/lib/zxc_seekable.c' line='412' column='1'/>
       <return type-id='type-id-415'/>
     </function-decl>
-    <function-decl name='zxc_seekable_open_reader' mangled-name='zxc_seekable_open_reader' filepath='/src/src/lib/zxc_seekable.c' line='426' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_seekable_open_reader' hash='68c34f0b595d17ab'>
+    <function-decl name='zxc_seekable_open_reader' mangled-name='zxc_seekable_open_reader' filepath='/src/src/lib/zxc_seekable.c' line='429' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_seekable_open_reader' hash='68c34f0b595d17ab'>
       <parameter type-id='type-id-276'/>
       <return type-id='type-id-324'/>
     </function-decl>
-    <function-decl name='zxc_seekable_get_num_blocks' mangled-name='zxc_seekable_get_num_blocks' filepath='/src/src/lib/zxc_seekable.c' line='435' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_seekable_get_num_blocks' hash='e0055d99adb0e173'>
-      <parameter type-id='type-id-409' name='s' filepath='/src/src/lib/zxc_seekable.c' line='440' column='1'/>
+    <function-decl name='zxc_seekable_get_num_blocks' mangled-name='zxc_seekable_get_num_blocks' filepath='/src/src/lib/zxc_seekable.c' line='438' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_seekable_get_num_blocks' hash='e0055d99adb0e173'>
+      <parameter type-id='type-id-409' name='s' filepath='/src/src/lib/zxc_seekable.c' line='443' column='1'/>
       <return type-id='type-id-14'/>
     </function-decl>
-    <function-decl name='zxc_seekable_get_decompressed_size' mangled-name='zxc_seekable_get_decompressed_size' filepath='/src/src/lib/zxc_seekable.c' line='440' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_seekable_get_decompressed_size' hash='e0055d99adb0e173'>
-      <parameter type-id='type-id-409' name='s' filepath='/src/src/lib/zxc_seekable.c' line='440' column='1'/>
+    <function-decl name='zxc_seekable_get_decompressed_size' mangled-name='zxc_seekable_get_decompressed_size' filepath='/src/src/lib/zxc_seekable.c' line='443' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_seekable_get_decompressed_size' hash='e0055d99adb0e173'>
+      <parameter type-id='type-id-409' name='s' filepath='/src/src/lib/zxc_seekable.c' line='443' column='1'/>
       <return type-id='type-id-14'/>
     </function-decl>
-    <function-decl name='zxc_seekable_get_block_comp_size' mangled-name='zxc_seekable_get_block_comp_size' filepath='/src/src/lib/zxc_seekable.c' line='447' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_seekable_get_block_comp_size' hash='1714cdbaa934796c'>
-      <parameter type-id='type-id-409' name='s' filepath='/src/src/lib/zxc_seekable.c' line='478' column='1'/>
-      <parameter type-id='type-id-23' name='block_idx' filepath='/src/src/lib/zxc_seekable.c' line='478' column='1'/>
+    <function-decl name='zxc_seekable_get_block_comp_size' mangled-name='zxc_seekable_get_block_comp_size' filepath='/src/src/lib/zxc_seekable.c' line='450' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_seekable_get_block_comp_size' hash='1714cdbaa934796c'>
+      <parameter type-id='type-id-409' name='s' filepath='/src/src/lib/zxc_seekable.c' line='481' column='1'/>
+      <parameter type-id='type-id-23' name='block_idx' filepath='/src/src/lib/zxc_seekable.c' line='481' column='1'/>
       <return type-id='type-id-13'/>
     </function-decl>
-    <function-decl name='zxc_seekable_get_block_decomp_size' mangled-name='zxc_seekable_get_block_decomp_size' filepath='/src/src/lib/zxc_seekable.c' line='478' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_seekable_get_block_decomp_size' hash='1714cdbaa934796c'>
-      <parameter type-id='type-id-409' name='s' filepath='/src/src/lib/zxc_seekable.c' line='478' column='1'/>
-      <parameter type-id='type-id-23' name='block_idx' filepath='/src/src/lib/zxc_seekable.c' line='478' column='1'/>
+    <function-decl name='zxc_seekable_get_block_decomp_size' mangled-name='zxc_seekable_get_block_decomp_size' filepath='/src/src/lib/zxc_seekable.c' line='481' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_seekable_get_block_decomp_size' hash='1714cdbaa934796c'>
+      <parameter type-id='type-id-409' name='s' filepath='/src/src/lib/zxc_seekable.c' line='481' column='1'/>
+      <parameter type-id='type-id-23' name='block_idx' filepath='/src/src/lib/zxc_seekable.c' line='481' column='1'/>
       <return type-id='type-id-13'/>
     </function-decl>
-    <function-decl name='zxc_seekable_decompress_range' mangled-name='zxc_seekable_decompress_range' filepath='/src/src/lib/zxc_seekable.c' line='564' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_seekable_decompress_range' hash='20f74dc29010bbf2'>
-      <parameter type-id='type-id-415' name='s' filepath='/src/src/lib/zxc_seekable.c' line='564' column='1'/>
-      <parameter type-id='type-id-33' name='dst' filepath='/src/src/lib/zxc_seekable.c' line='564' column='1'/>
-      <parameter type-id='type-id-19' name='dst_capacity' filepath='/src/src/lib/zxc_seekable.c' line='564' column='1'/>
-      <parameter type-id='type-id-23' name='offset' filepath='/src/src/lib/zxc_seekable.c' line='565' column='1'/>
-      <parameter type-id='type-id-19' name='len' filepath='/src/src/lib/zxc_seekable.c' line='565' column='1'/>
+    <function-decl name='zxc_seekable_decompress_range' mangled-name='zxc_seekable_decompress_range' filepath='/src/src/lib/zxc_seekable.c' line='578' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_seekable_decompress_range' hash='20f74dc29010bbf2'>
+      <parameter type-id='type-id-415' name='s' filepath='/src/src/lib/zxc_seekable.c' line='578' column='1'/>
+      <parameter type-id='type-id-33' name='dst' filepath='/src/src/lib/zxc_seekable.c' line='578' column='1'/>
+      <parameter type-id='type-id-19' name='dst_capacity' filepath='/src/src/lib/zxc_seekable.c' line='578' column='1'/>
+      <parameter type-id='type-id-23' name='offset' filepath='/src/src/lib/zxc_seekable.c' line='579' column='1'/>
+      <parameter type-id='type-id-19' name='len' filepath='/src/src/lib/zxc_seekable.c' line='579' column='1'/>
       <return type-id='type-id-11'/>
     </function-decl>
-    <function-decl name='zxc_seekable_decompress_range_mt' mangled-name='zxc_seekable_decompress_range_mt' filepath='/src/src/lib/zxc_seekable.c' line='829' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_seekable_decompress_range_mt' hash='40ea03c81663cd22'>
-      <parameter type-id='type-id-415' name='s' filepath='/src/src/lib/zxc_seekable.c' line='829' column='1'/>
-      <parameter type-id='type-id-33' name='dst' filepath='/src/src/lib/zxc_seekable.c' line='829' column='1'/>
-      <parameter type-id='type-id-19' name='dst_capacity' filepath='/src/src/lib/zxc_seekable.c' line='829' column='1'/>
-      <parameter type-id='type-id-23' name='offset' filepath='/src/src/lib/zxc_seekable.c' line='830' column='1'/>
-      <parameter type-id='type-id-19' name='len' filepath='/src/src/lib/zxc_seekable.c' line='830' column='1'/>
-      <parameter type-id='type-id-2' name='n_threads' filepath='/src/src/lib/zxc_seekable.c' line='830' column='1'/>
+    <function-decl name='zxc_seekable_decompress_range_mt' mangled-name='zxc_seekable_decompress_range_mt' filepath='/src/src/lib/zxc_seekable.c' line='838' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_seekable_decompress_range_mt' hash='40ea03c81663cd22'>
+      <parameter type-id='type-id-415' name='s' filepath='/src/src/lib/zxc_seekable.c' line='838' column='1'/>
+      <parameter type-id='type-id-33' name='dst' filepath='/src/src/lib/zxc_seekable.c' line='838' column='1'/>
+      <parameter type-id='type-id-19' name='dst_capacity' filepath='/src/src/lib/zxc_seekable.c' line='838' column='1'/>
+      <parameter type-id='type-id-23' name='offset' filepath='/src/src/lib/zxc_seekable.c' line='839' column='1'/>
+      <parameter type-id='type-id-19' name='len' filepath='/src/src/lib/zxc_seekable.c' line='839' column='1'/>
+      <parameter type-id='type-id-2' name='n_threads' filepath='/src/src/lib/zxc_seekable.c' line='839' column='1'/>
       <return type-id='type-id-11'/>
     </function-decl>
-    <function-decl name='zxc_seekable_free' mangled-name='zxc_seekable_free' filepath='/src/src/lib/zxc_seekable.c' line='979' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_seekable_free' hash='7f32ffea222edbe7'>
-      <parameter type-id='type-id-415' name='s' filepath='/src/src/lib/zxc_seekable.c' line='979' column='1'/>
+    <function-decl name='zxc_seekable_free' mangled-name='zxc_seekable_free' filepath='/src/src/lib/zxc_seekable.c' line='988' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_seekable_free' hash='7f32ffea222edbe7'>
+      <parameter type-id='type-id-415' name='s' filepath='/src/src/lib/zxc_seekable.c' line='988' column='1'/>
       <return type-id='type-id-39'/>
     </function-decl>
-    <function-decl name='zxc_seekable_set_checksum' mangled-name='zxc_seekable_set_checksum' filepath='/src/src/lib/zxc_seekable.c' line='996' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_seekable_set_checksum' hash='7d204ec9f76b847a'>
-      <parameter type-id='type-id-415' name='s' filepath='/src/src/lib/zxc_seekable.c' line='996' column='1'/>
-      <parameter type-id='type-id-18' name='enabled' filepath='/src/src/lib/zxc_seekable.c' line='996' column='1'/>
+    <function-decl name='zxc_seekable_set_checksum' mangled-name='zxc_seekable_set_checksum' filepath='/src/src/lib/zxc_seekable.c' line='1005' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_seekable_set_checksum' hash='7d204ec9f76b847a'>
+      <parameter type-id='type-id-415' name='s' filepath='/src/src/lib/zxc_seekable.c' line='1005' column='1'/>
+      <parameter type-id='type-id-18' name='enabled' filepath='/src/src/lib/zxc_seekable.c' line='1005' column='1'/>
       <return type-id='type-id-2'/>
     </function-decl>
-    <function-decl name='zxc_seekable_set_dict' mangled-name='zxc_seekable_set_dict' filepath='/src/src/lib/zxc_seekable.c' line='1010' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_seekable_set_dict' hash='420af5a5d4b5c77a'>
-      <parameter type-id='type-id-415' name='s' filepath='/src/src/lib/zxc_seekable.c' line='1010' column='1'/>
-      <parameter type-id='type-id-33' name='dict' filepath='/src/src/lib/zxc_seekable.c' line='1010' column='1'/>
-      <parameter type-id='type-id-19' name='dict_size' filepath='/src/src/lib/zxc_seekable.c' line='1010' column='1'/>
-      <parameter type-id='type-id-33' name='dict_huf' filepath='/src/src/lib/zxc_seekable.c' line='1011' column='1'/>
+    <function-decl name='zxc_seekable_set_dict' mangled-name='zxc_seekable_set_dict' filepath='/src/src/lib/zxc_seekable.c' line='1019' column='1' visibility='default' binding='global' size-in-bits='64' elf-symbol-id='zxc_seekable_set_dict' hash='420af5a5d4b5c77a'>
+      <parameter type-id='type-id-415' name='s' filepath='/src/src/lib/zxc_seekable.c' line='1019' column='1'/>
+      <parameter type-id='type-id-33' name='dict' filepath='/src/src/lib/zxc_seekable.c' line='1019' column='1'/>
+      <parameter type-id='type-id-19' name='dict_size' filepath='/src/src/lib/zxc_seekable.c' line='1019' column='1'/>
+      <parameter type-id='type-id-33' name='dict_huf' filepath='/src/src/lib/zxc_seekable.c' line='1020' column='1'/>
       <return type-id='type-id-2'/>
     </function-decl>
   </abi-instr>
