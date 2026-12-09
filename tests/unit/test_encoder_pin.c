@@ -31,7 +31,7 @@ static const pin_t k_pinned[PIN_N_LEVELS] = {
     {0xB5EB4781D0EFE78AULL, 222393}, /* level 2 */
     {0x298BDC0F6EBEA3E4ULL, 167905}, /* level 3 */
     {0x23A77849F58304C4ULL, 169984}, /* level 4 */
-    {0x3DEC5C847B741397ULL, 139059}, /* level 5 */
+    {0x485CB6B3A6201A0CULL, 140004}, /* level 5 */
     {0xEF05AE8F0D6F42A1ULL, 124623}, /* level 6 */
     {0x50743D88AF78914AULL, 110018}, /* level 7 */
 };
@@ -43,7 +43,7 @@ static const pin_t k_pinned_dspeed[PIN_N_LEVELS] = {
     {0xB5EB4781D0EFE78AULL, 222393}, /* level 2 */
     {0x9E943365019D421BULL, 184999}, /* level 3 */
     {0x258C1FEDB3A66D24ULL, 187275}, /* level 4 */
-    {0x569E1ED3BB421D5EULL, 144887}, /* level 5 */
+    {0x2DA7B3D5BFBBC090ULL, 150577}, /* level 5 */
     {0x765A7119E90EE31DULL, 130358}, /* level 6 */
     {0x053BE2BF3B9A468AULL, 115313}, /* level 7 */
 };
@@ -55,7 +55,7 @@ static const pin_t k_pinned_espeed[PIN_N_LEVELS] = {
     {0xB5EB4781D0EFE78AULL, 222393}, /* level 2 */
     {0xB2BB61B637BA811BULL, 169066}, /* level 3 */
     {0x69043E85596BFB7FULL, 169920}, /* level 4 */
-    {0x09B5FF769C28A0C3ULL, 136279}, /* level 5 */
+    {0x76B654736D6A076BULL, 141730}, /* level 5 */
     {0x0332799A4C0BB8BFULL, 130427}, /* level 6 */
     {0x91183EE2B3A3CF2BULL, 113161}, /* level 7 */
 };
