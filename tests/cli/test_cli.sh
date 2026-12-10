@@ -1296,6 +1296,51 @@ case "$(uname -s 2>/dev/null)" in
         else
             log_fail "--train link output: rc=$RC_NOF/$RC_F (want !=0/0), target created or link kept"
         fi
+        # A link to a directory is the output too: only a trailing / names its target
+        DICT_DIR="$TEST_DIR/dict_dir"
+        DICT_LN_DIR="$TEST_DIR/dict_ln_dir.zxd"
+        mkdir -p "$DICT_DIR"
+        ln -s dict_dir "$DICT_LN_DIR"
+        set +e
+        "$ZXC_BIN" --train -o "$DICT_LN_DIR" "$TEST_DIR"/sample_*.txt 2>/dev/null
+        RC_NOF=$?
+        "$ZXC_BIN" --train -f -o "$DICT_LN_DIR" "$TEST_DIR"/sample_*.txt 2>/dev/null
+        RC_F=$?
+        set -e
+        if [[ $RC_NOF -ne 0 && $RC_F -ne 0 && -L "$DICT_LN_DIR" && -z "$(ls -A "$DICT_DIR")" ]]; then
+            log_pass "--train does not follow a link to a directory at its output"
+        else
+            log_fail "--train -o link-to-dir: rc=$RC_NOF/$RC_F (want !=0/!=0), followed or replaced"
+        fi
+        set +e
+        "$ZXC_BIN" --train -o "$DICT_LN_DIR/" "$TEST_DIR"/sample_*.txt 2>/dev/null
+        SAVED=$(ls "$DICT_DIR")
+        "$ZXC_BIN" --train -f -o "$DICT_DIR" "$TEST_DIR"/sample_*.txt 2>/dev/null
+        RC_F=$?
+        set -e
+        if [[ "$SAVED" =~ ^dictionary_[0-9a-f]{8}\.zxd$ && $RC_F -eq 0 && "$(ls "$DICT_DIR")" == "$SAVED" ]]; then
+            log_pass "--train saves in a directory, and through a link named with a trailing /"
+        else
+            log_fail "--train -o dir or link/: dictionary missing or stray files"
+        fi
+        # Write-only directory (0300)
+        if [[ "$(id -u)" -ne 0 ]]; then
+            WO_DIR="$TEST_DIR/dict_wo"
+            mkdir -p "$WO_DIR"
+            chmod 0300 "$WO_DIR"
+            set +e
+            "$ZXC_BIN" --train -o "$WO_DIR" "$TEST_DIR"/sample_*.txt 2>/dev/null
+            RC=$?
+            set -e
+            chmod 0700 "$WO_DIR"
+            if [[ $RC -eq 0 && "$(ls "$WO_DIR")" =~ ^dictionary_[0-9a-f]{8}\.zxd$ ]]; then
+                log_pass "--train saves in a directory it may not read"
+            else
+                log_fail "--train -o write-only dir: rc=$RC (want 0), or dictionary missing"
+            fi
+        else
+            echo "  [SKIP] --train into a write-only directory: root reads anything"
+        fi
         ;;
 esac
 
