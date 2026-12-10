@@ -969,6 +969,34 @@ case "$(uname -s 2>/dev/null)" in
         ;;
 esac
 
+# 22.7 A directory whose path reaches 4096 bytes is reported and skipped; the
+#      walk goes on (POSIX only: MAX_PATH bounds the walk on Windows).
+case "$(uname -s 2>/dev/null)" in
+    MINGW*|MSYS*|CYGWIN*) ;;
+    *)
+        mkdir -p "$TEST_DIR/rec_long/tree" "$TEST_DIR/rec_long/next"
+        cp "$TEST_FILE" "$TEST_DIR/rec_long/tree/top.txt"
+        cp "$TEST_FILE" "$TEST_DIR/rec_long/next/f.txt"
+        REC_NAME=$(printf 'd%.0s' {1..200})
+        # 25 levels of 200 bytes, entered one by one to stay below PATH_MAX
+        (cd "$TEST_DIR/rec_long/tree" && for i in {1..25}; do
+            mkdir "$REC_NAME" && cd "$REC_NAME" || exit 1
+        done)
+        set +e
+        REC_OUT=$("$ZXC_BIN" -r -3 "$TEST_DIR/rec_long/tree" "$TEST_DIR/rec_long/next" 2>&1)
+        REC_RC=$?
+        set -e
+        if [[ $REC_RC -eq 1 ]] && [[ -f "$TEST_DIR/rec_long/tree/top.txt.zxc" ]] && \
+           [[ -f "$TEST_DIR/rec_long/next/f.txt.zxc" ]] && \
+           [[ $(printf '%s\n' "$REC_OUT" | grep -c "cannot open directory") -eq 1 ]]; then
+            log_pass "Recursive mode skips a directory whose path is too long (-r)"
+        else
+            log_fail "Recursive mode on a deep tree (rc=$REC_RC): ${REC_OUT:0:200}"
+        fi
+        rm -rf "$TEST_DIR/rec_long"
+        ;;
+esac
+
 # 23. Block Size Tests (-B)
 echo "Testing Block Size (-B)..."
 

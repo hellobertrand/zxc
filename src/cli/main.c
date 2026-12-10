@@ -491,6 +491,12 @@ static int process_directory(const char* dir_path, zxc_mode_t mode, int num_thre
 
     FindClose(hFind);
 #else
+    // Levels are entered by name, so the kernel's PATH_MAX no longer bounds the
+    // recursion: stop where the path buffers of process_single_file do.
+    if (strlen(dir_path) >= 4096) {
+        zxc_log("Error: cannot open directory '%s': %s\n", dir_path, strerror(ENAMETOOLONG));
+        return 1;
+    }
     const int nested = g_walking;
     const int back = open(".", O_RDONLY | O_DIRECTORY);
     const int fd =
