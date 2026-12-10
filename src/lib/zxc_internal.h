@@ -599,6 +599,8 @@ static_assert(ZXC_SEQ_LL_BITS + ZXC_SEQ_ML_BITS + ZXC_SEQ_OFF_BITS == 32,
 #define ZXC_LZ_ROW_BITS_L4 13
 #define ZXC_LZ_ROW_LOG_L5 5
 #define ZXC_LZ_ROW_BITS_L5 11
+/** @brief Row parse: a shorter block keeps the chain, short there and cheaper. */
+#define ZXC_LZ_ROW_MIN_BLOCK (16U << 10)
 /** @brief Mask for ring-buffer indexing into chain_table (power-of-two window). */
 #define ZXC_LZ_WINDOW_MASK (ZXC_LZ_WINDOW_SIZE - 1U)
 /** @brief Minimum match length for an LZ77 match. */
@@ -1320,7 +1322,6 @@ typedef struct {
     uint8_t lazy_next_len;   /**< a match shorter than this is challenged at ip + 1; 0: none */
     uint8_t lazy_end_len;    /**< a match shorter than this is challenged from its end; 0: none */
     uint16_t sufficient_len; /**< see zxc_lz77_params_t::sufficient_len */
-    uint32_t min_block;      /**< a shorter block keeps the chain, short there and cheaper */
 } zxc_row_params_t;
 
 /** @brief Row parse at @p level, 4 or 5. Level 4 searches at more positions than
@@ -1336,16 +1337,14 @@ static ZXC_ALWAYS_INLINE zxc_row_params_t zxc_get_row_params(const int level, co
                                   .split_max = 28,
                                   .lazy_next_len = (uint8_t)(fast ? 0 : 7),
                                   .lazy_end_len = 0,
-                                  .sufficient_len = 32,
-                                  .min_block = 16U << 10};
+                                  .sufficient_len = 32};
     return (zxc_row_params_t){.row_log = (uint8_t)(fast ? ZXC_LZ_ROW_LOG_L4 : ZXC_LZ_ROW_LOG_L5),
                               .row_bits = (uint8_t)(fast ? ZXC_LZ_ROW_BITS_L4 : ZXC_LZ_ROW_BITS_L5),
                               .step_shift = 8,
                               .split_max = 23,
                               .lazy_next_len = 0,
                               .lazy_end_len = 128,
-                              .sufficient_len = 256,
-                              .min_block = ZXC_LZ_WINDOW_SIZE};
+                              .sufficient_len = 256};
 }
 
 /**
