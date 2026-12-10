@@ -267,6 +267,7 @@ int test_stream_input_kinds(void);
 int test_stream_input_shrinks(void);
 int test_stream_input_rewritten(void);
 int test_stream_block_batches(void);
+int test_stream_tiny_blocks(void);
 
 /* --- Containers (test_container.c) --- */
 int test_container_concat(void);
