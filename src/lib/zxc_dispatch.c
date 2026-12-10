@@ -2074,6 +2074,8 @@ int64_t zxc_compress_block_at(zxc_cctx* cctx, const void* RESTRICT src, const si
 #define ZXC_DESTSIZE_FIRST_WINDOW 3
 /** @brief First input window, in output sizes (levels 1-2). */
 #define ZXC_DESTSIZE_FIRST_WINDOW_FAST 2
+/** @brief Most a window grows per step: one window's ratio may not hold past it. */
+#define ZXC_DESTSIZE_MAX_GROWTH 8
 /** @brief Level-6 window, in percent of what a level-5 pass holds (tuned on silesia). */
 #define ZXC_DESTSIZE_DENSITY_PCT 145
 /** @brief Level-7 window, in percent of what a level-5 pass holds. */
@@ -2129,7 +2131,10 @@ int64_t zxc_compress_block_destsize(zxc_cctx* cctx, const void* RESTRICT src,
         res = zxc_destsize_window(cctx, src, win, dst, dst_capacity, po, &consumed);
         if (UNLIKELY(res <= 0)) return res;
         size_t est = consumed;
-        if (consumed == win) est = (size_t)ZXC_DIV_U64((uint64_t)win * dst_capacity, res);
+        if (consumed == win) {
+            est = (size_t)ZXC_DIV_U64((uint64_t)win * dst_capacity, res);
+            if (est > win * ZXC_DESTSIZE_MAX_GROWTH) est = win * ZXC_DESTSIZE_MAX_GROWTH;
+        }
         const uint64_t want =
             ZXC_DIV_U64((uint64_t)est * (o.level >= ZXC_LEVEL_ULTRA ? ZXC_DESTSIZE_ULTRA_PCT
                                                                     : ZXC_DESTSIZE_DENSITY_PCT),
@@ -2145,6 +2150,7 @@ int64_t zxc_compress_block_destsize(zxc_cctx* cctx, const void* RESTRICT src,
         const size_t need = (size_t)ZXC_DIV_U64((uint64_t)win * dst_capacity, res);
         size_t grow = need + need / 4;
         if (grow < win * 2) grow = win * 2;
+        if (grow > win * ZXC_DESTSIZE_MAX_GROWTH) grow = win * ZXC_DESTSIZE_MAX_GROWTH;
         win = (grow < avail) ? grow : avail;
     }
     if (consumed < fit_all) {

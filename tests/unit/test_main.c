@@ -78,6 +78,7 @@ static const test_entry_t g_tests[] = {
     TEST_CASE_DICT(test_block_api_destsize_dict),
     TEST_CASE(test_block_api_destsize_ctx),
     TEST_CASE(test_block_api_ctx_history),
+    TEST_CASE(test_block_api_destsize_growth),
     TEST_CASE(test_decompress_block_bound),
     TEST_CASE(test_decompress_block_safe),
 
