@@ -1618,10 +1618,8 @@ static void zxc_pivco_unpack_flat(uint8_t* RESTRICT out, const size_t n, const i
         const uint16x8_t vmask = vdupq_n_u16(0x07);
         while (i + 16 <= n) {
             const size_t off = (i * 3) >> 3;
-            uint32_t w0;
-            uint16_t w1;
-            ZXC_MEMCPY(&w0, bits + off, 4);
-            ZXC_MEMCPY(&w1, bits + off + 4, 2); /* exactly 6 bytes read */
+            const uint32_t w0 = zxc_le32(bits + off);
+            const uint16_t w1 = zxc_le16(bits + off + 4); /* exactly 6 bytes read */
             uint8x16_t raw = vdupq_n_u8(0);
             raw = vreinterpretq_u8_u32(vsetq_lane_u32(w0, vreinterpretq_u32_u8(raw), 0));
             raw = vreinterpretq_u8_u16(vsetq_lane_u16(w1, vreinterpretq_u16_u8(raw), 2));
@@ -1660,10 +1658,8 @@ static void zxc_pivco_unpack_flat(uint8_t* RESTRICT out, const size_t n, const i
         const uint16x8_t vmask = vdupq_n_u16(0x1F);
         while (i + 16 <= n) {
             const size_t off = (i * 5) >> 3;
-            uint64_t w0;
-            uint16_t w1;
-            ZXC_MEMCPY(&w0, bits + off, 8);
-            ZXC_MEMCPY(&w1, bits + off + 8, 2);
+            const uint64_t w0 = zxc_le64(bits + off);
+            const uint16_t w1 = zxc_le16(bits + off + 8);
             uint8x16_t raw = vdupq_n_u8(0);
             raw = vreinterpretq_u8_u64(vsetq_lane_u64(w0, vreinterpretq_u64_u8(raw), 0));
             raw = vreinterpretq_u8_u16(vsetq_lane_u16(w1, vreinterpretq_u16_u8(raw), 4));
@@ -1686,10 +1682,8 @@ static void zxc_pivco_unpack_flat(uint8_t* RESTRICT out, const size_t n, const i
         const uint16x8_t vmask = vdupq_n_u16(0x3F);
         while (i + 16 <= n) {
             const size_t off = (i * 6) >> 3;
-            uint64_t w0;
-            uint32_t w1;
-            ZXC_MEMCPY(&w0, bits + off, 8);
-            ZXC_MEMCPY(&w1, bits + off + 8, 4);
+            const uint64_t w0 = zxc_le64(bits + off);
+            const uint32_t w1 = zxc_le32(bits + off + 8);
             uint8x16_t raw = vdupq_n_u8(0);
             raw = vreinterpretq_u8_u64(vsetq_lane_u64(w0, vreinterpretq_u64_u8(raw), 0));
             raw = vreinterpretq_u8_u32(vsetq_lane_u32(w1, vreinterpretq_u32_u8(raw), 2));
@@ -1759,8 +1753,7 @@ static void zxc_pivco_unpack_flat(uint8_t* RESTRICT out, const size_t n, const i
         const int8x8_t vsh = vld1_s8(sh4);
         const uint8x8_t vmask = vdup_n_u8(0x0F);
         while (i + 8 <= n) {
-            uint32_t w;
-            ZXC_MEMCPY(&w, bits + ((i * 4) >> 3), 4);
+            const uint32_t w = zxc_le32(bits + ((i * 4) >> 3));
             const uint8x8_t raw = vreinterpret_u8_u32(vdup_n_u32(w));
             const uint8x8_t rep = vtbl1_u8(raw, vrep);
             const uint8x8_t codes = vand_u8(vshl_u8(rep, vsh), vmask);
@@ -1783,8 +1776,9 @@ static void zxc_pivco_unpack_flat(uint8_t* RESTRICT out, const size_t n, const i
         const uint16x8_t vmul = vld1q_u16(mul8);
         const uint16x8_t vmask = vdupq_n_u16(0x1F);
         while (i + 8 <= n) {
-            uint64_t w = 0;
-            ZXC_MEMCPY(&w, bits + ((i * 5) >> 3), 5);
+            const size_t off = (i * 5) >> 3;
+            const uint64_t w = (uint64_t)zxc_le32(bits + off) |
+                               ((uint64_t)bits[off + 4] << 32); /* exactly 5 bytes */
             const uint8x8_t raw = vcreate_u8(w);
             const uint16x8_t win =
                 vreinterpretq_u16_u8(vcombine_u8(vtbl1_u8(raw, vidxlo), vtbl1_u8(raw, vidxhi)));
@@ -1813,8 +1807,9 @@ static void zxc_pivco_unpack_flat(uint8_t* RESTRICT out, const size_t n, const i
         const uint16x8_t vmul = vld1q_u16(mul8);
         const uint16x8_t vmask = vdupq_n_u16(0x3F);
         while (i + 8 <= n) {
-            uint64_t w = 0;
-            ZXC_MEMCPY(&w, bits + ((i * 6) >> 3), 6);
+            const size_t off = (i * 6) >> 3;
+            const uint64_t w = (uint64_t)zxc_le32(bits + off) |
+                               ((uint64_t)zxc_le16(bits + off + 4) << 32); /* exactly 6 bytes */
             const uint8x8_t raw = vcreate_u8(w);
             const uint16x8_t win =
                 vreinterpretq_u16_u8(vcombine_u8(vtbl1_u8(raw, vidxlo), vtbl1_u8(raw, vidxhi)));

@@ -369,6 +369,7 @@ int test_huffman_codec(void);
 int test_huffman_nudge(void);
 int test_huffman_codec_dict(void);
 int test_huffman_single_symbol_validation(void);
+int test_huffman_flat_depths(void);
 int test_eof_block_structure(void);
 int test_header_checksum(void);
 int test_swapped_blocks_stream(void);
