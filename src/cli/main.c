@@ -298,6 +298,10 @@ static int cli_dctx(zxc_dctx** out, int threads, int checksum, const void* dict,
 static int g_preserve = 1;
 // -r: entries go by name in the directory walked
 static int g_walking = 0;
+#ifndef _WIN32
+// -r: operands are opened by the name given, so the open refuses a link
+static int g_recursive = 0;
+#endif
 // --favor-decode-speed[=PCT]: ZXC_C_FAVOR_DECODE_SPEED, the budget being PCT or
 // ZXC_FAVOR_DECODE_SPEED_DEFAULT
 static int g_favor_decode_speed = 0;
@@ -793,6 +797,24 @@ static int process_single_file(const char* in_path, const char* out_path_overrid
     if (in_path && strcmp(in_path, "-") != 0) {
         if (g_walking) {
             snprintf(resolved_in_path, sizeof(resolved_in_path), "%s", zxc_base_name(in_path));
+#ifndef _WIN32
+        } else if (g_recursive) {
+            // Not realpath(): it would follow a link swapped in since main() checked.
+            const int n = snprintf(resolved_in_path, sizeof(resolved_in_path), "%s", in_path);
+            if (n < 0 || (size_t)n >= sizeof(resolved_in_path)) {
+                zxc_log("Error: Input path too long\n");
+                if (mode == MODE_INTEGRITY && json_output) zxc_test_json_cannot_open(in_path);
+                return 1;
+            }
+            // Before the open: opening a device can act on it (a watchdog starts).
+            struct stat st;
+            const int bad = lstat(in_path, &st) != 0 ? errno : !S_ISREG(st.st_mode) ? EISDIR : 0;
+            if (bad) {
+                zxc_log("Error: Invalid input file '%s': %s\n", in_path, strerror(bad));
+                if (mode == MODE_INTEGRITY && json_output) zxc_test_json_cannot_open(in_path);
+                return 1;
+            }
+#endif
         } else if (zxc_validate_input_path(in_path, resolved_in_path, sizeof(resolved_in_path)) !=
                    0) {
             zxc_log("Error: Invalid input file '%s': %s\n", in_path, strerror(errno));
@@ -931,9 +953,18 @@ static int process_single_file(const char* in_path, const char* out_path_overrid
                              !zxc_starts_like_archive(f_in, !use_stdin);
 
     // The frame walks seek once per frame: on f_in each would refill its 1 MB buffer.
-    FILE* const f_walk = (!use_stdin && mode != MODE_COMPRESS && !pass_through)
-                             ? zxc_open_input(resolved_in_path)
-                             : NULL;
+    FILE* f_walk = (!use_stdin && mode != MODE_COMPRESS && !pass_through)
+                       ? zxc_open_input(resolved_in_path)
+                       : NULL;
+#ifndef _WIN32
+    // The name may lead elsewhere since f_in was opened: only f_in answers for it.
+    struct stat st_walk, st_in;
+    if (f_walk && (fstat(fileno(f_walk), &st_walk) != 0 || fstat(fileno(f_in), &st_in) != 0 ||
+                   st_walk.st_dev != st_in.st_dev || st_walk.st_ino != st_in.st_ino)) {
+        fclose(f_walk);
+        f_walk = NULL;
+    }
+#endif
     FILE* const f_meta = f_walk ? f_walk : f_in;
 
     if (!g_quiet && g_progress_mode != ZXC_PROGRESS_NEVER &&
@@ -1387,6 +1418,9 @@ int main(int argc, char** argv) {
                 break;
             case 'r':
                 recursive_mode = 1;
+#ifndef _WIN32
+                g_recursive = 1;
+#endif
                 multiple_mode = 1;  // Recursive implies multiple mode for files processing
                 break;
             case 'B': {
