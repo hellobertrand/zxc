@@ -767,3 +767,101 @@ int test_container_seekable_inplace(void) {
     printf("PASS\n\n");
     return 1;
 }
+
+/* Decoders keep the buffers of the largest frame seen. A smaller frame after it
+ * stays bounded by its own block size, a frame without a dictionary does not use
+ * the one a previous frame left, and the block API gets its own geometry back. */
+int test_container_kept_buffers(void) {
+    printf("=== TEST: Container - buffers kept across frame geometries ===\n");
+    const size_t nbig = 150000, nsmall = 10000, total = nbig + 2 * nsmall;
+    static uint8_t zz[4096 + 1000];
+    uint8_t* const src = test_malloc(total);
+    uint8_t* const out = test_malloc(total + 4096);
+    gen_lz_data(src, total);
+    memset(zz, 'z', sizeof(zz));
+    const frame_cfg_t big = {.level = 3, .block_size = 65536};
+    const frame_cfg_t small = {.level = 3, .block_size = 4096};
+    cbuf_t b = {0};
+    int ok = cb_frame(&b, src, nsmall, &small) && cb_frame(&b, src + nsmall, nbig, &big) &&
+             cb_frame(&b, src + nsmall + nbig, nsmall, &small);
+    ok = ok && check("4 KB, 64 KB, 4 KB frames", b.p, b.n, NULL, (int64_t)total, src);
+
+    /* A frame declaring 4 KB whose block decodes to more, within the tail margin,
+     * after a 64 KB frame: decoded into the output or aside, it is still refused. */
+    if (ok) {
+        cbuf_t f = {0};
+        ok = cb_frame(&f, zz, sizeof(zz), &big);
+        const size_t at = f.n;
+        ok = ok && cb_frame(&f, zz, sizeof(zz), &big) &&
+             zxc_write_file_header(f.p + at, ZXC_FILE_HEADER_SIZE, 4096, 0, 0, 0, 0) ==
+                 ZXC_FILE_HEADER_SIZE;
+        ok = ok && check2("oversized block after a larger frame", f.p, f.n, NULL,
+                          ZXC_ERROR_BAD_BLOCK_SIZE, ZXC_ERROR_BAD_BLOCK_SIZE,
+                          ZXC_ERROR_BAD_BLOCK_SIZE, NULL);
+        const int64_t aside = ok ? push_decode(f.p, f.n, out, sizeof(zz) + 3000, NULL) : 0;
+        if (ok && aside != ZXC_ERROR_BAD_BLOCK_SIZE) {
+            printf("  [FAIL] oversized block decoded aside: %lld\n", (long long)aside);
+            ok = 0;
+        }
+        free(f.p);
+    }
+
+    /* The block API on a context a 4 KB frame was last used for. */
+    zxc_dctx* const d = zxc_create_dctx();
+    zxc_cctx* const c = zxc_create_cctx();
+    if (ok) {
+        const size_t cap = (size_t)zxc_compress_block_bound(65536);
+        uint8_t* const blk = test_malloc(cap);
+        const int64_t bl = c ? zxc_compress_block(c, src, 65536, blk, cap) : -1;
+        const int64_t r1 = d && bl > 0 ? zxc_decompress_dctx(d, b.p, b.n, out, total) : -1;
+        const int64_t r2 = r1 > 0 ? zxc_decompress_block(d, blk, (size_t)bl, out, 65536) : -1;
+        if (r1 != (int64_t)total || r2 != 65536 || memcmp(out, src, 65536) != 0) {
+            printf("  [FAIL] block API after frames: %lld, %lld\n", (long long)r1, (long long)r2);
+            ok = 0;
+        }
+        free(blk);
+    }
+
+#if TEST_HAS_DICT
+    /* A dictionary frame, then frames with and without one, on one context. */
+    static uint8_t dict[4096];
+    memcpy(dict, src + nsmall + 20000, sizeof(dict));
+    const frame_cfg_t bigd = {.level = 3, .block_size = 65536, .dict = dict, .dict_size = 4096};
+    const frame_cfg_t smalld = {.level = 3, .block_size = 4096, .dict = dict, .dict_size = 4096};
+    cbuf_t m = {0};
+    ok = ok && cb_frame(&m, src + nsmall, nbig, &bigd) && cb_frame(&m, src, nsmall, &small) &&
+         cb_frame(&m, src + nsmall + nbig, nsmall, &smalld);
+    if (ok) {
+        const int64_t r = zxc_dctx_set_dict(d, dict, sizeof(dict), NULL) == ZXC_OK
+                              ? zxc_decompress_dctx(d, m.p, m.n, out, total)
+                              : -1;
+        if (r != (int64_t)total || memcmp(out, src + nsmall, nbig) != 0 ||
+            memcmp(out + nbig, src, nsmall) != 0 ||
+            memcmp(out + nbig + nsmall, src + nsmall + nbig, nsmall) != 0) {
+            printf("  [FAIL] frames with and without a dictionary: %lld\n", (long long)r);
+            ok = 0;
+        }
+    }
+    /* A dictionary frame stripped of its flag, after one that carved the prefix:
+     * its matches into the dictionary now reach before its block. */
+    const size_t last = m.n;
+    ok = ok && cb_frame(&m, dict, sizeof(dict), &smalld) &&
+         zxc_write_file_header(m.p + last, ZXC_FILE_HEADER_SIZE, 4096, 0, 0, 0, 0) ==
+             ZXC_FILE_HEADER_SIZE;
+    const int64_t stripped = ok ? zxc_decompress_dctx(d, m.p, m.n, out, total + sizeof(dict)) : 0;
+    if (ok && stripped != ZXC_ERROR_BAD_OFFSET) {
+        printf("  [FAIL] dictionary frame without its flag: %lld\n", (long long)stripped);
+        ok = 0;
+    }
+    free(m.p);
+#endif
+
+    zxc_free_cctx(c);
+    zxc_free_dctx(d);
+    free(b.p);
+    free(out);
+    free(src);
+    if (!ok) return 0;
+    printf("PASS\n\n");
+    return 1;
+}

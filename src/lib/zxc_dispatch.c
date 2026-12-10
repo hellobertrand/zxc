@@ -1664,7 +1664,7 @@ static int64_t zxc_dctx_probe(zxc_dctx* dctx, const uint8_t* RESTRICT src, const
  *
  * Public API; full contract in @c zxc_buffer.h. Same frame walk and dictionary
  * binding as zxc_decompress(); the inner buffers are re-carved only when the
- * block or dictionary size changes, the shared table only when it changes.
+ * block or dictionary size outgrows them, the shared table only when it changes.
  */
 int64_t zxc_decompress_dctx(zxc_dctx* dctx, const void* RESTRICT src, const size_t src_size,
                             void* RESTRICT dst, const size_t dst_capacity) {
@@ -1698,30 +1698,39 @@ int64_t zxc_decompress_inplace_dctx(zxc_dctx* dctx, void* buffer, const size_t b
 
 /**
  * @brief Readies @p dctx for a frame: re-carves the inner buffers when the block
- *        or dictionary size changed (the block API shares this context), then
- *        syncs the checksum flag and the shared literal table.
+ *        or dictionary size outgrows them (the block API shares this context),
+ *        then sets the frame's geometry, the checksum flag and the shared
+ *        literal table.
  *
  * @return ZXC_OK, or a negative @ref zxc_error_t.
  */
 static int zxc_dctx_carve(zxc_dctx* dctx, const size_t chunk_size, const size_t dict_size,
                           const int checksum, const uint8_t* dict_huf) {
-    if (UNLIKELY(!dctx->initialized || dctx->last_block_size != chunk_size ||
-                 dctx->last_dict_size != dict_size)) {
+    // Grow only: frames alternating sizes would otherwise re-carve at every one.
+    if (UNLIKELY(!dctx->initialized || dctx->last_block_size < chunk_size ||
+                 dctx->last_dict_size < dict_size)) {
+        size_t carve_chunk = chunk_size;
+        size_t carve_dict = dict_size;
         if (dctx->initialized) {
+            if (carve_chunk < dctx->last_block_size) carve_chunk = dctx->last_block_size;
+            if (carve_dict < dctx->last_dict_size) carve_dict = dctx->last_dict_size;
             zxc_cctx_free(&dctx->inner);
             dctx->initialized = 0;
         }
         // LCOV_EXCL_START
-        if (UNLIKELY(zxc_cctx_init(&dctx->inner, chunk_size, 0, 0, checksum, dict_size) != ZXC_OK))
+        if (UNLIKELY(zxc_cctx_init(&dctx->inner, carve_chunk, 0, 0, checksum, carve_dict) !=
+                     ZXC_OK))
             return ZXC_ERROR_MEMORY;
         // LCOV_EXCL_STOP
-        dctx->last_block_size = chunk_size;
-        dctx->last_dict_size = dict_size;
+        dctx->last_block_size = carve_chunk;
+        dctx->last_dict_size = carve_dict;
         dctx->initialized = 1;
         dctx->huf_cached = 0;
-    } else {
-        dctx->inner.checksum_enabled = checksum;
     }
+    // The decoder bounds blocks by these, not by the buffers.
+    dctx->inner.chunk_size = chunk_size;
+    dctx->inner.dict_size = dict_size;
+    dctx->inner.checksum_enabled = checksum;
     if (UNLIKELY(zxc_ctx_sync_dict_huf(&dctx->inner, dctx->huf_cache, &dctx->huf_cached,
                                        dict_huf) != ZXC_OK))
         return ZXC_ERROR_CORRUPT_DATA;
@@ -1787,7 +1796,7 @@ static int64_t zxc_dctx_decode_frame(zxc_dctx* dctx, const uint8_t* src, const s
 
     ip += ZXC_FILE_HEADER_SIZE;
 
-    // work_buf is sized to this by the carve below.
+    // The carve below sizes work_buf to at least this.
     const size_t work_sz = runtime_chunk_size + ZXC_DECOMPRESS_TAIL_PAD;
     zxc_cctx_t* const ctx = &dctx->inner;
 
@@ -1850,7 +1859,8 @@ static int64_t zxc_dctx_decode_frame(zxc_dctx* dctx, const uint8_t* src, const s
             const int crc = zxc_dctx_carve(dctx, runtime_chunk_size, dict_size,
                                            file_has_checksums && checksum_enabled, dict_huf);
             if (UNLIKELY(crc != ZXC_OK)) return crc;
-            dict_dec = ctx->dict_buffer;
+            // dict_buffer may be left from an earlier frame's dictionary.
+            dict_dec = dict_size ? ctx->dict_buffer : NULL;
             if (dict_dec)
                 zxc_dict_buffer_load(ctx, dict, dict_size,
                                      zxc_dict_copy_gen(&dctx->dict_copy, dict, dict_size));
@@ -1883,8 +1893,8 @@ static int64_t zxc_dctx_decode_frame(zxc_dctx* dctx, const uint8_t* src, const s
             // Any failure is settled aside: it keeps the bounce path's verdict, and
             // this is the path that tells a short dst from a corrupt block.
             if (UNLIKELY(res < 0)) {
-                res = zxc_decompress_chunk_wrapper(ctx, ip, rem_src, ctx->work_buf,
-                                                   ctx->work_buf_cap, block_index);
+                res = zxc_decompress_chunk_wrapper(ctx, ip, rem_src, ctx->work_buf, work_sz,
+                                                   block_index);
                 bounce = ctx->work_buf;
             }
         }
@@ -2199,6 +2209,7 @@ static int zxc_dctx_prepare(zxc_dctx* RESTRICT dctx, const size_t block_size,
                             const size_t dict_size, const int checksum_enabled) {
     if (LIKELY(dctx->initialized && dctx->last_block_size == block_size &&
                dctx->last_dict_size == dict_size)) {
+        dctx->inner.chunk_size = block_size;  // a frame decode may have lowered it
         dctx->inner.checksum_enabled = checksum_enabled;
         return ZXC_OK;
     }
