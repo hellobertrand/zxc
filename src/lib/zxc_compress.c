@@ -2883,8 +2883,7 @@ static int zxc_spl_emit(zxc_cctx_t* RESTRICT ctx, const uint32_t seq_c, const si
             }
         }
 
-        // RLE over RAW: space-speed J comparison. The per-level premium
-        // reproduces the historical margin exactly below ULTRA.
+        // RLE over RAW: space-speed J comparison with a per-level premium.
         const size_t rle_j = rle_size + ZXC_SS_TAX(lit_c, zxc_ss_prem_rle_q8(level));
         if (rle_j < best_j) {
             enc_lit = ZXC_SECTION_ENCODING_RLE;

@@ -163,17 +163,19 @@ static size_t gc_make_offset16(uint8_t** out) {
     return n;
 }
 
-/* A varying byte followed by a 4-byte run of one value, repeated. The runs are
- * shorter than the LZ minimum match, so they survive LZ as literals; RLE then
- * beats raw literals and the SPL block uses RLE literal encoding (enc_lit == 1).
- * The other SPL cases use raw (0) or Huffman (2) literals. */
+/* A varying byte then three 4-byte runs of varying values, repeated: no LZ
+ * match, and RLE literals (enc_lit == 1) win up to a 25% decode tax. */
 static size_t gc_make_rle_literals(uint8_t** out) {
-    const size_t n = 16384;
+    const size_t n = 4096;
     uint8_t* b = gc_alloc(n);
     uint32_t s = 0x1357BD13U;
-    for (size_t i = 0; i < n; i += 5) {
-        b[i] = (uint8_t)(gc_lcg_next(&s) >> 24);
-        for (size_t k = 1; k < 5 && i + k < n; k++) b[i + k] = 0xAA;
+    size_t i = 0;
+    while (i < n) {
+        b[i++] = (uint8_t)(gc_lcg_next(&s) >> 24);
+        for (int r = 0; r < 3; r++) {
+            const uint8_t v = (uint8_t)(gc_lcg_next(&s) >> 24);
+            for (int k = 0; k < 4 && i < n; k++) b[i++] = v;
+        }
     }
     *out = b;
     return n;

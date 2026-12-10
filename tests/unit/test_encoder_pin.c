@@ -29,7 +29,7 @@ typedef struct {
 static const pin_t k_pinned[PIN_N_LEVELS] = {
     {0x36C96735B3A565DBULL, 223833}, /* level 1 */
     {0xB5EB4781D0EFE78AULL, 222393}, /* level 2 */
-    {0x298BDC0F6EBEA3E4ULL, 167905}, /* level 3 */
+    {0x91241AC1137E6C0EULL, 167919}, /* level 3 */
     {0x23A77849F58304C4ULL, 169984}, /* level 4 */
     {0x485CB6B3A6201A0CULL, 140004}, /* level 5 */
     {0xEF05AE8F0D6F42A1ULL, 124623}, /* level 6 */
@@ -41,7 +41,7 @@ static const pin_t k_pinned[PIN_N_LEVELS] = {
 static const pin_t k_pinned_dspeed[PIN_N_LEVELS] = {
     {0x36C96735B3A565DBULL, 223833}, /* level 1 */
     {0xB5EB4781D0EFE78AULL, 222393}, /* level 2 */
-    {0x9E943365019D421BULL, 184999}, /* level 3 */
+    {0x4B410BD9560D5312ULL, 185013}, /* level 3 */
     {0x258C1FEDB3A66D24ULL, 187275}, /* level 4 */
     {0x2DA7B3D5BFBBC090ULL, 150577}, /* level 5 */
     {0x765A7119E90EE31DULL, 130358}, /* level 6 */
