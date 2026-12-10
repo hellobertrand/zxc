@@ -178,11 +178,21 @@ const char* zxc_base_name(const char* path) {
 }
 
 #ifndef _WIN32
+// Search permission is enough to pin a parent: a write-only one stays usable.
+#if defined(O_SEARCH)
+#define ZXC_O_DIR_SEARCH O_SEARCH
+#elif defined(__O_PATH)  // glibc's O_PATH, hidden without _GNU_SOURCE
+#define ZXC_O_DIR_SEARCH __O_PATH
+#else
+#define ZXC_O_DIR_SEARCH O_RDONLY
+#endif
+
 static char g_partial_path[sizeof(((zxc_output_t*)0)->tmp)];
+static int g_partial_dir = AT_FDCWD;
 static volatile sig_atomic_t g_partial_armed = 0;
 
 static void zxc_fatal_signal(const int sig) {
-    if (g_partial_armed) unlink(g_partial_path);
+    if (g_partial_armed) unlinkat(g_partial_dir, g_partial_path, 0);
     signal(sig, SIG_DFL);
     raise(sig);
 }
@@ -202,18 +212,32 @@ void zxc_install_signal_cleanup(void) {
     }
 }
 
-static void zxc_set_partial_output(const char* path) {
+static void zxc_set_partial_output(const int dir, const char* name) {
     g_partial_armed = 0;
-    if (path) {
-        snprintf(g_partial_path, sizeof(g_partial_path), "%s", path);
+    if (name) {
+        snprintf(g_partial_path, sizeof(g_partial_path), "%s", name);
+        g_partial_dir = dir;
         g_partial_armed = 1;
     }
+}
+
+static void zxc_output_close_dir(const zxc_output_t* o) {
+    if (o->dir != AT_FDCWD) close(o->dir);
 }
 #else
 // An open file cannot be removed on Windows.
 void zxc_install_signal_cleanup(void) {}
-static void zxc_set_partial_output(const char* path) { (void)path; }
 #endif
+
+static int zxc_output_fail(const zxc_output_t* o, const int err) {
+#ifdef _WIN32
+    (void)o;
+#else
+    zxc_output_close_dir(o);
+#endif
+    errno = err;
+    return -1;
+}
 
 static FILE* zxc_stream_from_fd(const int fd, const char* mode) {
     if (fd == -1) return NULL;
@@ -227,14 +251,10 @@ static FILE* zxc_stream_from_fd(const int fd, const char* mode) {
 }
 
 // O_EXCL: a link planted since is refused, not followed.
-static FILE* zxc_open_new(const char* path, const int owner_only) {
 #ifdef _WIN32
+static FILE* zxc_open_new(const char* path, const int owner_only) {
     (void)owner_only;
     const int fd = _open(path, _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY, _S_IREAD | _S_IWRITE);
-#else
-    const int fd = open(path, O_CREAT | O_EXCL | O_WRONLY,
-                        owner_only ? S_IRUSR | S_IWUSR : S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
-#endif
     FILE* const f = zxc_stream_from_fd(fd, "wb");
     if (!f && fd != -1) {
         const int err = errno;  // unlink() may clobber it
@@ -244,12 +264,23 @@ static FILE* zxc_open_new(const char* path, const int owner_only) {
     return f;
 }
 
-static FILE* zxc_open_special(const char* path) {
-#ifdef _WIN32
-    return fopen(path, "wb");
+static FILE* zxc_open_special(const char* path) { return fopen(path, "wb"); }
 #else
+static FILE* zxc_open_new(const int dir, const char* name, const int owner_only) {
+    const int fd = openat(dir, name, O_CREAT | O_EXCL | O_WRONLY,
+                          owner_only ? S_IRUSR | S_IWUSR : S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
+    FILE* const f = zxc_stream_from_fd(fd, "wb");
+    if (!f && fd != -1) {
+        const int err = errno;  // unlinkat() may clobber it
+        unlinkat(dir, name, 0);
+        errno = err;
+    }
+    return f;
+}
+
+static FILE* zxc_open_special(const int dir, const char* name) {
     // No O_TRUNC: the link may have been swapped since, so recheck the fd
-    const int fd = open(path, O_WRONLY);
+    const int fd = openat(dir, name, O_WRONLY);
     struct stat opened;
     if (fd != -1 && (fstat(fd, &opened) != 0 || S_ISREG(opened.st_mode))) {
         close(fd);
@@ -257,8 +288,8 @@ static FILE* zxc_open_special(const char* path) {
         return NULL;
     }
     return zxc_stream_from_fd(fd, "wb");
-#endif
 }
+#endif
 
 FILE* zxc_open_input(const char* path) {
 #ifdef _WIN32
@@ -291,6 +322,8 @@ int zxc_output_open(zxc_output_t* o, const char* path, const int named, const in
                     const int owner_only) {
     o->path = path;
     o->tmp[0] = '\0';
+    // Same directory for an atomic rename; short for names at the length limit.
+    const int dir_len = (int)(zxc_base_name(path) - path);
 #ifdef _WIN32
     struct _stati64 st;
     const int exists = access(path, F_OK) == 0;
@@ -298,34 +331,53 @@ int zxc_output_open(zxc_output_t* o, const char* path, const int named, const in
     o->special =
         named && exists && (_stati64(path, &st) != 0 || (st.st_mode & _S_IFMT) != _S_IFREG);
 #else
+    // Pinned: a link on the way retargeted later cannot redirect the rename or the cleanup
+    o->dir = AT_FDCWD;
+    o->name = path + dir_len;
+    if (!*o->name) return zxc_output_fail(o, EISDIR);
+    if (dir_len > 0) {
+        char parent[sizeof(o->tmp)];
+        snprintf(parent, sizeof(parent), "%.*s", dir_len, path);
+        o->dir = open(parent, ZXC_O_DIR_SEARCH | O_DIRECTORY);
+        if (o->dir == -1) {
+            o->dir = AT_FDCWD;
+            return -1;
+        }
+    }
     struct stat st;
-    const int exists = lstat(path, &st) == 0;  // stat fails on a dangling link: replaced
+    // Not followed: a dangling link exists, and is replaced
+    const int exists = fstatat(o->dir, o->name, &st, AT_SYMLINK_NOFOLLOW) == 0;
     const int is_dir = exists && S_ISDIR(st.st_mode);
-    o->special = named && exists && stat(path, &st) == 0 && !S_ISREG(st.st_mode);
+    o->special = named && exists && fstatat(o->dir, o->name, &st, 0) == 0 && !S_ISREG(st.st_mode);
 #endif
-    if (exists && !force) {
-        errno = EEXIST;
-        return -1;
-    }
-    if (is_dir) {  // refused before any work, not at the rename
-        errno = EISDIR;
-        return -1;
-    }
+    if (exists && !force) return zxc_output_fail(o, EEXIST);
+    if (is_dir) return zxc_output_fail(o, EISDIR);  // refused before any work, not at the rename
     if (exists && !o->special) {
-        // Same directory for an atomic rename; short for names at the length limit.
-        const int dir_len = (int)(zxc_base_name(path) - path);
         // Next name past what a killed process left under this pid.
         for (unsigned i = 0; i < 100; i++) {
+#ifdef _WIN32
             snprintf(o->tmp, sizeof(o->tmp), "%.*s" ZXC_TEMP_PREFIX "%ld-%u" ZXC_TEMP_SUFFIX,
                      dir_len, path, (long)getpid(), i);
             o->f = zxc_open_new(o->tmp, owner_only);
+#else
+            snprintf(o->tmp, sizeof(o->tmp), ZXC_TEMP_PREFIX "%ld-%u" ZXC_TEMP_SUFFIX,
+                     (long)getpid(), i);
+            o->f = zxc_open_new(o->dir, o->tmp, owner_only);
+#endif
             if (o->f || errno != EEXIST) break;
         }
     } else {
+#ifdef _WIN32
         o->f = o->special ? zxc_open_special(path) : zxc_open_new(path, owner_only);
+#else
+        o->f = o->special ? zxc_open_special(o->dir, o->name)
+                          : zxc_open_new(o->dir, o->name, owner_only);
+#endif
     }
-    if (!o->f) return -1;
-    if (!o->special) zxc_set_partial_output(o->tmp[0] ? o->tmp : path);
+    if (!o->f) return zxc_output_fail(o, errno);
+#ifndef _WIN32
+    if (!o->special) zxc_set_partial_output(o->dir, o->tmp[0] ? o->tmp : o->name);
+#endif
     return 0;
 }
 
@@ -340,17 +392,27 @@ int zxc_output_commit(const zxc_output_t* o) {
             rc = -1;
         }
 #else
-        rc = rename(o->tmp, o->path);
+        rc = renameat(o->dir, o->tmp, o->dir, o->name);
 #endif
     }
-    if (rc == 0) zxc_set_partial_output(NULL);
+#ifndef _WIN32
+    if (rc == 0) {  // on failure, zxc_output_discard() still needs the directory
+        zxc_set_partial_output(AT_FDCWD, NULL);
+        zxc_output_close_dir(o);
+    }
+#endif
     return rc;
 }
 
 /** @brief Removes what zxc_output_open() created. */
 void zxc_output_discard(const zxc_output_t* o) {
+#ifdef _WIN32
     if (!o->special) unlink(o->tmp[0] ? o->tmp : o->path);
-    zxc_set_partial_output(NULL);
+#else
+    if (!o->special) unlinkat(o->dir, o->tmp[0] ? o->tmp : o->name, 0);
+    zxc_set_partial_output(AT_FDCWD, NULL);
+    zxc_output_close_dir(o);
+#endif
 }
 
 #ifdef _WIN32

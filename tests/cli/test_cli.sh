@@ -1849,6 +1849,38 @@ else
     log_fail "-o with -m should be rejected"
 fi
 
+# 28.7 A failed output is removed from the directory it was created in, even if
+#      a link on its path was retargeted since
+case "$(uname -s 2>/dev/null)" in
+    MINGW*|MSYS*|CYGWIN*) echo "  [SKIP] output parent pinned: POSIX only" ;;
+    *)
+        RT="$TEST_DIR/retarget"
+        mkdir -p "$RT/A" "$RT/B"
+        echo keep > "$RT/B/result"
+        ln -s A "$RT/alias"
+        mkfifo "$RT/fifo"
+        ("$ZXC_BIN" -d -o "$RT/alias/result" < "$RT/fifo" 2>/dev/null || true) &
+        RT_PID=$!
+        exec 3> "$RT/fifo"
+        for _ in $(seq 100); do [[ -e "$RT/A/result" ]] && break; sleep 0.1; done
+        if [[ ! -e "$RT/A/result" ]]; then
+            exec 3>&-
+            kill "$RT_PID" 2>/dev/null || true
+            wait "$RT_PID" 2>/dev/null || true
+            log_fail "-o retargeted link: output never created in A"
+        fi
+        ln -sfn B "$RT/alias"
+        printf 'not an archive' >&3
+        exec 3>&-
+        wait "$RT_PID"
+        if [[ ! -e "$RT/A/result" && "$(cat "$RT/B/result")" == "keep" ]]; then
+            log_pass "-o: a failed output is removed where it was created"
+        else
+            log_fail "-o retargeted link: output left in A or B/result removed"
+        fi
+        ;;
+esac
+
 # 29. Input removal (--rm)
 echo "Testing Input Removal (--rm)..."
 cp "$TEST_FILE" "$TEST_DIR/del_me.txt"
