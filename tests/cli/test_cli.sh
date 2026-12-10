@@ -949,6 +949,26 @@ case "$(uname -s 2>/dev/null)" in
         ;;
 esac
 
+# 22.6 A file operand of -r is opened by the name given: a link is skipped, a
+#      file below a linked directory is taken
+case "$(uname -s 2>/dev/null)" in
+    MINGW*|MSYS*|CYGWIN*) ;;
+    *)
+        mkdir -p "$TEST_DIR/rec_file/real"
+        cp "$TEST_FILE" "$TEST_DIR/rec_file/real/f.txt"
+        ln -s real/f.txt "$TEST_DIR/rec_file/link.txt"
+        ln -s real "$TEST_DIR/rec_file/dir_link"
+        REC_OUT=$("$ZXC_BIN" -r -3 "$TEST_DIR/rec_file/link.txt" "$TEST_DIR/rec_file/dir_link/f.txt" 2>&1); REC_RC=$?
+        if [[ $REC_RC -eq 0 ]] && [[ ! -e "$TEST_DIR/rec_file/link.txt.zxc" ]] && \
+           [[ "$REC_OUT" == *"is a link, ignored"* ]] && \
+           "$ZXC_BIN" -t -r -q "$TEST_DIR/rec_file/dir_link/f.txt.zxc"; then
+            log_pass "-r file operands: link skipped, file opened by the name given"
+        else
+            log_fail "-r file operands (rc=$REC_RC): $REC_OUT"
+        fi
+        ;;
+esac
+
 # 23. Block Size Tests (-B)
 echo "Testing Block Size (-B)..."
 
