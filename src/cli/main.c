@@ -298,6 +298,9 @@ static int cli_dctx(zxc_dctx** out, int threads, int checksum, const void* dict,
 static int g_preserve = 1;
 // -r: entries go by name in the directory walked
 static int g_walking = 0;
+#ifdef _WIN32
+static const zxc_walk_id_t* g_walk_expect = NULL;  // The entry the walk is processing
+#endif
 #ifndef _WIN32
 // -r: operands are opened by the name given, so the open refuses a link
 static int g_recursive = 0;
@@ -438,58 +441,103 @@ static int process_directory(const char* dir_path, zxc_mode_t mode, int num_thre
                              int json_output, int seekable, const void* dict, size_t dict_size) {
     int overall_ret = 0;
 #ifdef _WIN32
-    char* const search_path = zxc_path_join(dir_path, "*");
-    if (!search_path) {
-        zxc_log("Error: cannot allocate memory for path in directory '%s'\n", dir_path);
+    // Entries go by path through this name. Held without FILE_SHARE_DELETE, it cannot be
+    // renamed away and replaced by a junction; the caller's link check came from a listing.
+    const zxc_walk_id_t* const expect = g_walk_expect;
+    const HANDLE held =
+        CreateFileA(dir_path, FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                    OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    BY_HANDLE_FILE_INFORMATION self;
+    if (held == INVALID_HANDLE_VALUE || !GetFileInformationByHandle(held, &self)) {
+        zxc_log("Error: cannot open directory '%s' (error %lu)\n", dir_path,
+                (unsigned long)GetLastError());
+        if (held != INVALID_HANDLE_VALUE) CloseHandle(held);
+        return 1;
+    }
+    if (zxc_is_link(dir_path)) {  // the caller saw a directory
+        zxc_log("Error: '%s' became a link during the walk\n", dir_path);
+        CloseHandle(held);
+        return 1;
+    }
+    // The parent may have become a junction since: what was opened must be what it listed
+    if (expect && !zxc_handle_is(held, expect)) {
+        zxc_log("Error: '%s' is no longer in the directory walked\n", dir_path);
+        CloseHandle(held);
         return 1;
     }
 
-    WIN32_FIND_DATAA find_data;
-    HANDLE hFind = FindFirstFileA(search_path, &find_data);
-    free(search_path);
-
-    if (hFind == INVALID_HANDLE_VALUE) {
-        zxc_log("Error: cannot open directory '%s'\n", dir_path);
+    // Listed through the handle, not the name: names and file IDs of this very directory
+    const DWORD list_size = 64 * 1024;
+    FILE_ID_BOTH_DIR_INFO* const list = malloc(list_size);
+    if (!list) {
+        zxc_log("Error: cannot allocate memory for directory '%s'\n", dir_path);
+        CloseHandle(held);
         return 1;
     }
 
-    do {
-        if (strcmp(find_data.cFileName, ".") == 0 || strcmp(find_data.cFileName, "..") == 0) {
-            continue;
+    int turned_link = 0;
+    FILE_INFO_BY_HANDLE_CLASS cls = FileIdBothDirectoryRestartInfo;
+    while (!turned_link && GetFileInformationByHandleEx(held, cls, list, list_size)) {
+        cls = FileIdBothDirectoryInfo;
+        for (const FILE_ID_BOTH_DIR_INFO* e = list;;
+             e = (const FILE_ID_BOTH_DIR_INFO*)((const char*)e + e->NextEntryOffset)) {
+            char name[1024];
+            const int n = WideCharToMultiByte(CP_ACP, 0, e->FileName,
+                                              (int)(e->FileNameLength / sizeof(WCHAR)), name,
+                                              (int)sizeof(name) - 1, NULL, NULL);
+            name[n > 0 ? n : 0] = '\0';
+            if (n <= 0) {
+                zxc_log("Error: cannot read a name in directory '%s'\n", dir_path);
+                overall_ret = 1;
+            } else if (strcmp(name, ".") != 0 && strcmp(name, "..") != 0) {
+                // Emptied, a held directory can still become a junction in place.
+                if (zxc_is_link(dir_path)) {
+                    zxc_log("Error: '%s' became a link during the walk\n", dir_path);
+                    turned_link = 1;
+                    break;
+                }
+                char* const full_path = zxc_path_join(dir_path, name);
+                // The entry, as listed here: what its name opens must be this file
+                const zxc_walk_id_t id = {self.dwVolumeSerialNumber,
+                                          (unsigned long long)e->FileId.QuadPart};
+                if (!full_path) {
+                    zxc_log("Error: cannot allocate memory for path in directory '%s'\n", dir_path);
+                    overall_ret = 1;
+                } else if ((e->FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
+                           (e->EaSize == IO_REPARSE_TAG_SYMLINK ||
+                            e->EaSize == IO_REPARSE_TAG_MOUNT_POINT)) {
+                    // Links stay out of the walk; other reparse points (OneDrive
+                    // placeholders) are files. EaSize holds the reparse tag here.
+                    zxc_log("Warning: '%s' is a link, ignored\n", full_path);
+                } else if (e->FileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+                    g_walk_expect = &id;
+                    overall_ret |= process_directory(full_path, mode, num_threads, keep_input,
+                                                     force, to_stdout, checksum, level, block_size,
+                                                     json_output, seekable, dict, dict_size);
+                    g_walk_expect = NULL;
+                } else if (zxc_walk_takes(mode, full_path)) {
+                    g_walk_expect = &id;
+                    overall_ret |= process_single_file(
+                        full_path, NULL, mode, num_threads, keep_input, force, to_stdout, checksum,
+                        level, block_size, json_output, seekable, dict, dict_size);
+                    g_walk_expect = NULL;
+                }
+                free(full_path);
+            }
+            if (e->NextEntryOffset == 0) break;
         }
-
-        char* const full_path = zxc_path_join(dir_path, find_data.cFileName);
-        if (!full_path) {
-            zxc_log("Error: cannot allocate memory for path in directory '%s'\n", dir_path);
-            overall_ret = 1;
-            continue;
-        }
-
-        // Links stay out of the walk; other reparse points
-        // (OneDrive placeholders) are files.
-        if ((find_data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
-            (find_data.dwReserved0 == IO_REPARSE_TAG_SYMLINK ||
-             find_data.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT)) {
-            zxc_log("Warning: '%s' is a link, ignored\n", full_path);
-        } else if (find_data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-            overall_ret |= process_directory(full_path, mode, num_threads, keep_input, force,
-                                             to_stdout, checksum, level, block_size, json_output,
-                                             seekable, dict, dict_size);
-        } else if (zxc_walk_takes(mode, full_path)) {
-            overall_ret |= process_single_file(full_path, NULL, mode, num_threads, keep_input,
-                                               force, to_stdout, checksum, level, block_size,
-                                               json_output, seekable, dict, dict_size);
-        }
-        free(full_path);
-    } while (FindNextFileA(hFind, &find_data) != 0);
+    }
     const DWORD walk_err = GetLastError();
-    if (walk_err != ERROR_NO_MORE_FILES) {
+    if (turned_link) {
+        overall_ret = 1;
+    } else if (walk_err != ERROR_NO_MORE_FILES) {
         zxc_log("Error: cannot read directory '%s' (error %lu)\n", dir_path,
                 (unsigned long)walk_err);
         overall_ret = 1;
     }
 
-    FindClose(hFind);
+    free(list);
+    CloseHandle(held);
 #else
     // Levels are entered by name, so the kernel's PATH_MAX no longer bounds the
     // recursion: stop where the path buffers of process_single_file do.
@@ -834,6 +882,15 @@ static int process_single_file(const char* in_path, const char* out_path_overrid
             if (mode == MODE_INTEGRITY && json_output) zxc_test_json_cannot_open(in_path);
             return 1;
         }
+#ifdef _WIN32
+        // The name was checked, not what it led to: a junction made since leads elsewhere
+        if (g_walk_expect && !zxc_handle_is((HANDLE)_get_osfhandle(_fileno(f_in)), g_walk_expect)) {
+            zxc_log("Error: '%s' is no longer in the directory walked\n", in_path);
+            fclose(f_in);
+            if (mode == MODE_INTEGRITY && json_output) zxc_test_json_cannot_open(in_path);
+            return 1;
+        }
+#endif
         use_stdin = 0;
     } else {
         use_stdin = 1;

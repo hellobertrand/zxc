@@ -416,6 +416,18 @@ void zxc_output_discard(const zxc_output_t* o) {
 }
 
 #ifdef _WIN32
+/**
+ * @brief 1 if @p h is the entry @p want, by identity: no query climbs the path, so a
+ * share whose upper directories may not be read still works. An ID of 0 (a file
+ * system without IDs, and so without junctions) is not checked.
+ */
+int zxc_handle_is(const HANDLE h, const zxc_walk_id_t* want) {
+    BY_HANDLE_FILE_INFORMATION bh;
+    if (!GetFileInformationByHandle(h, &bh)) return 0;
+    const unsigned long long id = ((unsigned long long)bh.nFileIndexHigh << 32) | bh.nFileIndexLow;
+    return bh.dwVolumeSerialNumber == want->volume && (want->id == 0 || id == want->id);
+}
+
 /** @brief A file's identity: volume serial and file ID, tagged by how it was read. */
 typedef struct {
     int kind;  // 1: FileIdInfo, 2: file index
