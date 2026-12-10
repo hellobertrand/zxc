@@ -323,6 +323,7 @@ int test_seekable_mt_overlapping_calls(void) {
                 printf("Failed: outer read %zu (n=%lld)\n", i, (long long)n);
                 break;
             }
+            // cppcheck-suppress knownConditionTrueFalse
             if (c.inner_res != (int64_t)LEN || memcmp(inner, src + c.inner_off, LEN) != 0) {
                 printf("Failed: nested read %zu (n=%lld)\n", i, (long long)c.inner_res);
                 break;
