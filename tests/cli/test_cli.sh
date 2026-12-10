@@ -1296,6 +1296,33 @@ case "$(uname -s 2>/dev/null)" in
         else
             log_fail "--train link output: rc=$RC_NOF/$RC_F (want !=0/0), target created or link kept"
         fi
+        # A link to a directory is the output too: only a trailing / names its target
+        DICT_DIR="$TEST_DIR/dict_dir"
+        DICT_LN_DIR="$TEST_DIR/dict_ln_dir.zxd"
+        mkdir -p "$DICT_DIR"
+        ln -s dict_dir "$DICT_LN_DIR"
+        set +e
+        "$ZXC_BIN" --train -o "$DICT_LN_DIR" "$TEST_DIR"/sample_*.txt 2>/dev/null
+        RC_NOF=$?
+        "$ZXC_BIN" --train -f -o "$DICT_LN_DIR" "$TEST_DIR"/sample_*.txt 2>/dev/null
+        RC_F=$?
+        set -e
+        if [[ $RC_NOF -ne 0 && $RC_F -ne 0 && -L "$DICT_LN_DIR" && -z "$(ls -A "$DICT_DIR")" ]]; then
+            log_pass "--train does not follow a link to a directory at its output"
+        else
+            log_fail "--train -o link-to-dir: rc=$RC_NOF/$RC_F (want !=0/!=0), followed or replaced"
+        fi
+        set +e
+        "$ZXC_BIN" --train -o "$DICT_LN_DIR/" "$TEST_DIR"/sample_*.txt 2>/dev/null
+        SAVED=$(ls "$DICT_DIR")
+        "$ZXC_BIN" --train -f -o "$DICT_DIR" "$TEST_DIR"/sample_*.txt 2>/dev/null
+        RC_F=$?
+        set -e
+        if [[ "$SAVED" =~ ^dictionary_[0-9a-f]{8}\.zxd$ && $RC_F -eq 0 && "$(ls "$DICT_DIR")" == "$SAVED" ]]; then
+            log_pass "--train saves in a directory, and through a link named with a trailing /"
+        else
+            log_fail "--train -o dir or link/: dictionary missing or stray files"
+        fi
         ;;
 esac
 

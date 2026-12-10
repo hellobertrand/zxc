@@ -183,8 +183,10 @@ only); when omitted the output name is derived from the input.
 For \f[B]\-\-train\f[R] it sets the dictionary path: if \f[I]FILE\f[R]
 is a directory (or ends with a path separator) the dictionary is saved
 inside it as \f[CR]dictionary_<dict_id>.zxd\f[R], otherwise
-\f[I]FILE\f[R] is used verbatim; when omitted the dictionary is written
-to \f[CR]dictionary_<dict_id>.zxd\f[R] in the current directory.
+\f[I]FILE\f[R] is used verbatim.
+A symbolic link to a directory counts as \f[I]FILE\f[R] itself unless a
+trailing separator names its target; when omitted the dictionary is
+written to \f[CR]dictionary_<dict_id>.zxd\f[R] in the current directory.
 .TP
 \f[B]\-S\f[R], \f[B]\-\-seekable\f[R]
 Append a seek table to the archive during compression.

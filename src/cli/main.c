@@ -1693,20 +1693,37 @@ int main(int argc, char** argv) {
          * computed before opening the file so it can name it.
          */
         const uint32_t trained_id = zxc_dict_read_id(zxd, (size_t)zxd_sz);
+        char dict_name[32];
+        snprintf(dict_name, sizeof(dict_name), "dictionary_%08x.zxd", trained_id);
         char final_path[4096];
         int named = 0;  // final_path is the -o path itself
+        const char* open_path = final_path;
         if (!output_path) {
-            snprintf(final_path, sizeof(final_path), "dictionary_%08x.zxd", trained_id);
+            snprintf(final_path, sizeof(final_path), "%s", dict_name);
         } else {
             const size_t op_len = strlen(output_path);
-            const int is_dir_target =
-                zxc_is_directory(output_path) ||
-                (op_len > 0 && (output_path[op_len - 1] == '/' || output_path[op_len - 1] == '\\'));
-            if (is_dir_target) {
-                const int has_sep = op_len > 0 && (output_path[op_len - 1] == '/' ||
-                                                   output_path[op_len - 1] == '\\');
-                snprintf(final_path, sizeof(final_path), "%s%sdictionary_%08x.zxd", output_path,
-                         has_sep ? "" : "/", trained_id);
+            const int has_sep =
+                op_len > 0 && (output_path[op_len - 1] == '/' || output_path[op_len - 1] == '\\');
+            // A link is the output itself, as for -r: only a trailing separator names its target
+            if (has_sep || (zxc_is_directory(output_path) && !zxc_is_link(output_path))) {
+                snprintf(final_path, sizeof(final_path), "%s%s%s", output_path, has_sep ? "" : "/",
+                         dict_name);
+#ifndef _WIN32
+                if (!has_sep) {
+                    // Entered once: a link swapped in since is refused, not followed
+                    const int fd = open(output_path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+                    if (fd == -1 || fchdir(fd) != 0) {
+                        zxc_err("Error: cannot open directory '%s': %s\n", output_path,
+                                strerror(errno));
+                        if (fd != -1) close(fd);
+                        free(zxd);
+                        free(dict);
+                        return 1;
+                    }
+                    close(fd);
+                    open_path = dict_name;
+                }
+#endif
             } else {
                 snprintf(final_path, sizeof(final_path), "%s", output_path);
                 named = 1;
@@ -1714,7 +1731,7 @@ int main(int argc, char** argv) {
         }
 
         zxc_output_t out;
-        if (zxc_output_open(&out, final_path, named, force, 0) != 0) {
+        if (zxc_output_open(&out, open_path, named, force, 0) != 0) {
             if (errno == EEXIST && !force)
                 zxc_err("Error: output exists. Use -f to overwrite '%s'.\n", final_path);
             else
