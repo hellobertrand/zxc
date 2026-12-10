@@ -2739,3 +2739,95 @@ int test_dict_nodict_frame_isolated(void) {
     if (ok) printf("PASS\n\n");
     return ok;
 }
+
+/* A dictionary whose table is no code installs, and the read of its frame is
+ * refused after its bytes were loaded. The handle then holds no dictionary: a
+ * frame read before decodes as before, its prefix (L3) and its table (L6)
+ * reloaded, on the single-threaded path and on the one-block fallback of the
+ * threaded one. */
+int test_dict_seekable_bad_table_isolated(void) {
+    printf("=== TEST: Dict - seekable handle recovers from a bad table ===\n");
+    static const struct {
+        const char* name;
+        int level;
+        int table_only;
+    } cases[] = {{"prefix L3", 3, 0}, {"table L6", 6, 1}};
+    enum { DSZ = 2048, BS = 4096, N = 4 * BS, CAP = 2 * N + 4096 };
+    static uint8_t dict[DSZ], evil[DSZ], huf[ZXC_HUF_TABLE_SIZE], bad[ZXC_HUF_TABLE_SIZE];
+    memset(evil, 'M', sizeof(evil));
+    memset(bad, 0x11, sizeof(bad)); /* every code one bit long: over-subscribed */
+    const uint32_t evil_id = zxc_dict_compute_id(evil, DSZ, bad);
+
+    int ok = 1;
+    for (size_t ci = 0; ci < sizeof(cases) / sizeof(cases[0]) && ok; ci++) {
+        const char* const name = cases[ci].name;
+        uint8_t* const src = (uint8_t*)test_malloc(N);
+        uint8_t* const arc = (uint8_t*)test_malloc(2 * CAP);
+        uint8_t* const out = (uint8_t*)test_malloc(N);
+
+        // As test_dict_nodict_frame_isolated: the frame depends on the dictionary
+        // through its bytes, or through the shared literal table only.
+        uint32_t s = 0x9e3779b9U;
+        for (int i = 0; i < DSZ; i++) {
+            s = s * 1103515245U + 12345U;
+            dict[i] = (uint8_t)(cases[ci].table_only ? 0x80U | (s >> 16) : 'a' + (s >> 16) % 16);
+        }
+        if (cases[ci].table_only) {
+            for (size_t i = 0; i < N; i++) {
+                s = s * 1103515245U + 12345U;
+                src[i] = (uint8_t)('a' + (s >> 16) % 16);
+            }
+        } else {
+            for (size_t i = 0; i < N; i += 128)
+                memcpy(src + i, dict + ((i / 128 * 57) % (DSZ - 128)), 128);
+        }
+        build_test_huf_lengths(cases[ci].table_only ? src : dict, cases[ci].table_only ? N : DSZ,
+                               huf);
+        const uint8_t* const h = cases[ci].level >= 6 ? huf : NULL;
+
+        // [honest frame on dict | plain frame, its header bound to (evil, bad) and re-signed]
+        const int64_t an = ctx_compress(cases[ci].level, BS, 0, 1, dict, DSZ, h, src, N, arc, CAP);
+        uint8_t* const forged = arc + (an > 0 ? an : 0);
+        const int64_t bn = ctx_compress(3, BS, 0, 1, NULL, 0, NULL, src, 64, forged, CAP);
+        zxc_seekable* sk = NULL;
+        if (an > 0 && bn > 0) {
+            forged[6] |= ZXC_FILE_FLAG_HAS_DICTIONARY;
+            zxc_store_le32(forged + 7, evil_id);
+            zxc_file_header_sign(forged);
+            sk = zxc_seekable_open(arc, (size_t)(an + bn));
+        }
+        if (!sk || zxc_seekable_set_dict(sk, dict, DSZ, h) != ZXC_OK ||
+            zxc_seekable_set_dict(sk, evil, DSZ, bad) != ZXC_OK) {
+            printf("  [FAIL] %s: setup (compress %lld / %lld, open %d)\n", name, (long long)an,
+                   (long long)bn, sk != NULL);
+            ok = 0;
+        }
+
+        // path 0: single-threaded; path 1: the one-block fallback of the threaded one.
+        for (int path = 0; path < 2 && ok; path++) {
+            const size_t len = path ? BS : N;
+            int64_t got[3];
+            int same[3] = {0};
+            for (int k = 0; k < 3; k++) {  // honest frame, forged frame, honest frame again
+                const uint64_t off = k == 1 ? N : 0;
+                const size_t want = k == 1 ? 1 : len;
+                memset(out, 0, N);
+                got[k] = path ? zxc_seekable_decompress_range_mt(sk, out, N, off, want, 4)
+                              : zxc_seekable_decompress_range(sk, out, N, off, want);
+                same[k] = got[k] == (int64_t)len && memcmp(out, src, len) == 0;
+            }
+            if (!same[0] || got[1] != ZXC_ERROR_CORRUPT_DATA || !same[2]) {
+                printf("  [FAIL] %s, path %d: before %lld (%s), bad frame %lld, after %lld (%s)\n",
+                       name, path, (long long)got[0], same[0] ? "right" : "wrong",
+                       (long long)got[1], (long long)got[2], same[2] ? "right" : "wrong");
+                ok = 0;
+            }
+        }
+        zxc_seekable_free(sk);
+        free(src);
+        free(arc);
+        free(out);
+    }
+    if (ok) printf("PASS\n\n");
+    return ok;
+}
