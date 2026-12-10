@@ -414,9 +414,20 @@ int test_huffman_nudge(void) {
                 break;
             }
             checked++;
+            uint64_t bits0, bits1, touches;
+            zxc_huf_nudge_cost(len, freq, &bits0, &touches);
             if (zxc_huf_nudge_code_lengths(freq, len, NULL, 0, cap)) {
                 adopted_cnt++;
                 if (!nudge_cost_matches_tree("Fuzz nudged", len, freq)) {
+                    ok = 0;
+                    break;
+                }
+                /* The encoder skips the nudge when the package-merge bits
+                 * already lose: a nudge that saves bits would void that. */
+                zxc_huf_nudge_cost(len, freq, &bits1, &touches);
+                if (bits1 < bits0) {
+                    printf("Failed [Fuzz nudged]: %llu bits, under the builder's %llu\n",
+                           (unsigned long long)bits1, (unsigned long long)bits0);
                     ok = 0;
                     break;
                 }

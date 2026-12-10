@@ -2657,6 +2657,19 @@ static int zxc_spl_parse(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, 
 }
 
 /**
+ * @brief Lower bound on the J of a per-block Huffman candidate, from its
+ *        lengths before the nudge: package-merge is bit-optimal under the cap
+ *        the nudge keeps, and PivCo runs only round up.
+ */
+static size_t zxc_spl_huf_floor_j(const uint32_t* RESTRICT freq, const uint8_t* RESTRICT code_len,
+                                  const size_t n, const int level) {
+    uint64_t bits = 0;
+    for (int k = 0; k < ZXC_HUF_NUM_SYMBOLS; k++) bits += (uint64_t)freq[k] * code_len[k];
+    return (size_t)ZXC_HUF_TABLE_SIZE + (size_t)((bits + CHAR_BIT - 1) / CHAR_BIT) +
+           ZXC_SS_TAX(n, zxc_ss_prem_huf_q8(level));
+}
+
+/**
  * @brief Encodes the first @p seq_c sequences and @p lit_c literals staged by
  *        zxc_spl_parse() as one SPL block. Leaves the staged streams intact;
  *        with a NULL @p dst, only sizes the block.
@@ -2885,8 +2898,11 @@ static int zxc_spl_emit(zxc_cctx_t* RESTRICT ctx, const uint32_t seq_c, const si
         uint32_t* const freq = lit_freq;
         zxc_byte_histogram(literals, lit_c, freq);
 
+        // The nudge costs the same on any section length: skip it, and the
+        // sizing, when the candidate cannot beat the running winner.
         if (zxc_huf_build_code_lengths(freq, huf_code_len, ctx->opt_scratch,
-                                       zxc_huf_enc_max_code_len(level)) == ZXC_OK) {
+                                       zxc_huf_enc_max_code_len(level)) == ZXC_OK &&
+            zxc_spl_huf_floor_j(freq, huf_code_len, lit_c, level) < best_j) {
             (void)zxc_huf_nudge_code_lengths(freq, huf_code_len, ctx->opt_scratch,
                                              ctx->opt_scratch_cap, zxc_huf_enc_max_code_len(level));
             huf_total_size = zxc_huf_calc_size(freq, huf_code_len, 1);
@@ -2940,8 +2956,10 @@ static int zxc_spl_emit(zxc_cctx_t* RESTRICT ctx, const uint32_t seq_c, const si
     if (level >= ZXC_LEVEL_ULTRA && seq_c >= ZXC_HUF_MIN_LITERALS) {
         ZXC_MEMSET(tfreq, 0, sizeof(tfreq)); /* only the ULTRA path reads tfreq */
         for (uint32_t i = 0; i < seq_c; i++) tfreq[buf_tokens[i]]++;
+        // Same floor, against the RAW tokens.
         if (zxc_huf_build_code_lengths(tfreq, tok_code_len, ctx->opt_scratch,
-                                       zxc_huf_enc_max_code_len(level)) == ZXC_OK) {
+                                       zxc_huf_enc_max_code_len(level)) == ZXC_OK &&
+            zxc_spl_huf_floor_j(tfreq, tok_code_len, seq_c, level) < (size_t)seq_c) {
             (void)zxc_huf_nudge_code_lengths(tfreq, tok_code_len, ctx->opt_scratch,
                                              ctx->opt_scratch_cap, zxc_huf_enc_max_code_len(level));
             tok_huf_size = zxc_huf_calc_size(tfreq, tok_code_len, 1);

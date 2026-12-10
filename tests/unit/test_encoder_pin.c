@@ -698,3 +698,65 @@ int test_encoder_match_at_source_end(void) {
     if (ok) printf("PASS\n\n");
     return ok;
 }
+
+#define NUDGE_BLOCK 4096 /* a context this small keeps its parser arrays under the workspace */
+#define NUDGE_MARK 0xA5
+
+/* One block of @p n bytes on a bare context whose nudge workspace is marked
+ * first: 1 when zxc_huf_nudge_code_lengths() wrote there, 0 when it did not
+ * run, negative when the block failed. */
+static int nudge_ran(zxc_cctx_t* ctx, const uint8_t* data, const size_t n, uint8_t* dst,
+                     const size_t cap) {
+    uint8_t* const ws = ctx->opt_scratch + ZXC_HUF_NUDGE_SCRATCH_OFF;
+    memset(ws, NUDGE_MARK, sizeof(zxc_huf_nudge_ws_t));
+    const int r = zxc_compress_chunk_wrapper(ctx, data, n, dst, cap, 0);
+    if (r < 0) return r;
+    int ran = 0;
+    for (size_t i = 0; i < sizeof(zxc_huf_nudge_ws_t); i++) ran |= ws[i] != NUDGE_MARK;
+    return ran;
+}
+
+/* A few hundred literals over 64 symbols cannot pay for a 128-byte table: the
+ * block is stored RAW whatever the nudge finds, so the encoder must not run it
+ * (its cost follows the alphabet, not the section length). */
+int test_encoder_nudge_losing_section(void) {
+    printf("=== TEST: Encoder - no Huffman nudge on a section that cannot win ===\n");
+
+    static const char k_b64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const size_t cap = zxc_compress_bound(NUDGE_BLOCK);
+    uint8_t* const src = (uint8_t*)test_malloc(NUDGE_BLOCK);
+    uint8_t* const dst = (uint8_t*)test_malloc(cap);
+    int ok = 1;
+
+    g_pin_rng = 0x5A58432D4E554447ULL;
+    for (int level = ZXC_LEVEL_DENSITY; ok && level <= ZXC_LEVEL_ULTRA; level++) {
+        zxc_cctx_t ctx;
+        if (zxc_cctx_init(&ctx, NUDGE_BLOCK, 1, level, 0, 0) != ZXC_OK) {
+            printf("  [FAIL] level %d: context\n", level);
+            ok = 0;
+            break;
+        }
+        for (size_t n = ZXC_HUF_MIN_LITERALS; ok && n <= 400; n += 29) {
+            for (size_t i = 0; i < n; i++) src[i] = (uint8_t)k_b64[pin_rand() & 63];
+            const int ran = nudge_ran(&ctx, src, n, dst, cap);
+            if (ran != 0 || dst[0] != ZXC_BLOCK_RAW) {
+                printf("  [FAIL] level %d, %zu literals: nudge %d, block type %d\n", level, n, ran,
+                       dst[0]);
+                ok = 0;
+            }
+        }
+        /* Skewed literals a table pays for are still nudged: the mark shows it. */
+        for (size_t i = 0; i < NUDGE_BLOCK; i++)
+            src[i] = (uint8_t)k_b64[pin_rand() & pin_rand() & pin_rand() & 63];
+        if (ok && nudge_ran(&ctx, src, NUDGE_BLOCK, dst, cap) != 1) {
+            printf("  [FAIL] level %d: no nudge on a section Huffman wins\n", level);
+            ok = 0;
+        }
+        zxc_cctx_free(&ctx);
+    }
+
+    free(src);
+    free(dst);
+    if (ok) printf("PASS\n\n");
+    return ok;
+}

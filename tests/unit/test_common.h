@@ -396,6 +396,7 @@ int test_encoder_record_data(void);
 int test_encoder_reused_context(void);
 int test_encoder_reused_context_epoch(void);
 int test_encoder_match_at_source_end(void);
+int test_encoder_nudge_losing_section(void);
 
 /* Misc */
 int test_error_name(void);
