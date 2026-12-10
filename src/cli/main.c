@@ -892,10 +892,14 @@ static int process_single_file(const char* in_path, const char* out_path_overrid
             return 1;
         }
 
+        // Opened by the name given: the resolved one would walk its directories
+        // again, past a working directory that pins them.
+        const char* const out_name = g_walking ? resolved_out_path : out_path;
+
         // Safety check on resolved paths: opening the output with O_TRUNC would
         // destroy the input if both names refer to the same file
         if (!use_stdin && (strcmp(resolved_in_path, resolved_out_path) == 0 ||
-                           zxc_is_input_file(f_in, resolved_out_path))) {
+                           zxc_is_input_file(f_in, out_name))) {
             zxc_log("Error: Input and output files are identical for '%s'.\n", in_path);
             fclose(f_in);
             return 1;
@@ -903,8 +907,8 @@ static int process_single_file(const char* in_path, const char* out_path_overrid
 
         if (g_preserve && !use_stdin) zxc_get_file_attrs(f_in, &in_attrs);
         // Private while written if the input's mode is restored at the end
-        if (zxc_output_open(&output, resolved_out_path, out_path_override != NULL, force,
-                            in_attrs.valid) != 0) {
+        if (zxc_output_open(&output, out_name, out_path_override != NULL, force, in_attrs.valid) !=
+            0) {
             if (errno == EEXIST && !force)
                 zxc_log("Error: output exists. Use -f to overwrite '%s'.\n", out_path);
             else
