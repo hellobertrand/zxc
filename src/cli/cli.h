@@ -130,7 +130,7 @@ int zxc_is_link(const char* path);
 const char* zxc_base_name(const char* path);
 void zxc_install_signal_cleanup(void);
 FILE* zxc_open_input(const char* path);
-int zxc_output_open(zxc_output_t* o, const char* path, int force, int owner_only);
+int zxc_output_open(zxc_output_t* o, const char* path, int named, int force, int owner_only);
 int zxc_output_commit(const zxc_output_t* o);
 void zxc_output_discard(const zxc_output_t* o);
 int zxc_is_input_file(FILE* in, const char* path);

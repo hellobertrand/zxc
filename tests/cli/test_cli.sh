@@ -1853,14 +1853,14 @@ case "$(uname -s 2>/dev/null)" in
     MINGW*|MSYS*|CYGWIN*) echo "  [SKIP] --rm to a device: POSIX only" ;;
     *)
         echo "kept" > "$TEST_DIR/rm_dev.txt"
-        ln -s /dev/null "$TEST_DIR/rm_dev.txt.zxc"
-        "$ZXC_BIN" -f --rm "$TEST_DIR/rm_dev.txt"
-        if [[ -f "$TEST_DIR/rm_dev.txt" && -L "$TEST_DIR/rm_dev.txt.zxc" ]]; then
+        ln -s /dev/null "$TEST_DIR/rm_dev.lnk"
+        "$ZXC_BIN" -f --rm -o "$TEST_DIR/rm_dev.lnk" "$TEST_DIR/rm_dev.txt"
+        if [[ -f "$TEST_DIR/rm_dev.txt" && -L "$TEST_DIR/rm_dev.lnk" ]]; then
             log_pass "--rm keeps the input when the output is a device"
         else
             log_fail "--rm removed the input after writing it to a device"
         fi
-        rm -f "$TEST_DIR/rm_dev.txt" "$TEST_DIR/rm_dev.txt.zxc"
+        rm -f "$TEST_DIR/rm_dev.txt" "$TEST_DIR/rm_dev.lnk"
         ;;
 esac
 
@@ -2341,6 +2341,30 @@ else
             log_fail "-f -o /dev/stdout: output wrong or /dev/stdout replaced"
         fi
     fi
+    # Not at a derived name, which others may have planted: a FIFO there, or a
+    # link to one, is replaced, with and without -r
+    META_SP="$TEST_DIR/meta_special"
+    mkdir "$META_SP"
+    echo "payload" > "$META_SP/want"
+    "$ZXC_BIN" -q -c "$META_SP/want" > "$META_SP/fifo.zxc"
+    cp "$META_SP/fifo.zxc" "$META_SP/link.zxc"
+    mkfifo "$META_SP/fifo" "$META_SP/pipe"
+    ln -s pipe "$META_SP/link"
+    exec 8<> "$META_SP/fifo" 9<> "$META_SP/pipe"  # a writer would block without a reader
+    set +e
+    "$ZXC_BIN" -q -d -f "$META_SP/fifo.zxc" && "$ZXC_BIN" -q -d -r -f "$META_SP" 2>/dev/null
+    RC=$?
+    set -e
+    echo "nothing" >&9
+    read -r GOT <&9
+    exec 8>&- 9>&-
+    if [[ $RC -eq 0 && "$GOT" == "nothing" && -p "$META_SP/pipe" && ! -L "$META_SP/link" ]] &&
+       cmp -s "$META_SP/fifo" "$META_SP/want" && cmp -s "$META_SP/link" "$META_SP/want"; then
+        log_pass "A FIFO or a link to one at a derived output name is replaced"
+    else
+        log_fail "Derived output name on a FIFO: rc=$RC, FIFO got '$GOT', or not replaced"
+    fi
+    rm -rf "$META_SP"
     cp "$META_LN.orig" "$META_LN"
     rm -f "$META_LN.zxc"
     ln "$META_LN" "$META_LN.zxc"  # output hard-linked to the input

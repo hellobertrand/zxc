@@ -280,25 +280,35 @@ FILE* zxc_open_input(const char* path) {
  * @brief Opens the output at @p path, which must outlive @p o.
  *
  * Anything there fails with EEXIST unless @p force replaces it, and only at
- * zxc_output_commit(). A device, FIFO or socket is written as is.
+ * zxc_output_commit(). A device, FIFO or socket is written as is only if
+ * @p named: a derived name may have been planted by whoever can write there.
  *
+ * @param named 1 if the user gave @p path, 0 if it is derived from the input.
  * @param owner_only 1 for 0600, 0 for 0644 (ignored on Windows).
  * @return 0, or -1 with errno set.
  */
-int zxc_output_open(zxc_output_t* o, const char* path, const int force, const int owner_only) {
+int zxc_output_open(zxc_output_t* o, const char* path, const int named, const int force,
+                    const int owner_only) {
     o->path = path;
     o->tmp[0] = '\0';
 #ifdef _WIN32
     struct _stati64 st;
     const int exists = access(path, F_OK) == 0;
-    o->special = exists && (_stati64(path, &st) != 0 || (st.st_mode & _S_IFMT) != _S_IFREG);
+    const int is_dir = exists && _stati64(path, &st) == 0 && (st.st_mode & _S_IFMT) == _S_IFDIR;
+    o->special =
+        named && exists && (_stati64(path, &st) != 0 || (st.st_mode & _S_IFMT) != _S_IFREG);
 #else
     struct stat st;
     const int exists = lstat(path, &st) == 0;  // stat fails on a dangling link: replaced
-    o->special = exists && stat(path, &st) == 0 && !S_ISREG(st.st_mode);
+    const int is_dir = exists && S_ISDIR(st.st_mode);
+    o->special = named && exists && stat(path, &st) == 0 && !S_ISREG(st.st_mode);
 #endif
     if (exists && !force) {
         errno = EEXIST;
+        return -1;
+    }
+    if (is_dir) {  // refused before any work, not at the rename
+        errno = EISDIR;
         return -1;
     }
     if (exists && !o->special) {
