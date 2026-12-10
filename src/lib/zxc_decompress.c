@@ -778,6 +778,8 @@ static ZXC_NOINLINE ZXC_COLD int zxc_decode_lit_pivco_dict(const zxc_cctx_t* RES
 static ZXC_NOINLINE ZXC_COLD int zxc_decode_tok_pivco(const zxc_cctx_t* RESTRICT ctx,
                                                       const uint8_t* RESTRICT payload,
                                                       const size_t psize, const size_t n_tok) {
+    // The core accepts n == 0 for literal sections only.
+    if (UNLIKELY(n_tok == 0)) return ZXC_ERROR_CORRUPT_DATA;
     const int arc = zxc_ensure_entropy_scratch(ctx);
     if (UNLIKELY(arc != ZXC_OK)) return arc;
     if (UNLIKELY(n_tok + ZXC_PAD_SIZE > ctx->tok_buffer_cap ||
@@ -873,20 +875,15 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_spl_impl(const zxc_cctx_t* RESTRIC
         gh.enc_lit == ZXC_SECTION_ENCODING_HUFFMAN_DICT) {
         if (UNLIKELY(lit_stream_size > (size_t)(src + src_size - p_curr)))
             return ZXC_ERROR_CORRUPT_DATA;
-        if (required_size == 0) {
-            l_ptr = p_curr;
-            l_end = p_curr;
-        } else {
-            if (UNLIKELY(required_size > dst_capacity || required_size > SIZE_MAX - ZXC_PAD_SIZE))
-                return ZXC_ERROR_DST_TOO_SMALL;
-            const int rc =
-                (gh.enc_lit == ZXC_SECTION_ENCODING_HUFFMAN)
-                    ? zxc_decode_lit_pivco(ctx, p_curr, lit_stream_size, required_size)
-                    : zxc_decode_lit_pivco_dict(ctx, p_curr, lit_stream_size, required_size);
-            if (UNLIKELY(rc != ZXC_OK)) return rc;
-            l_ptr = ctx->lit_buffer;
-            l_end = ctx->lit_buffer + required_size;
-        }
+        // Even with n_literals == 0: the table checks live there.
+        if (UNLIKELY(required_size > dst_capacity || required_size > SIZE_MAX - ZXC_PAD_SIZE))
+            return ZXC_ERROR_DST_TOO_SMALL;
+        const int rc = (gh.enc_lit == ZXC_SECTION_ENCODING_HUFFMAN)
+                           ? zxc_decode_lit_pivco(ctx, p_curr, lit_stream_size, required_size)
+                           : zxc_decode_lit_pivco_dict(ctx, p_curr, lit_stream_size, required_size);
+        if (UNLIKELY(rc != ZXC_OK)) return rc;
+        l_ptr = ctx->lit_buffer;
+        l_end = ctx->lit_buffer + required_size;
     } else if (gh.enc_lit == ZXC_SECTION_ENCODING_RLE) {
         if (required_size > 0) {
             if (UNLIKELY(required_size > dst_capacity || required_size > SIZE_MAX - ZXC_PAD_SIZE))
