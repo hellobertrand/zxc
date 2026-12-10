@@ -162,6 +162,7 @@ static const test_entry_t g_tests[] = {
     TEST_CASE(test_huffman_nudge),
     TEST_CASE(test_huffman_codec_dict),
     TEST_CASE(test_huffman_single_symbol_validation),
+    TEST_CASE(test_huffman_flat_depths),
     TEST_CASE(test_eof_block_structure),
     TEST_CASE(test_header_checksum),
     TEST_CASE(test_swapped_blocks_stream),

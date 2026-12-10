@@ -638,6 +638,53 @@ int test_huffman_single_symbol_validation(void) {
     return 1;
 }
 
+/* Regression: 2^D codes of D bits form one flat root of depth D, decoded by
+ * zxc_pivco_unpack_flat. Six of its NEON kernels read the packed codes in host
+ * byte order, which broke big-endian ARM. */
+int test_huffman_flat_depths(void) {
+    printf("=== TEST: Unit - Huffman flat subtree unpack, every depth ===\n");
+
+    enum { N = 4099 }; /* vector body plus scalar tail for every kernel step */
+    static uint8_t lit[N];
+    static uint8_t enc[ZXC_HUF_TABLE_SIZE + 2 * N];
+    static uint8_t dec[N + ZXC_PAD_SIZE];
+    static uint8_t scr[N + ZXC_PIVCO_SCRATCH_PAD];
+
+    for (int D = 2; (1 << D) <= ZXC_HUF_NUM_SYMBOLS; D++) {
+        const uint32_t nsym = 1U << D;
+        uint32_t freq[ZXC_HUF_NUM_SYMBOLS] = {0};
+        uint8_t code_len[ZXC_HUF_NUM_SYMBOLS] = {0};
+        /* Scattered symbol values keep the code -> symbol table off the identity. */
+        for (size_t i = 0; i < N; i++) {
+            const uint32_t k = i < nsym ? (uint32_t)i : zxc_test_rand() % nsym;
+            lit[i] = (uint8_t)(k * 37 + 11);
+            freq[lit[i]]++;
+            code_len[lit[i]] = (uint8_t)D;
+        }
+
+        zxc_pivco_tree_t tree;
+        uint32_t codes[ZXC_HUF_NUM_SYMBOLS];
+        uint8_t tree_len[ZXC_HUF_NUM_SYMBOLS];
+        uint8_t packed[ZXC_HUF_TABLE_SIZE];
+        zxc_huf_pack_lengths(code_len, packed);
+        if (zxc_huf_dict_tree_build(packed, &tree, codes, tree_len) != ZXC_OK ||
+            tree.flat_d[0] != D) {
+            printf("Failed [D=%d]: the root is not a flat subtree of that depth\n", D);
+            return 0;
+        }
+        const int written = zxc_huf_encode_section(lit, N, freq, code_len, enc, sizeof(enc));
+        const int rc =
+            written < 0 ? written : zxc_huf_decode_section(enc, (size_t)written, dec, N, scr);
+        if (rc != ZXC_OK || memcmp(lit, dec, N) != 0) {
+            printf("Failed [D=%d]: encode %d, decode %d, or roundtrip mismatch\n", D, written, rc);
+            return 0;
+        }
+    }
+
+    printf("PASS\n\n");
+    return 1;
+}
+
 // Checks that the EOF block is correctly appended
 int test_eof_block_structure(void) {
     printf("=== TEST: Unit - EOF Block Structure ===\n");
