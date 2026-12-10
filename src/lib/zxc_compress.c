@@ -3007,22 +3007,9 @@ static int zxc_spl_emit(zxc_cctx_t* RESTRICT ctx, const uint32_t seq_c, const si
     if (UNLIKELY(rem < sz_off)) return ZXC_ERROR_DST_TOO_SMALL;
 
     if (use_8bit_off) {
-        // Write 1-byte offsets - unroll for better throughput
-        uint32_t i = 0;
-        for (; i + 8 <= seq_c; i += 8) {
-            p_curr[0] = (uint8_t)buf_offsets[i + 0];
-            p_curr[1] = (uint8_t)buf_offsets[i + 1];
-            p_curr[2] = (uint8_t)buf_offsets[i + 2];
-            p_curr[3] = (uint8_t)buf_offsets[i + 3];
-            p_curr[4] = (uint8_t)buf_offsets[i + 4];
-            p_curr[5] = (uint8_t)buf_offsets[i + 5];
-            p_curr[6] = (uint8_t)buf_offsets[i + 6];
-            p_curr[7] = (uint8_t)buf_offsets[i + 7];
-            p_curr += 8;
-        }
-        for (; i < seq_c; i++) {
-            *p_curr++ = (uint8_t)buf_offsets[i];
-        }
+        // Plain loop: clang 18 miscompiles an unrolled one for AVX-512 without VBMI
+        for (uint32_t i = 0; i < seq_c; i++) p_curr[i] = (uint8_t)buf_offsets[i];
+        p_curr += seq_c;
     } else {
         // Write 2-byte offsets in little-endian order
 #ifdef ZXC_BIG_ENDIAN

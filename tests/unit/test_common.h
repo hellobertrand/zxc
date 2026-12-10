@@ -155,6 +155,7 @@ void gen_num_data_small(uint8_t* buf, size_t size);
 void gen_num_data_large(uint8_t* buf, size_t size);
 void gen_binary_data(uint8_t* buf, size_t size);
 void gen_small_offset_data(uint8_t* buf, size_t size);
+void gen_varied_small_offset_data(uint8_t* buf, size_t size);
 void gen_large_offset_data(uint8_t* buf, size_t size);
 void fill_seek_data(uint8_t* buf, size_t size, uint8_t seed);
 
@@ -318,6 +319,7 @@ int test_roundtrip_binary_checksum(void);
 int test_roundtrip_binary_small(void);
 int test_roundtrip_offset8_small(void);
 int test_roundtrip_offset8_lvl5(void);
+int test_roundtrip_offset8_varied(void);
 int test_roundtrip_offset16_large(void);
 int test_roundtrip_offset16_lvl5(void);
 int test_roundtrip_offset_mixed(void);

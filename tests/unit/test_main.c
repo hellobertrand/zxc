@@ -43,6 +43,7 @@ static const test_entry_t g_tests[] = {
     TEST_CASE(test_roundtrip_binary_small),
     TEST_CASE(test_roundtrip_offset8_small),
     TEST_CASE(test_roundtrip_offset8_lvl5),
+    TEST_CASE(test_roundtrip_offset8_varied),
     TEST_CASE(test_roundtrip_offset16_large),
     TEST_CASE(test_roundtrip_offset16_lvl5),
     TEST_CASE(test_roundtrip_offset_mixed),
