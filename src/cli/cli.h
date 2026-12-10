@@ -52,6 +52,9 @@
 #include <libgen.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <sys/xattr.h>
+#endif
 #endif
 
 /* Enables printf-style format/argument checking by the compiler on GCC/Clang
@@ -121,6 +124,10 @@ typedef struct {
     FILETIME mtime;
 #else
     struct stat st;
+#ifdef __linux__
+    char acl[1024];    // system.posix_acl_access as stored
+    ssize_t acl_size;  // 0: none, -1: not read
+#endif
 #endif
 } zxc_file_attrs_t;
 

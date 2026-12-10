@@ -492,6 +492,10 @@ int zxc_same_file(FILE* a, FILE* b) {
 #endif
 }
 
+#ifdef __linux__
+#define ZXC_ACL_XATTR "system.posix_acl_access"
+#endif
+
 /** @brief Records the attributes of @p f if it is a regular file. */
 void zxc_get_file_attrs(FILE* f, zxc_file_attrs_t* a) {
 #ifdef _WIN32
@@ -500,13 +504,17 @@ void zxc_get_file_attrs(FILE* f, zxc_file_attrs_t* a) {
                GetFileTime(h, NULL, &a->atime, &a->mtime);
 #else
     a->valid = fstat(fileno(f), &a->st) == 0 && S_ISREG(a->st.st_mode);
+#ifdef __linux__
+    a->acl_size = fgetxattr(fileno(f), ZXC_ACL_XATTR, a->acl, sizeof(a->acl));
+    if (a->acl_size < 0 && (errno == ENODATA || errno == ENOTSUP)) a->acl_size = 0;
+#endif
 #endif
 }
 
 /**
  * @brief Copies recorded attributes to @p f, a flushed output file zxc created.
- * @return 0, or -1 if the mode or times could not be set (the owner and group
- *         are best effort).
+ * @return 0, or -1 if the mode or times could not be set (the owner, group and
+ *         ACL are best effort).
  */
 int zxc_set_file_attrs(FILE* f, const zxc_file_attrs_t* a) {
 #ifdef _WIN32
@@ -518,14 +526,29 @@ int zxc_set_file_attrs(FILE* f, const zxc_file_attrs_t* a) {
     const int fd = fileno(f);
     mode_t mode = a->st.st_mode & 0777;  // no setuid, setgid, sticky
     // Owner needs root; a group not kept loses the group bits
-    if (fchown(fd, a->st.st_uid, a->st.st_gid) != 0 && fchown(fd, (uid_t)-1, a->st.st_gid) != 0)
-        mode &= ~(mode_t)S_IRWXG;
+    const int group_kept =
+        fchown(fd, a->st.st_uid, a->st.st_gid) == 0 || fchown(fd, (uid_t)-1, a->st.st_gid) == 0;
+    if (!group_kept) mode &= ~(mode_t)S_IRWXG;
+#ifdef __linux__
+    // With an ACL the group bits set its mask: the output takes the input's ACL,
+    // or none, not its directory's; failing that, only the owner's bits
+    int acl_ok, acl_set = 0;
+    if (a->acl_size == 0)
+        acl_ok = fremovexattr(fd, ZXC_ACL_XATTR) == 0 || errno == ENODATA || errno == ENOTSUP;
+    else
+        acl_ok = acl_set = group_kept && a->acl_size > 0 &&
+                           fsetxattr(fd, ZXC_ACL_XATTR, a->acl, (size_t)a->acl_size, 0) == 0;
+    if (!acl_ok) mode &= (mode_t)S_IRWXU;
+#else
+    const int acl_set = 0;
+#endif
 #ifdef __APPLE__
     const struct timespec times[2] = {a->st.st_atimespec, a->st.st_mtimespec};
 #else
     const struct timespec times[2] = {a->st.st_atim, a->st.st_mtim};
 #endif
-    const int rc_mode = fchmod(fd, mode);
+    // A set ACL gave the mode its bits, from one read: st_mode, read before it, may be stale
+    const int rc_mode = acl_set ? 0 : fchmod(fd, mode);
     const int rc_times = futimens(fd, times);
     return (rc_mode == 0 && rc_times == 0) ? 0 : -1;
 #endif

@@ -237,6 +237,9 @@ times, group and, as root, owner; decompression thus restores the
 original\(aqs.
 The output is created \f[CR]0600\f[R] and gets its final mode once
 complete; a group that cannot be kept loses its permission bits.
+On Linux the output also takes the input\(aqs POSIX ACL, or none, rather
+than its directory\(aqs default ACL; failing that, only the owner\(aqs
+permission bits are kept.
 If the mode or times cannot be set, \f[B]zxc\f[R] warns and keeps the
 input.
 On Windows only the times are copied.
