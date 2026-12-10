@@ -243,7 +243,9 @@ The format stores none of these.
 Overwrite \f[I]OUTPUT\-FILE\f[R] if it exists, once the new output is
 complete: a failure leaves it untouched, and a symbolic link there is
 replaced, never followed.
-A device such as \f[CR]/dev/null\f[R] is written as is.
+A device or FIFO named as \f[I]OUTPUT\-FILE\f[R] or with \f[B]\-o\f[R],
+such as \f[CR]/dev/null\f[R], is written as is; at a name derived from
+the input it is replaced like a file.
 When decompressing to stdout (with \f[B]\-c\f[R], or from stdin without
 an \f[I]OUTPUT\-FILE\f[R]), also copy input that is not a ZXC archive
 unchanged.

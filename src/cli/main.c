@@ -903,7 +903,8 @@ static int process_single_file(const char* in_path, const char* out_path_overrid
 
         if (g_preserve && !use_stdin) zxc_get_file_attrs(f_in, &in_attrs);
         // Private while written if the input's mode is restored at the end
-        if (zxc_output_open(&output, resolved_out_path, force, in_attrs.valid) != 0) {
+        if (zxc_output_open(&output, resolved_out_path, out_path_override != NULL, force,
+                            in_attrs.valid) != 0) {
             if (errno == EEXIST && !force)
                 zxc_log("Error: output exists. Use -f to overwrite '%s'.\n", out_path);
             else
@@ -1693,6 +1694,7 @@ int main(int argc, char** argv) {
          */
         const uint32_t trained_id = zxc_dict_read_id(zxd, (size_t)zxd_sz);
         char final_path[4096];
+        int named = 0;  // final_path is the -o path itself
         if (!output_path) {
             snprintf(final_path, sizeof(final_path), "dictionary_%08x.zxd", trained_id);
         } else {
@@ -1707,11 +1709,12 @@ int main(int argc, char** argv) {
                          has_sep ? "" : "/", trained_id);
             } else {
                 snprintf(final_path, sizeof(final_path), "%s", output_path);
+                named = 1;
             }
         }
 
         zxc_output_t out;
-        if (zxc_output_open(&out, final_path, force, 0) != 0) {
+        if (zxc_output_open(&out, final_path, named, force, 0) != 0) {
             if (errno == EEXIST && !force)
                 zxc_err("Error: output exists. Use -f to overwrite '%s'.\n", final_path);
             else
