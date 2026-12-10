@@ -1465,7 +1465,7 @@ int main(int argc, char** argv) {
             zxc_err("Error: invalid dictionary path '%s': %s\n", dict_path, strerror(errno));
             return 1;
         }
-        FILE* f_dict = fopen(resolved_dict, "rb");
+        FILE* f_dict = zxc_open_input(resolved_dict);
         if (!f_dict) {
             zxc_err("Error: cannot open dictionary '%s': %s\n", dict_path, strerror(errno));
             return 1;
@@ -1554,7 +1554,7 @@ int main(int argc, char** argv) {
                 zxc_err("Warning: invalid path '%s', skipping\n", argv[i]);
                 continue;
             }
-            FILE* sf = fopen(resolved, "rb");
+            FILE* sf = zxc_open_input(resolved);
             if (!sf) {
                 zxc_err("Warning: cannot open '%s', skipping\n", argv[i]);
                 continue;
@@ -1754,7 +1754,7 @@ int main(int argc, char** argv) {
             goto bench_cleanup;
         }
 
-        f_in = fopen(resolved_path, "rb");
+        f_in = zxc_open_input(resolved_path);
         if (!f_in) {
             zxc_log("Error: Cannot open '%s': %s\n", in_path, strerror(errno));
             goto bench_cleanup;
