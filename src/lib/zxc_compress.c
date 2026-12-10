@@ -1195,6 +1195,69 @@ static ZXC_ALWAYS_INLINE uint32_t zxc_opt_long_insert(zxc_opt_long_t* RESTRICT l
     return prev;
 }
 
+/** @brief Dictionary positions whose chain @p k hash reads the dictionary alone: [0, stable). */
+static ZXC_ALWAYS_INLINE uint32_t zxc_opt_long_stable(const size_t dict_sz, const int k) {
+    const size_t len = k ? ZXC_OPT_LONG2_LEN : ZXC_OPT_LONG1_LEN;
+    return dict_sz >= len ? (uint32_t)(dict_sz - len + 1) : 0;
+}
+
+/**
+ * @brief Puts dictionary positions [0, stable) in both long chains, saving
+ *        them the first time; @p kept: they are there, the last block undone.
+ */
+static void zxc_opt_long_seed(zxc_opt_long_t* RESTRICT lg, zxc_dict_snap_t* RESTRICT snap,
+                              const uint8_t* src, const size_t dict_sz, const uint32_t bits,
+                              const int kept) {
+    const int save = !kept && !(snap->long_valid && snap->long_bits == bits);
+    for (int k = 0; k < 2; k++) {
+        const uint32_t stable = zxc_opt_long_stable(dict_sz, k);
+        if (!kept && stable > 0) (void)zxc_opt_long_insert(lg, k, src, stable - 1);
+        lg->next[k] = stable;
+        if (!save) continue;
+        uint16_t* const heads = snap->long_heads + ((size_t)k << snap->long_cap_bits);
+        for (size_t h = 0; h < (size_t)1 << bits; h++)
+            heads[h] = (uint16_t)zxc_epoch_pos(lg->head[k][h], lg->offset_mask, lg->epoch_mark);
+        ZXC_MEMCPY(snap->long_chain + (size_t)k * snap->capacity, lg->chain[k],
+                   stable * sizeof(uint16_t));
+    }
+    snap->long_valid = 1;
+    snap->long_bits = bits;
+    snap->long_epoch = 0;
+}
+
+/**
+ * @brief Takes the block's positions back out of the long chains, so that the
+ *        next block finds the dictionary's alone (see zxc_opt_long_seed).
+ *
+ * Costs a hash per block byte: a block larger than the dictionary is left as
+ * is, and the next one inserts the dictionary again.
+ */
+static void zxc_opt_long_undo(zxc_opt_long_t* RESTRICT lg, zxc_dict_snap_t* RESTRICT snap,
+                              const uint8_t* src, const size_t src_sz, const size_t dict_sz,
+                              const uint32_t epoch) {
+    if (src_sz - dict_sz > dict_sz) return;
+    for (int k = 0; k < 2; k++) {
+        const size_t len = k ? ZXC_OPT_LONG2_LEN : ZXC_OPT_LONG1_LEN;
+        const uint32_t stable = zxc_opt_long_stable(dict_sz, k);
+        const uint16_t* const heads = snap->long_heads + ((size_t)k << snap->long_cap_bits);
+        const uint16_t* const chain = snap->long_chain + (size_t)k * snap->capacity;
+        // Inserted positions hash in-bounds bytes; the others restore unchanged heads.
+        size_t end = src_sz >= len ? src_sz - len + 1 : 0;
+        if (k == 1 && lg->next[1] < end) end = lg->next[1];
+        for (size_t q = stable; q < end; q++) {
+            const uint32_t h = zxc_opt_long_hash(src + q, k, lg->shift);
+            lg->head[k][h] = lg->epoch_mark | heads[h];
+        }
+        // Positions from the window size on overwrote the links of the first ones.
+        if (src_sz > ZXC_LZ_WINDOW_SIZE) {
+            size_t n = src_sz - ZXC_LZ_WINDOW_SIZE;
+            if (n > stable) n = stable;
+            ZXC_MEMCPY(lg->chain[k], chain, n * sizeof(uint16_t));
+        }
+    }
+    snap->long_epoch = epoch;
+}
+
 /** @brief Length of the match of @p ip against @p ref, its first @p len bytes known equal. */
 static ZXC_ALWAYS_INLINE uint32_t zxc_match_len(const uint8_t* ip, const uint8_t* ref, uint32_t len,
                                                 const uint8_t* iend) {
@@ -1385,9 +1448,18 @@ static int zxc_lz77_optimal_parse_spl(zxc_cctx_t* RESTRICT ctx, const uint8_t* R
     // Own epoch: a dictionary restore rolls ctx->epoch back.
     const uint32_t ob = ctx->offset_bits;
     const size_t head_sz = ZXC_OPT_LONG_HEAD_SIZE(ob);
-    if (UNLIKELY(++ctx->opt_long_epoch >= ctx->max_epoch)) {
+    const uint32_t head_bits = ctx->opt_long_bits;  // the block's, not the workspace's
+    // The dictionary's long chains are seeded from its snapshot, when it has one.
+    zxc_dict_snap_t* const snap = (ctx->dict_snap && ctx->dict_snap->long_heads &&
+                                   ctx->dict_snap->valid && ctx->dict_snap->dict_size == dict_sz)
+                                      ? ctx->dict_snap
+                                      : NULL;
+    const int kept = snap && snap->long_valid && snap->long_bits == head_bits &&
+                     snap->long_epoch == ctx->opt_long_epoch;
+    if (!kept && UNLIKELY(++ctx->opt_long_epoch >= ctx->max_epoch)) {
         ZXC_MEMSET(ctx->opt_long, 0, 2 * head_sz);
         ctx->opt_long_epoch = 1;
+        if (ctx->dict_snap) ctx->dict_snap->long_epoch = 0;
     }
     zxc_opt_long_t lg;
     lg.head[0] = (uint32_t*)ctx->opt_long;
@@ -1397,7 +1469,8 @@ static int zxc_lz77_optimal_parse_spl(zxc_cctx_t* RESTRICT ctx, const uint8_t* R
     lg.next[0] = lg.next[1] = 0;
     lg.epoch_mark = ctx->opt_long_epoch << ob;
     lg.offset_mask = offset_mask;
-    lg.shift = 64 - ctx->opt_long_bits;
+    lg.shift = 64 - head_bits;
+    if (snap) zxc_opt_long_seed(&lg, snap, src, dict_sz, head_bits, kept);
     if (dict_sz > 0) (void)zxc_opt_long_insert(&lg, 0, src, (uint32_t)dict_sz - 1);
 
     // DP arrays carved from ctx->opt_scratch, one allocation reused across
@@ -1538,6 +1611,7 @@ static int zxc_lz77_optimal_parse_spl(zxc_cctx_t* RESTRICT ctx, const uint8_t* R
             }
         }
     }
+    if (snap) zxc_opt_long_undo(&lg, snap, src, src_sz, dict_sz, ctx->opt_long_epoch);
 
     // Tail (last ZXC_LZ_SEARCH_MARGIN bytes) can only be literals: the match finder
     // stops at search_limit so its 8-byte probe reads stay in bounds.
@@ -1742,6 +1816,7 @@ static uint32_t zxc_lz_begin_block(zxc_cctx_t* RESTRICT ctx, const uint8_t* REST
         } else if (dict_sz <= snap->capacity) {
             // New dictionary: remember it, snapshot only if it comes back.
             snap->valid = 0;
+            snap->long_valid = 0;
             snap->dict_size = dict_sz;
             snap->dict_gen = snap->input_gen;
             snap->offset_bits = ctx->offset_bits;
@@ -1750,6 +1825,7 @@ static uint32_t zxc_lz_begin_block(zxc_cctx_t* RESTRICT ctx, const uint8_t* REST
         } else {
             // Larger than the snapshot: seed every block.
             snap->valid = 0;
+            snap->long_valid = 0;
             snap->dict_size = 0;
             snap = NULL;
         }

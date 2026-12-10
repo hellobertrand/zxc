@@ -2083,6 +2083,82 @@ int test_dict_block_seed_snapshot(void) {
     return ok;
 }
 
+/* Levels 6-7 keep the dictionary's long chains between blocks and take each
+ * block back out: blocks smaller and larger than the dictionary, one past the
+ * 64 KiB window, one without it, another dictionary, must all match a fresh
+ * context's. */
+int test_dict_block_long_chain_snapshot(void) {
+    printf("=== TEST: Dict - level 6-7 long chains kept across blocks, same output ===\n");
+    enum { DSZ = 60000, NSTEPS = 14, MAXB = 70000 };
+    static const size_t k_size[NSTEPS] = {16,   100, 9000, 2000, 70000, 300, 16,
+                                          6000, 100, 4096, 100,  500,   40,  100};
+    static const int k_dict[NSTEPS] = {1, 1, 1, 1, 1, 1, 0, 1, 1, 2, 2, 2, 1, 1};
+    uint8_t* dict = (uint8_t*)malloc(2 * DSZ);
+    uint8_t* src = (uint8_t*)malloc(MAXB);
+    const size_t cap = zxc_compress_block_bound(MAXB);
+    uint8_t* comp_reused = (uint8_t*)malloc(cap);
+    uint8_t* comp_fresh = (uint8_t*)malloc(cap);
+    uint8_t* out = (uint8_t*)malloc(MAXB);
+    zxc_dctx* dctx = zxc_create_dctx();
+    int ok = dict && src && comp_reused && comp_fresh && out && dctx;
+    if (!ok) printf("  [FAIL] allocation\n");
+    // Text: long chains. Random: 64 bytes at 100 and their first 40 at 2000, the
+    // longer match reached through a link the 9000-byte block overwrites.
+    for (int run = 0; ok && run < 4; run++) {
+        const int level = 6 + (run & 1);
+        if (run == 0) gen_lz_data(dict, DSZ);
+        if (run == 2) {
+            zxc_test_srand(0x10C4U);
+            gen_random_data(dict, DSZ);
+            memcpy(dict + 2000, dict + 100, 40);
+        }
+        for (size_t i = 0; i < DSZ; i++) dict[DSZ + i] = dict[i] ^ 0x5A;
+        zxc_cctx* reused = zxc_create_cctx();
+        ok = reused && zxc_cctx_set_param(reused, ZXC_C_LEVEL, level) == ZXC_OK;
+        for (int step = 0; ok && step < NSTEPS; step++) {
+            const size_t sz = k_size[step];
+            const uint8_t* d = k_dict[step] ? dict + (size_t)(k_dict[step] - 1) * DSZ : NULL;
+            const size_t dsz = d ? DSZ : 0;
+            gen_mixed_block(src, sz, d ? d : dict, DSZ, (uint32_t)(level * NSTEPS + step + 1));
+            if (d && sz >= 100) memcpy(src + 20, d + 100, 64);
+            // A long dictionary match feeds the 32-byte chain.
+            if (d && sz >= 1000) memcpy(src + sz / 2, d + 1000, 300);
+            zxc_cctx* fresh = zxc_create_cctx();
+            int rc = fresh ? ZXC_OK : ZXC_ERROR_MEMORY;
+            if (rc == ZXC_OK) rc = zxc_cctx_set_dict(reused, d, dsz, NULL);
+            if (rc == ZXC_OK) rc = zxc_cctx_set_param(fresh, ZXC_C_LEVEL, level);
+            if (rc == ZXC_OK) rc = zxc_cctx_set_dict(fresh, d, dsz, NULL);
+            const int64_t a =
+                rc == ZXC_OK ? zxc_compress_block(reused, src, sz, comp_reused, cap) : rc;
+            const int64_t b =
+                rc == ZXC_OK ? zxc_compress_block(fresh, src, sz, comp_fresh, cap) : rc;
+            zxc_free_cctx(fresh);
+            int64_t r = zxc_dctx_set_dict(dctx, d, dsz, NULL);
+            if (r == ZXC_OK && a > 0)
+                r = zxc_decompress_block_safe(dctx, comp_reused, (size_t)a, out, sz);
+            if (a <= 0 || a != b || memcmp(comp_reused, comp_fresh, (size_t)a) != 0 ||
+                r != (int64_t)sz || memcmp(out, src, sz) != 0) {
+                printf(
+                    "  [FAIL] run %d, step %d (%zu B): reused %lld, fresh %lld, roundtrip %lld\n",
+                    run, step, sz, (long long)a, (long long)b, (long long)r);
+                ok = 0;
+            }
+        }
+        zxc_free_cctx(reused);
+        if (ok)
+            printf("  [PASS] L%d, %s dictionary: %d blocks match a fresh context\n", level,
+                   run < 2 ? "text" : "random", NSTEPS);
+    }
+    zxc_free_dctx(dctx);
+    free(dict);
+    free(src);
+    free(comp_reused);
+    free(comp_fresh);
+    free(out);
+    if (ok) printf("PASS\n\n");
+    return ok;
+}
+
 /* A failed table attach must not leave the context believing it still holds
  * the previous table: the next call with that table has to rebuild its tree. */
 int test_dict_ctx_table_cache_recovers(void) {

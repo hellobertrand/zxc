@@ -916,8 +916,8 @@ histograms, and the cache-line alignment padding. At `level >= 6` it also
 includes the optimal parser's scratch (~8.125 × the block size), allocated once
 and reused. With a dictionary, the buffers are carved for the dictionary and the
 block together, and the estimate adds the context's copy of the dictionary and
-the snapshot of the match tables seeded from it (~160 KB + 3 × `dict_size`,
-allocated with the buffers). Replacing an attached dictionary briefly holds both
+the snapshot of the match tables seeded from it (~160 KB + 3 × `dict_size`, plus
+up to 256 KB + 4 × `dict_size` at `level >= 6`, allocated with the buffers). Replacing an attached dictionary briefly holds both
 copies, which the estimate does not count. It is intended for
 integrators that need to build an accurate memory budget (filesystems, embedded
 devices, sandboxed workloads, storage engines).
