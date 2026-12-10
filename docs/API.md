@@ -1978,6 +1978,9 @@ ZXC_EXPORT int64_t zxc_seekable_decompress_range_mt(
 Multi-threaded variant.  Each worker thread uses `pread()` (POSIX) or
 `ReadFile()` (Windows) for lock-free concurrent I/O.  Falls back to
 single-threaded mode when `n_threads <= 1` or the range spans a single block.
+Unlike `zxc_seekable_decompress_range()`, it may run on one handle from
+several threads at once: a call that finds the handle's context in use decodes
+on one of its own.
 
 **Returns**: `len` on success, or negative `zxc_error_t`.
 
@@ -2218,7 +2221,7 @@ for an identifier the loaded library predates.
 | **Context API** | Per-context | A single `zxc_cctx` / `zxc_dctx` must not be shared between threads.  Create one context per thread. |
 | **Static Context API** | Per-handle | Same per-context rule as the dynamic Context API.  Allocate one workspace per thread; the static handle does not introduce any cross-thread synchronisation. |
 | **Streaming API** | Per-call | Each `zxc_stream_*` call manages its own thread pool internally.  Do not call from multiple threads on the same `FILE*`. The `cfg` context is only read, so one may serve several concurrent calls as long as no thread sets a parameter on it meanwhile. |
-| **Seekable API** | Per-handle | A single `zxc_seekable` handle must not be shared between threads for single-threaded decompression.  Use `zxc_seekable_decompress_range_mt()` for parallel access. |
+| **Seekable API** | Per-handle | A single `zxc_seekable` handle must not be shared between threads for `zxc_seekable_decompress_range()`, nor used while `zxc_seekable_set_dict()` or `zxc_seekable_set_checksum()` runs.  `zxc_seekable_decompress_range_mt()` calls may overlap on one handle. |
 | `zxc_error_name` | Yes | Returns a pointer to a static string. |
 
 ---

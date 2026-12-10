@@ -232,6 +232,10 @@ ZXC_EXPORT int64_t zxc_seekable_decompress_range(zxc_seekable* s, void* dst,
  * in one block, or it spans more than 2^32 blocks (16 TiB of @p dst). Same
  * checksum rule as @ref zxc_seekable_decompress_range.
  *
+ * Unlike zxc_seekable_decompress_range(), it may run on one handle from
+ * several threads at once: a call that finds the handle's context in use
+ * decodes on one of its own.
+ *
  * @param[in,out] s            Seekable handle.
  * @param[out]    dst          Destination buffer.
  * @param[in]     dst_capacity Capacity of @p dst (must be >= @p len).

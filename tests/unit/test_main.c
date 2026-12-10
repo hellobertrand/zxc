@@ -245,6 +245,7 @@ static const test_entry_t g_tests[] = {
     TEST_CASE(test_seekable_mt_single_block),
     TEST_CASE(test_seekable_mt_random_access),
     TEST_CASE(test_seekable_mt_full_file),
+    TEST_CASE(test_seekable_mt_overlapping_calls),
     TEST_CASE(test_seekable_open_reader_mt),
 
     /* --- Seekable edge cases --- */
