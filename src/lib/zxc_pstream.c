@@ -678,8 +678,8 @@ typedef enum {
  * @var zxc_dstream_s::after_frame
  *      Set once a frame is done: a header that follows must open with the magic word.
  * @var zxc_dstream_s::alloc_block_size
- *      Block size the @c payload, @c decoded and @c inner buffers were sized for:
- *      the next frame keeps them when it declares the same.
+ *      Block size the @c payload, @c decoded and @c inner buffers were sized for,
+ *      the largest seen so far: a frame keeps them unless it declares a larger one.
  * @var zxc_dstream_s::state
  *      Current state machine position (see @ref dstream_state_t).
  * @var zxc_dstream_s::error_code
@@ -896,9 +896,9 @@ static int ds_handle_need_file_header(zxc_dstream* ds, zxc_inbuf_t* in) {
     ds->file_has_checksum = has_csum;
     ds->file_has_seek = has_seek;
 
-    // Payload + decoded buffers sized from block_size; a frame declaring the
-    // block size of the one before keeps them.
-    if (ds->alloc_block_size != ds->block_size) {
+    // Payload + decoded buffers sized from block_size, grow only: frames
+    // alternating block sizes would otherwise reallocate them at every header.
+    if (ds->alloc_block_size < ds->block_size) {
         ds_free_buffers(ds);
         const size_t pb = zxc_compress_block_bound(ds->block_size);
         // LCOV_EXCL_START
@@ -917,6 +917,8 @@ static int ds_handle_need_file_header(zxc_dstream* ds, zxc_inbuf_t* in) {
         ds->inner_initialized = 1;
         ds->alloc_block_size = ds->block_size;
     }
+    // The frame's geometry: the context may be sized for a larger block.
+    ds->inner.chunk_size = ds->block_size;
     ds->inner.checksum_enabled = ds->file_has_checksum && ds->opts.checksum_enabled;
 
     ds->frame_in = ZXC_FILE_HEADER_SIZE;
@@ -1046,11 +1048,12 @@ int64_t zxc_dstream_decompress(zxc_dstream* ds, zxc_outbuf_t* out, zxc_inbuf_t* 
             }
 
             case DS_DECODE_BLOCK: {
-                const int direct = (out->size - out->pos) >= ds->decoded_cap;
+                // The frame's block plus margin: the kept buffers may be larger.
+                const size_t work_sz = ds->block_size + ZXC_DECOMPRESS_TAIL_PAD;
+                const int direct = (out->size - out->pos) >= work_sz;
                 uint8_t* const ddst = direct ? (uint8_t*)out->dst + out->pos : ds->decoded;
-                const int dsz =
-                    zxc_decompress_chunk_wrapper(&ds->inner, ds->payload, ds->payload_used, ddst,
-                                                 ds->decoded_cap, ds->block_index);
+                const int dsz = zxc_decompress_chunk_wrapper(
+                    &ds->inner, ds->payload, ds->payload_used, ddst, work_sz, ds->block_index);
                 if (UNLIKELY(dsz < 0)) return ds_set_error(ds, dsz);
                 ds->block_index++;
                 // Folded only when DS_VALIDATE_FOOTER will compare it.
