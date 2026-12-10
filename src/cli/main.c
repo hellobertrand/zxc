@@ -298,6 +298,9 @@ static int cli_dctx(zxc_dctx** out, int threads, int checksum, const void* dict,
 static int g_preserve = 1;
 // -r: entries go by name in the directory walked
 static int g_walking = 0;
+#ifdef _WIN32
+static HANDLE g_walk_dir = NULL;  // Held by the walk while a file of it is processed
+#endif
 #ifndef _WIN32
 // -r: operands are opened by the name given, so the open refuses a link
 static int g_recursive = 0;
@@ -448,10 +451,10 @@ static int process_directory(const char* dir_path, zxc_mode_t mode, int num_thre
                 (unsigned long)GetLastError());
         return 1;
     }
-    if (zxc_is_link(dir_path)) {
-        zxc_log("Warning: '%s' is a link, ignored\n", dir_path);
+    if (zxc_is_link(dir_path)) {  // the caller saw a directory
+        zxc_log("Error: '%s' became a link during the walk\n", dir_path);
         CloseHandle(held);
-        return 0;
+        return 1;
     }
 
     char* const search_path = zxc_path_join(dir_path, "*");
@@ -501,9 +504,11 @@ static int process_directory(const char* dir_path, zxc_mode_t mode, int num_thre
                                              to_stdout, checksum, level, block_size, json_output,
                                              seekable, dict, dict_size);
         } else if (zxc_walk_takes(mode, full_path)) {
+            g_walk_dir = held;
             overall_ret |= process_single_file(full_path, NULL, mode, num_threads, keep_input,
                                                force, to_stdout, checksum, level, block_size,
                                                json_output, seekable, dict, dict_size);
+            g_walk_dir = NULL;
         }
         free(full_path);
     } while (FindNextFileA(hFind, &find_data) != 0);
@@ -862,6 +867,15 @@ static int process_single_file(const char* in_path, const char* out_path_overrid
             if (mode == MODE_INTEGRITY && json_output) zxc_test_json_cannot_open(in_path);
             return 1;
         }
+#ifdef _WIN32
+        // The name was checked, not what it led to: a junction made since leads elsewhere
+        if (g_walk_dir && !zxc_file_in_dir(f_in, g_walk_dir)) {
+            zxc_log("Error: '%s' is no longer in the directory walked\n", in_path);
+            fclose(f_in);
+            if (mode == MODE_INTEGRITY && json_output) zxc_test_json_cannot_open(in_path);
+            return 1;
+        }
+#endif
         use_stdin = 0;
     } else {
         use_stdin = 1;

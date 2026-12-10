@@ -138,6 +138,9 @@ int zxc_output_open(zxc_output_t* o, const char* path, int named, int force, int
 int zxc_output_commit(const zxc_output_t* o);
 void zxc_output_discard(const zxc_output_t* o);
 int zxc_is_input_file(FILE* in, const char* path);
+#ifdef _WIN32
+int zxc_file_in_dir(FILE* f, HANDLE dir);
+#endif
 void zxc_get_file_attrs(FILE* f, zxc_file_attrs_t* a);
 int zxc_set_file_attrs(FILE* f, const zxc_file_attrs_t* a);
 
