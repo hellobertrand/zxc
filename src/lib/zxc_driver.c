@@ -60,6 +60,9 @@
 // Below this block size the per-block system calls cost more than they save.
 #define ZXC_STREAM_PREAD_MIN_BLOCK ((size_t)64 * 1024)
 
+// Room of a regular-file decompression job past its full blocks, in and out.
+#define ZXC_STREAM_JOB_SLACK ((size_t)16 * 1024)
+
 // Jobs per worker when they carry several blocks each.
 #define ZXC_STREAM_RING_BATCHED 2U
 // Jobs per worker when they carry one block each: slack for a slow block.
@@ -227,7 +230,9 @@ typedef struct {
  * @var zxc_stream_ctx_t::in_alloc
  *     Positioned reads: size of each worker's input buffer.
  * @var zxc_stream_ctx_t::batch
- *     Most blocks a decompression job carries (@c ZXC_MT_BATCH_BYTES).
+ *     Full blocks a decompression job has room for (@c ZXC_MT_BATCH_BYTES).
+ * @var zxc_stream_ctx_t::slack
+ *     Its room past them (@c ZXC_STREAM_JOB_SLACK), 0 unless from a regular file.
  * @var zxc_stream_ctx_t::ahead
  *     Positioned reads: the next block header, read with the previous checksum.
  * @var zxc_stream_ctx_t::ahead_len
@@ -273,6 +278,7 @@ typedef struct {
     uint64_t in_pos;
     size_t in_alloc;
     int batch;
+    size_t slack;
     uint8_t ahead[ZXC_BLOCK_HEADER_SIZE];
     int ahead_len;
     uint64_t src_total;
@@ -807,6 +813,7 @@ static int zxc_stream_engine_start(zxc_stream_engine_t* e, FILE* f_in, const int
     ctx->in_fd = -1;
     const int in_fd = (mode == 0) ? zxc_stream_regular_fd(f_in) : -1;
     ctx->batch = (in_fd >= 0 && chunk < ZXC_MT_BATCH_BYTES) ? (int)(ZXC_MT_BATCH_BYTES / chunk) : 1;
+    ctx->slack = in_fd >= 0 ? ZXC_STREAM_JOB_SLACK : 0;
     if (in_fd >= 0 && num_threads > 1 && chunk >= ZXC_STREAM_PREAD_MIN_BLOCK)
         zxc_stream_open_positioned(ctx, f_in, in_fd);
     // -T N is N workers; auto-detection leaves one processor to the reader and
@@ -820,12 +827,13 @@ static int zxc_stream_engine_start(zxc_stream_engine_t* e, FILE* f_in, const int
 
     const uint64_t max_out = zxc_compress_bound(chunk);
     const size_t raw_alloc_in =
-        (size_t)((mode ? chunk : max_out * (uint64_t)ctx->batch) + ZXC_PAD_SIZE);
+        (size_t)((mode ? chunk : max_out * (uint64_t)ctx->batch + ctx->slack) + ZXC_PAD_SIZE);
     const size_t alloc_in = (raw_alloc_in + ZXC_ALIGNMENT_MASK) & ~ZXC_ALIGNMENT_MASK;
     ctx->in_alloc = alloc_in;
 
     const size_t raw_alloc_out =
-        (size_t)((mode ? max_out : chunk * (size_t)ctx->batch + ZXC_DECOMPRESS_TAIL_PAD) +
+        (size_t)((mode ? max_out
+                       : chunk * (size_t)ctx->batch + ctx->slack + ZXC_DECOMPRESS_TAIL_PAD) +
                  ZXC_PAD_SIZE);
     const size_t alloc_out = (raw_alloc_out + ZXC_ALIGNMENT_MASK) & ~ZXC_ALIGNMENT_MASK;
 
@@ -904,7 +912,12 @@ static int zxc_stream_engine_drain(zxc_stream_engine_t* e) {
 }
 
 /**
- * @brief Fills a decompression job with up to @c ctx->batch consecutive blocks.
+ * @brief Fills a decompression job with consecutive blocks while a full one still
+ *        fits: @c ctx->batch of them, more when they are smaller.
+ *
+ * Counted by what they may decode to, not by number: a frame's declared block
+ * size bounds its blocks, it does not fill them. A RAW block decodes to its
+ * payload, any other to up to a full block.
  *
  * A failure sets @c io_error and drops the blocks gathered: nothing is queued.
  *
@@ -917,10 +930,15 @@ static size_t zxc_stream_read_blocks(zxc_stream_ctx_t* ctx, FILE* f_in, zxc_stre
     // Folded only when finish_decompress will compare it: like the block
     // checksums, the file flag and the caller's switch both.
     const int fold = ctx->file_has_checksum && ctx->checksum_enabled;
+    const size_t max_block = ctx->chunk_size + ZXC_BLOCK_HEADER_SIZE + checksum_sz;
+    const size_t max_fill = max_block * (size_t)ctx->batch + ctx->slack;
+    const size_t max_out = ctx->chunk_size * (size_t)ctx->batch + ctx->slack;
     size_t fill = 0;
+    size_t out = 0;
     int code = 0;  // 0: a read error
 
-    for (*n_blocks = 0; *n_blocks < ctx->batch; (*n_blocks)++) {
+    for (*n_blocks = 0; max_fill - fill >= max_block && max_out - out >= ctx->chunk_size;
+         (*n_blocks)++) {
         uint8_t bh_buf[ZXC_BLOCK_HEADER_SIZE];
         const uint64_t block_off = ctx->in_pos;
         int64_t h_read;
@@ -999,6 +1017,7 @@ static size_t zxc_stream_read_blocks(zxc_stream_ctx_t* ctx, FILE* f_in, zxc_stre
         if (UNLIKELY(!got)) goto _failed;
         if (fold) ctx->digest = zxc_digest_combine(ctx->digest, zxc_le32(stored));
         fill += (size_t)total_len;
+        out += bh.block_type == ZXC_BLOCK_RAW ? (size_t)bh.comp_size : ctx->chunk_size;
         ctx->frame_in += total_len;
     }
     return fill;
