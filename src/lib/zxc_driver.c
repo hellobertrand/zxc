@@ -200,11 +200,15 @@ typedef struct {
  * @var zxc_stream_ctx_t::encode_speed
  *      ZXC_C_FAVOR_ENCODE_SPEED, 1 = on; copied to each worker.
  * @var zxc_stream_ctx_t::chunk_size
- *      The size of each data chunk to be processed.
+ *      The size of each data chunk to be processed. Decompression: the current
+ *      frame's block size, set while no job is in flight.
+ * @var zxc_stream_ctx_t::chunk_cap
+ *      The block size the ring and the workers are sized for.
  * @var zxc_stream_ctx_t::checksum_enabled
  *      Flag indicating whether checksum verification/generation is active.
  * @var zxc_stream_ctx_t::file_has_checksum
- *     Flag indicating whether the input file includes checksums.
+ *     Flag indicating whether the current frame includes checksums, set while
+ *     no job is in flight.
  * @var zxc_stream_ctx_t::file_has_seek
  *     Flag indicating whether the file header announces a seek table.
  * @var zxc_stream_ctx_t::frame_in
@@ -229,8 +233,11 @@ typedef struct {
  *     Positioned reads: the reader's file offset.
  * @var zxc_stream_ctx_t::in_alloc
  *     Positioned reads: size of each worker's input buffer.
+ * @var zxc_stream_ctx_t::in_regular
+ *     Decompression: the input is a regular file, whose small blocks are batched.
  * @var zxc_stream_ctx_t::batch
- *     Full blocks a decompression job has room for (@c ZXC_MT_BATCH_BYTES).
+ *     Full blocks a decompression job has room for (@c ZXC_MT_BATCH_BYTES), set
+ *     per frame.
  * @var zxc_stream_ctx_t::slack
  *     Its room past them (@c ZXC_STREAM_JOB_SLACK), 0 unless from a regular file.
  * @var zxc_stream_ctx_t::ahead
@@ -263,6 +270,7 @@ typedef struct {
     uint8_t split_budget_pct;
     uint8_t encode_speed;
     size_t chunk_size;
+    size_t chunk_cap;
     int checksum_enabled;
     int file_has_checksum;
     int file_has_seek;
@@ -277,6 +285,7 @@ typedef struct {
     int in_fd;
     uint64_t in_pos;
     size_t in_alloc;
+    int in_regular;
     int batch;
     size_t slack;
     uint8_t ahead[ZXC_BLOCK_HEADER_SIZE];
@@ -333,7 +342,7 @@ typedef struct {
 
 /**
  * @brief A started engine: job ring, workers, writer. Decompression keeps it
- *        across frames of one block size and checksum flag.
+ *        across frames, until one has larger blocks than it is sized for.
  */
 typedef struct {
     zxc_stream_ctx_t ctx;
@@ -524,17 +533,15 @@ static void* zxc_stream_worker(void* arg) {
     zxc_stream_ctx_t* const ctx = (zxc_stream_ctx_t*)arg;
     zxc_cctx_t cctx;
 
-    const int unified_chk = (ctx->compression_mode == 1)
-                                ? ctx->checksum_enabled
-                                : (ctx->file_has_checksum && ctx->checksum_enabled);
-
+    // Decompression: the frame's block size and checksum flag may change before
+    // this thread first runs; each job applies them.
     const size_t eff_chunk = (ctx->dict_size > 0 && ctx->compression_mode == 1)
-                                 ? zxc_block_size_ceil(ctx->dict_size + ctx->chunk_size)
-                                 : ctx->chunk_size;
+                                 ? zxc_block_size_ceil(ctx->dict_size + ctx->chunk_cap)
+                                 : ctx->chunk_cap;
     // Per-worker input buffer for positioned reads: stays in this core's cache.
     uint8_t* const in_work = ctx->in_fd >= 0 ? (uint8_t*)ZXC_MALLOC(ctx->in_alloc) : NULL;
     if (UNLIKELY(zxc_cctx_init(&cctx, eff_chunk, ctx->compression_mode, ctx->compression_level,
-                               unified_chk, ctx->dict_size) != ZXC_OK ||
+                               ctx->checksum_enabled, ctx->dict_size) != ZXC_OK ||
                  zxc_cctx_attach_dict_huf(&cctx, ctx->dict_huf) != ZXC_OK ||
                  (ctx->in_fd >= 0 && !in_work))) {
         // LCOV_EXCL_START
@@ -583,6 +590,8 @@ static void* zxc_stream_worker(void* arg) {
                                 (int64_t)job->in_sz)) {
             res = ZXC_ERROR_IO;
         } else if (ctx->compression_mode == 0) {
+            cctx.chunk_size = ctx->chunk_size;
+            cctx.checksum_enabled = ctx->file_has_checksum && ctx->checksum_enabled;
             // The prefix and table stay set up; only bound frames see them.
             cctx.dict_size = job->has_dict ? dsz : 0;
             cctx.dict_huf_tree_ok = job->has_dict ? dict_huf_tree_ok : 0;
@@ -770,6 +779,11 @@ static void zxc_stream_engine_stop(zxc_stream_engine_t* e, const int writer_star
     ZXC_ALIGNED_FREE(e->mem_block);
 }
 
+/** @brief Most blocks of @p chunk bytes a decompression job carries: one from a live stream. */
+static int zxc_stream_batch(const int regular, const size_t chunk) {
+    return (regular && chunk < ZXC_MT_BATCH_BYTES) ? (int)(ZXC_MT_BATCH_BYTES / chunk) : 1;
+}
+
 /**
  * @brief Allocates the job ring and starts the workers and the writer.
  *
@@ -805,6 +819,7 @@ static int zxc_stream_engine_start(zxc_stream_engine_t* e, FILE* f_in, const int
     zxc_stream_ctx_t* const ctx = &e->ctx;
     const int mode = ctx->compression_mode;
     const size_t chunk = ctx->chunk_size;
+    ctx->chunk_cap = chunk;
 
     const int explicit_threads = n_threads > 0;
     int num_threads = explicit_threads ? n_threads : zxc_num_procs();
@@ -812,8 +827,9 @@ static int zxc_stream_engine_start(zxc_stream_engine_t* e, FILE* f_in, const int
     // Positioned reads need two threads: a lone worker is faster fed by the reader.
     ctx->in_fd = -1;
     const int in_fd = (mode == 0) ? zxc_stream_regular_fd(f_in) : -1;
-    ctx->batch = (in_fd >= 0 && chunk < ZXC_MT_BATCH_BYTES) ? (int)(ZXC_MT_BATCH_BYTES / chunk) : 1;
-    ctx->slack = in_fd >= 0 ? ZXC_STREAM_JOB_SLACK : 0;
+    ctx->in_regular = in_fd >= 0;
+    ctx->batch = zxc_stream_batch(ctx->in_regular, chunk);
+    ctx->slack = ctx->in_regular ? ZXC_STREAM_JOB_SLACK : 0;
     if (in_fd >= 0 && num_threads > 1 && chunk >= ZXC_STREAM_PREAD_MIN_BLOCK)
         zxc_stream_open_positioned(ctx, f_in, in_fd);
     // -T N is N workers; auto-detection leaves one processor to the reader and
@@ -1270,6 +1286,15 @@ static int64_t zxc_stream_decode_frame(zxc_stream_engine_t* e, FILE* f_in, const
     ctx->digest = 0;
     ctx->ahead_len = -1;
 
+    // The ring may be sized for larger blocks: as many of these as it holds.
+    const zxc_stream_job_t* const job = &ctx->jobs[0];
+    const size_t block = ZXC_BLOCK_HEADER_SIZE + ctx->chunk_size + ZXC_BLOCK_CHECKSUM_SIZE;
+    const size_t fit_in = (job->in_cap - ctx->slack) / block;
+    const size_t fit_out = (job->out_cap - ZXC_DECOMPRESS_TAIL_PAD - ctx->slack) / ctx->chunk_size;
+    const size_t fit = fit_in < fit_out ? fit_in : fit_out;
+    const int batch = zxc_stream_batch(ctx->in_regular, ctx->chunk_size);
+    ctx->batch = (size_t)batch < fit ? batch : (int)fit;
+
     e->read_idx = zxc_stream_read_loop(ctx, f_in, e->read_idx, has_dict);
     if (!zxc_stream_engine_drain(e))
         zxc_stream_finish_decompress(ctx, (uint64_t)(e->w.total_bytes - base), f_in);
@@ -1389,9 +1414,9 @@ int64_t zxc_stream_compress(FILE* f_in, FILE* f_out, const zxc_cctx* cfg) {
  *
  * Public API; see @c zxc_stream.h. Before each frame, 4 bytes: the end of the
  * input, a magic word or an error. Block size and level come from each frame
- * header, not from @p opts. Consecutive frames with the same block size and
- * checksum flag share one engine; each job says whether its frame is bound to
- * the dictionary.
+ * header, not from @p opts. Frames share one engine, restarted only for larger
+ * blocks than it is sized for; block size and checksum flag are set per frame,
+ * and each job says whether its frame is bound to the dictionary.
  */
 int64_t zxc_stream_decompress(FILE* f_in, FILE* f_out, const zxc_dctx* cfg) {
     if (UNLIKELY(!f_in)) return ZXC_ERROR_NULL_INPUT;
@@ -1429,8 +1454,8 @@ int64_t zxc_stream_decompress(FILE* f_in, FILE* f_out, const zxc_dctx* cfg) {
                                           dict_id, &chunk, &has_checksum, &has_seek, &frame_dict);
         if (UNLIKELY(rc != ZXC_OK)) break;
 
-        // The workers are set up for one block size and checksum flag.
-        if (running && (e.ctx.chunk_size != chunk || e.ctx.file_has_checksum != has_checksum)) {
+        // At most one restart per block size, not one per frame.
+        if (running && chunk > e.ctx.chunk_cap) {
             running = 0;
             rc = zxc_stream_engine_close(&e, f_in);
             if (UNLIKELY(rc != ZXC_OK)) break;  // LCOV_EXCL_LINE
@@ -1439,7 +1464,6 @@ int64_t zxc_stream_decompress(FILE* f_in, FILE* f_out, const zxc_dctx* cfg) {
             ZXC_MEMSET(&e, 0, sizeof(e));
             e.ctx.chunk_size = chunk;
             e.ctx.checksum_enabled = checksum_enabled;
-            e.ctx.file_has_checksum = has_checksum;
             e.ctx.progress_cb = opts ? opts->progress_cb : NULL;
             e.ctx.progress_user_data = opts ? opts->user_data : NULL;
             e.ctx.dict = dict;
@@ -1451,6 +1475,9 @@ int64_t zxc_stream_decompress(FILE* f_in, FILE* f_out, const zxc_dctx* cfg) {
             if (UNLIKELY(rc != ZXC_OK)) break;  // LCOV_EXCL_LINE
             running = 1;
         }
+        // The previous frame is drained: no job reads these while they change.
+        e.ctx.chunk_size = chunk;
+        e.ctx.file_has_checksum = has_checksum;
 
         // A frame without the flag never sees the dictionary nor its literal table.
         const int64_t r = zxc_stream_decode_frame(&e, f_in, has_seek, frame_dict);
