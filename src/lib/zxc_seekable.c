@@ -496,7 +496,8 @@ uint32_t zxc_seekable_get_block_decomp_size(const zxc_seekable* s, const uint64_
  *        it holds, is already that one.
  *
  * @return ZXC_OK, or @ref ZXC_ERROR_DICT_REQUIRED when it is not installed
- *         (@ref ZXC_ERROR_DICT_UNSUPPORTED without dictionary support).
+ *         (@ref ZXC_ERROR_DICT_UNSUPPORTED without dictionary support), or
+ *         @ref ZXC_ERROR_CORRUPT_DATA when its table is invalid: @p ctx then holds none.
  */
 static int zxc_seek_use_dict(const zxc_seekable* s, zxc_cctx_t* ctx, const zxc_seek_dict_t** held,
                              const zxc_seek_frame_t* f) {
@@ -508,9 +509,10 @@ static int zxc_seek_use_dict(const zxc_seekable* s, zxc_cctx_t* ctx, const zxc_s
         if (s->dicts[i].id == f->dict_id) d = &s->dicts[i];
     if (UNLIKELY(f->has_dict && !d)) return ZXC_ERROR_DICT_REQUIRED;
     if (d != *held) {
+        *held = NULL;  // a failed attach leaves ctx with d's prefix and no tree
         if (d) ZXC_MEMCPY(ctx->dict_buffer, d->data, d->size);
         if (UNLIKELY(zxc_cctx_attach_dict_huf(ctx, d && d->has_huf ? d->huf : NULL) != ZXC_OK))
-            return ZXC_ERROR_CORRUPT_DATA;  // LCOV_EXCL_LINE
+            return ZXC_ERROR_CORRUPT_DATA;
         *held = d;
     }
     ctx->dict_size = d ? d->size : 0;
