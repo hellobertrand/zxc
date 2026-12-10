@@ -1397,7 +1397,7 @@ static int zxc_lz77_optimal_parse_spl(zxc_cctx_t* RESTRICT ctx, const uint8_t* R
     lg.next[0] = lg.next[1] = 0;
     lg.epoch_mark = ctx->opt_long_epoch << ob;
     lg.offset_mask = offset_mask;
-    lg.shift = 64 - ZXC_OPT_LONG_HEAD_BITS(ob);
+    lg.shift = 64 - ctx->opt_long_bits;
     if (dict_sz > 0) (void)zxc_opt_long_insert(&lg, 0, src, (uint32_t)dict_sz - 1);
 
     // DP arrays carved from ctx->opt_scratch, one allocation reused across

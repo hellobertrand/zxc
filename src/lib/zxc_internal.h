@@ -2144,6 +2144,8 @@ typedef struct {
     size_t opt_scratch_cap;            /**< Current capacity of opt_scratch in bytes. */
     uint8_t* opt_long;                 /**< Long-match chains, level >= 6 only. */
     uint32_t opt_long_epoch;           /**< opt_long epoch: per block, never restored. */
+    uint32_t opt_long_bits;            /**< opt_long head bits: from the block size, not
+                                            from a larger workspace kept for it. */
     int checksum_enabled;              /**< 1 if checksum calculation/verification is enabled. */
     int compression_level;             /**< Compression level. */
     uint8_t split_budget_pct;          /**< ZXC_C_FAVOR_DECODE_SPEED: growth budget in

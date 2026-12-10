@@ -1555,3 +1555,83 @@ done:
     printf("PASS\n\n");
     return 1;
 }
+
+/* Small blocks on a context an earlier 1 MiB block has grown encode as on a
+ * fresh one: the output depends on the arguments and parameters only. */
+int test_block_api_ctx_history(void) {
+    printf("=== TEST: Block API - output independent of earlier calls ===\n");
+
+    enum { SIZE = 64 * 1024, BLOCK = 4096, CLUSTER = 2048, BIG = 1024 * 1024, ROW = 48 };
+    static const char* const status[] = {"active", "inactive", "pending"};
+    static const char* const region[] = {"north", "south", "east", "west"};
+    const size_t bound = (size_t)zxc_compress_block_bound(BIG);
+    uint8_t* src = (uint8_t*)malloc(SIZE + ROW);
+    uint8_t* zeros = (uint8_t*)calloc(1, BIG);
+    uint8_t* ref = (uint8_t*)malloc(bound);
+    uint8_t* dst = (uint8_t*)malloc(bound);
+    int failures = 0;
+    if (!src || !zeros || !ref || !dst) {
+        printf("FAILED: allocation\n");
+        failures++;
+        goto done;
+    }
+
+    // Records: short fields recurring at many distances, long match chains.
+    zxc_test_srand(0xC5F0U);
+    for (size_t n = 0, row = 0; n < SIZE; row++) {
+        const char* const st = status[zxc_test_rand() % 3];
+        const char* const rg = region[zxc_test_rand() % 4];
+        n += (size_t)snprintf((char*)src + n, ROW, "%zu,%s,%s,%u\n", row, st, rg,
+                              (unsigned)(zxc_test_rand() % 100));
+    }
+
+    for (int level = 1; level <= 7; level++) {
+        const int before = failures;
+        zxc_cctx* fresh = zxc_create_cctx();
+        zxc_cctx* used = zxc_create_cctx();
+        if (!fresh || !used || zxc_cctx_set_param(fresh, ZXC_C_LEVEL, level) != ZXC_OK ||
+            zxc_cctx_set_param(fresh, ZXC_C_BLOCK_SIZE, BLOCK) != ZXC_OK ||
+            zxc_cctx_set_param(used, ZXC_C_LEVEL, level) != ZXC_OK ||
+            zxc_cctx_set_param(used, ZXC_C_BLOCK_SIZE, BLOCK) != ZXC_OK ||
+            zxc_compress_block(used, zeros, BIG, dst, bound) <= 0) {
+            printf("  [FAIL] L%d: setup\n", level);
+            failures++;
+        }
+        for (size_t off = 0; failures == before && off < SIZE; off += BLOCK) {
+            const int64_t w1 = zxc_compress_block(fresh, src + off, BLOCK, ref, bound);
+            const int64_t w2 = zxc_compress_block(used, src + off, BLOCK, dst, bound);
+            if (w1 <= 0 || w1 != w2 || memcmp(ref, dst, (size_t)w1) != 0) {
+                printf("  [FAIL] L%d: block at %zu, fresh %lld, used %lld\n", level, off,
+                       (long long)w1, (long long)w2);
+                failures++;
+            }
+        }
+        for (size_t off = 0; failures == before && off < SIZE;) {
+            size_t in1 = SIZE - off;
+            size_t in2 = SIZE - off;
+            const int64_t w1 = zxc_compress_block_destsize(fresh, src + off, &in1, ref, CLUSTER);
+            const int64_t w2 = zxc_compress_block_destsize(used, src + off, &in2, dst, CLUSTER);
+            if (w1 <= 0 || w1 != w2 || in1 != in2 || memcmp(ref, dst, (size_t)w1) != 0) {
+                printf("  [FAIL] L%d: cluster at %zu, fresh %lld (%zu in), used %lld (%zu in)\n",
+                       level, off, (long long)w1, in1, (long long)w2, in2);
+                failures++;
+            }
+            off += in1;
+        }
+        zxc_free_cctx(fresh);
+        zxc_free_cctx(used);
+        if (failures == before) printf("  [PASS] L%d: same blocks and clusters\n", level);
+    }
+
+done:
+    free(src);
+    free(zeros);
+    free(ref);
+    free(dst);
+    if (failures > 0) {
+        printf("FAILED\n");
+        return 0;
+    }
+    printf("PASS\n\n");
+    return 1;
+}
