@@ -1706,21 +1706,32 @@ int main(int argc, char** argv) {
                 op_len > 0 && (output_path[op_len - 1] == '/' || output_path[op_len - 1] == '\\');
             // A link is the output itself, as for -r: only a trailing separator names its target
             if (has_sep || (zxc_is_directory(output_path) && !zxc_is_link(output_path))) {
-                snprintf(final_path, sizeof(final_path), "%s%s%s", output_path, has_sep ? "" : "/",
-                         dict_name);
+                const int n = snprintf(final_path, sizeof(final_path), "%s%s%s", output_path,
+                                       has_sep ? "" : "/", dict_name);
+                if (n < 0 || (size_t)n >= sizeof(final_path)) {
+                    zxc_err("Error: output path too long\n");
+                    free(zxd);
+                    free(dict);
+                    return 1;
+                }
 #ifndef _WIN32
                 if (!has_sep) {
-                    // Entered once: a link swapped in since is refused, not followed
-                    const int fd = open(output_path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
-                    if (fd == -1 || fchdir(fd) != 0) {
+                    // chdir() then identity check: no read permission needed, no link followed
+                    struct stat seen, here;
+                    int err = 0;
+                    if (lstat(output_path, &seen) != 0 || chdir(output_path) != 0 ||
+                        stat(".", &here) != 0)
+                        err = errno;
+                    else if (!S_ISDIR(seen.st_mode) || here.st_dev != seen.st_dev ||
+                             here.st_ino != seen.st_ino)
+                        err = ELOOP;
+                    if (err) {
                         zxc_err("Error: cannot open directory '%s': %s\n", output_path,
-                                strerror(errno));
-                        if (fd != -1) close(fd);
+                                strerror(err));
                         free(zxd);
                         free(dict);
                         return 1;
                     }
-                    close(fd);
                     open_path = dict_name;
                 }
 #endif

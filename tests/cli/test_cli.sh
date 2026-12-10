@@ -1323,6 +1323,24 @@ case "$(uname -s 2>/dev/null)" in
         else
             log_fail "--train -o dir or link/: dictionary missing or stray files"
         fi
+        # Write-only directory (0300)
+        if [[ "$(id -u)" -ne 0 ]]; then
+            WO_DIR="$TEST_DIR/dict_wo"
+            mkdir -p "$WO_DIR"
+            chmod 0300 "$WO_DIR"
+            set +e
+            "$ZXC_BIN" --train -o "$WO_DIR" "$TEST_DIR"/sample_*.txt 2>/dev/null
+            RC=$?
+            set -e
+            chmod 0700 "$WO_DIR"
+            if [[ $RC -eq 0 && "$(ls "$WO_DIR")" =~ ^dictionary_[0-9a-f]{8}\.zxd$ ]]; then
+                log_pass "--train saves in a directory it may not read"
+            else
+                log_fail "--train -o write-only dir: rc=$RC (want 0), or dictionary missing"
+            fi
+        else
+            echo "  [SKIP] --train into a write-only directory: root reads anything"
+        fi
         ;;
 esac
 
