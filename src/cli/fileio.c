@@ -416,21 +416,16 @@ void zxc_output_discard(const zxc_output_t* o) {
 }
 
 #ifdef _WIN32
-/** @brief 1 if the file or directory open as @p h lies directly in the one held as @p dir. */
-int zxc_handle_in_dir(const HANDLE h, const HANDLE dir) {
-    const DWORD cap = 32768;  // the longest NT path, in characters
-    WCHAR* const d = malloc(2 * (size_t)cap * sizeof(WCHAR));
-    if (!d) return 0;
-    WCHAR* const p = d + cap;
-    // Final paths, as the file system names them: through no link
-    DWORD nd = GetFinalPathNameByHandleW(dir, d, cap, FILE_NAME_NORMALIZED | VOLUME_NAME_NT);
-    const DWORD np = GetFinalPathNameByHandleW(h, p, cap, FILE_NAME_NORMALIZED | VOLUME_NAME_NT);
-    int in = nd > 0 && nd < cap && np > 0 && np < cap;
-    if (in && d[nd - 1] == L'\\') nd--;  // a volume's root
-    in =
-        in && np > nd + 1 && wcsncmp(d, p, nd) == 0 && p[nd] == L'\\' && !wcschr(p + nd + 1, L'\\');
-    free(d);
-    return in;
+/**
+ * @brief 1 if @p h is the entry @p want, by identity: no query climbs the path, so a
+ * share whose upper directories may not be read still works. An ID of 0 (a file
+ * system without IDs, and so without junctions) is not checked.
+ */
+int zxc_handle_is(const HANDLE h, const zxc_walk_id_t* want) {
+    BY_HANDLE_FILE_INFORMATION bh;
+    if (!GetFileInformationByHandle(h, &bh)) return 0;
+    const unsigned long long id = ((unsigned long long)bh.nFileIndexHigh << 32) | bh.nFileIndexLow;
+    return bh.dwVolumeSerialNumber == want->volume && (want->id == 0 || id == want->id);
 }
 
 /** @brief A file's identity: volume serial and file ID, tagged by how it was read. */
