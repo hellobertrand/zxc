@@ -799,10 +799,12 @@ static int zxc_buffer_frame_info(const uint8_t* src, const size_t src_size, zxc_
  *
  * Walks the surviving frame for real on a stand-in buffer, so the verdict is
  * the one a caller with a destination would have got, by construction rather
- * than by keeping a second copy of the checks in step.
+ * than by keeping a second copy of the checks in step. The walk runs on
+ * @p walk_ctx, or on a context that lives for the call when it is NULL: a
+ * footer storing 0 does not rule out a data block, which carves a workspace.
  */
-static int64_t zxc_probe_without_dst(const uint8_t* RESTRICT src, const size_t src_size,
-                                     const zxc_dparams_t* opts,
+static int64_t zxc_probe_without_dst(zxc_dctx* walk_ctx, const uint8_t* RESTRICT src,
+                                     const size_t src_size, const zxc_dparams_t* opts,
                                      const zxc_container_info_t* scanned) {
     // Only an empty archive succeeds without a buffer. @p scanned: the caller's walk, if any.
     zxc_container_info_t info;
@@ -814,6 +816,7 @@ static int64_t zxc_probe_without_dst(const uint8_t* RESTRICT src, const size_t s
     }
     if (UNLIKELY(scanned->dsize != 0)) return ZXC_ERROR_DST_TOO_SMALL;
     uint8_t probe_dst[1];
+    if (walk_ctx) return zxc_dctx_decode_container(walk_ctx, src, src_size, probe_dst, 0, opts);
     return zxc_decompress_oneshot(src, src_size, probe_dst, 0, opts);
 }
 
@@ -1639,10 +1642,12 @@ void zxc_free_dctx(zxc_dctx* dctx) {
  * This context's own rules come first: one that could never decode the archive
  * has to say why, not "give me a buffer". The answer then comes from the shared
  * probe, which walks a private workspace, so a read-only query leaves the
- * buffers this context has carved untouched.
+ * buffers this context has carved untouched. A static context walks its own
+ * workspace instead: it must not allocate, and its pinned block size, checked
+ * here, keeps the walk from re-carving.
  */
-static int64_t zxc_dctx_probe(const zxc_dctx* dctx, const uint8_t* RESTRICT src,
-                              const size_t src_size, const zxc_dparams_t* opts) {
+static int64_t zxc_dctx_probe(zxc_dctx* dctx, const uint8_t* RESTRICT src, const size_t src_size,
+                              const zxc_dparams_t* opts) {
     const size_t dict_size = ZXC_OPTS_DICT_SIZE(opts);
     const zxc_scan_src_t scan = zxc_scan_src_mem(src, src_size);
     zxc_container_info_t info;
@@ -1651,7 +1656,7 @@ static int64_t zxc_dctx_probe(const zxc_dctx* dctx, const uint8_t* RESTRICT src,
     if (UNLIKELY(rc != ZXC_OK)) return rc;
     if (UNLIKELY(dctx->owns_workspace && (info.uses_dict || dict_size != 0)))
         return ZXC_ERROR_DICT_UNSUPPORTED;
-    return zxc_probe_without_dst(src, src_size, opts, &info);
+    return zxc_probe_without_dst(dctx->owns_workspace ? dctx : NULL, src, src_size, opts, &info);
 }
 
 /**
@@ -2462,7 +2467,7 @@ int64_t zxc_decompress(const void* RESTRICT src, const size_t src_size, void* RE
     if (UNLIKELY(src_size < ZXC_FRAME_MIN_SIZE))
         return zxc_short_input_verdict((const uint8_t*)src, src_size);
     if (UNLIKELY(!dst || dst_capacity == 0))
-        return zxc_probe_without_dst((const uint8_t*)src, src_size, NULL, NULL);
+        return zxc_probe_without_dst(NULL, (const uint8_t*)src, src_size, NULL, NULL);
     return zxc_decompress_oneshot((const uint8_t*)src, src_size, (uint8_t*)dst, dst_capacity, NULL);
 }
 
