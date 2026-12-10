@@ -210,7 +210,7 @@ int zxc_list_archive(const char* path, int json_output, int show_name) {
         return 1;
     }
 
-    FILE* f = fopen(resolved_path, "rb");
+    FILE* f = zxc_open_input(resolved_path);
     if (!f) {
         zxc_err("Error: Cannot open '%s': %s\n", path, strerror(errno));
         return 1;

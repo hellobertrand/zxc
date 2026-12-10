@@ -1279,6 +1279,52 @@ case "$(uname -s 2>/dev/null)" in
         ;;
 esac
 
+# 25.10c A link to a FIFO swapped in after the check of a sample or a listed
+#        archive is refused, not opened (which would hang).
+case "$(uname -s 2>/dev/null)" in
+    MINGW*|MSYS*|CYGWIN*) echo "  [SKIP] input swapped after its check: POSIX only" ;;
+    *)
+        if command -v perl > /dev/null 2>&1; then
+            SWAP_DIR="$TEST_DIR/swap"; mkdir -p "$SWAP_DIR"
+            echo "a small sample" > "$SWAP_DIR/sample"
+            "$ZXC_BIN" -q -k "$SWAP_DIR/sample"
+            SWAP_ARGS=()
+            for ((i = 0; i < 5000; i++)); do SWAP_ARGS+=("$SWAP_DIR/in"); done
+            # $1: the file taking turns with the link at "in"; the rest: zxc options
+            swap_hangs() {
+                mkfifo "$SWAP_DIR/fifo"
+                cp "$SWAP_DIR/$1" "$SWAP_DIR/in"
+                # Stops once the FIFO is gone
+                perl -e 'chdir shift or exit 1;
+                         while (-p "fifo") {
+                             symlink "fifo", "new"; rename "new", "in";
+                             link $ARGV[0], "new"; rename "new", "in";
+                         }' "$SWAP_DIR" "$1" &
+                local swapper=$! hung=0 n=0
+                shift
+                "$ZXC_BIN" "$@" "${SWAP_ARGS[@]}" > /dev/null 2>&1 &
+                local zxc=$!
+                while [ $n -lt 300 ] && kill -0 $zxc 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
+                if kill -0 $zxc 2>/dev/null; then kill -9 $zxc; hung=1; fi
+                wait $zxc 2>/dev/null || true
+                rm -f "$SWAP_DIR/fifo"
+                wait $swapper || true
+                rm -f "$SWAP_DIR/in" "$SWAP_DIR/new"
+                return $((1 - hung))
+            }
+            if swap_hangs sample --train -f -o "$SWAP_DIR/d.zxd"; then
+                log_fail "--train opened a FIFO swapped in for a sample after its check"
+            elif swap_hangs sample.zxc -l; then
+                log_fail "-l opened a FIFO swapped in for an archive after its check"
+            fi
+            log_pass "--train and -l refuse a FIFO swapped in after the check"
+            rm -rf "$SWAP_DIR"
+        else
+            echo "  [SKIP] input swapped after its check: perl not found"
+        fi
+        ;;
+esac
+
 # 25.11 -D is mandatory on decompression: no auto-lookup, even if the .zxd sits
 # right next to the archive.
 echo "  Testing -D is mandatory (no auto-lookup)..."
