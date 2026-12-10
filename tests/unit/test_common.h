@@ -273,6 +273,7 @@ int test_stream_tiny_blocks(void);
 int test_container_concat(void);
 int test_container_frame_walk(void);
 int test_container_engine_reuse(void);
+int test_container_engine_mixed_frames(void);
 int test_container_seekable(void);
 int test_container_seekable_inplace(void);
 int test_container_kept_buffers(void);

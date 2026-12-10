@@ -244,8 +244,8 @@ static void max_progress(const uint64_t done, const uint64_t total, const void* 
     if (done > *seen) *seen = done;
 }
 
-/* The FILE* decoder keeps its engine across a run of one geometry, restarts it
- * between runs: output, input position, progress and faults. */
+/* The FILE* decoder keeps its engine across frames, restarts it for larger blocks:
+ * output, input position, progress and faults. */
 int test_container_engine_reuse(void) {
     printf("=== TEST: Container - FILE* engine reused across frames ===\n");
     const size_t n = 3 * 4096 + 17, nbig = 300000, total = 5 * n + 2 * nbig;
@@ -324,6 +324,142 @@ int test_container_engine_reuse(void) {
     zxc_free_dctx(verify);
     free(b.p);
     free(src);
+    if (!ok) return 0;
+    printf("PASS\n\n");
+    return 1;
+}
+
+#if !defined(_WIN32)
+/* Progress comes once per job from an engine's writer thread: counts the jobs, and
+ * the writer threads that report, that is the engines started. */
+typedef struct {
+    int jobs;
+    int engines;
+} engine_use_t;
+
+static _Thread_local int writer_seen;
+
+static void count_engine_use(const uint64_t done, const uint64_t total, const void* user_data) {
+    (void)done;
+    (void)total;
+    engine_use_t* const use = (engine_use_t*)(uintptr_t)user_data;
+    use->jobs++;
+    if (!writer_seen) use->engines++;
+    writer_seen = 1;
+}
+
+/* Jobs and engines of a FILE* decode of @p arc; 0 unless it returned @p want. */
+static int engine_use(const uint8_t* arc, const size_t n, const int64_t want, engine_use_t* use) {
+    zxc_dctx* const po = zxc_create_dctx();
+    FILE* const fi = tmpfile();
+    int64_t r = -1;
+    use->jobs = use->engines = 0;
+    if (po && fi && zxc_dctx_set_param(po, ZXC_D_THREADS, 2) == ZXC_OK &&
+        zxc_dctx_set_param(po, ZXC_D_CHECKSUM, 1) == ZXC_OK &&
+        zxc_dctx_set_progress(po, count_engine_use, use) == ZXC_OK && fwrite(arc, 1, n, fi) == n &&
+        fseek(fi, 0, SEEK_SET) == 0)
+        r = zxc_stream_decompress(fi, NULL, po);
+    if (fi) fclose(fi);
+    zxc_free_dctx(po);
+    return r == want;
+}
+#endif
+
+/* The FILE* decoder restarts its engine for larger blocks only: frames that change
+ * the checksum flag or lower the block size share it, still travel in batches and
+ * are still held to their own header. */
+int test_container_engine_mixed_frames(void) {
+    printf("=== TEST: Container - FILE* engine shared by frames of mixed geometry ===\n");
+    enum { ROUNDS = 6, PER_ROUND = 3 };
+    const size_t n = 9 * 4096 + 17, nbig = 150000, rest = ROUNDS * PER_ROUND * n;
+    const size_t total = nbig + rest;
+    uint8_t* const src = test_malloc(total);
+    uint8_t* const rot = test_malloc(total);
+    cbuf_t a = {0}, b = {0}, tail = {0};
+    size_t sums_at = 0;
+    gen_lz_data(src, total);
+    memcpy(rot, src + nbig, rest);
+    memcpy(rot + rest, src, nbig);
+
+    // Large blocks first, then rounds of smaller ones with empty frames between: one
+    // engine. Large blocks last: one engine per block size. A job per frame either way.
+    const frame_cfg_t big = {.level = 2, .block_size = 65536, .checksum_enabled = 1};
+    const frame_cfg_t plain = {.level = 3, .block_size = 4096};
+    const frame_cfg_t sums = {.level = 3, .block_size = 4096, .checksum_enabled = 1};
+    const frame_cfg_t mid = {.level = 1, .block_size = 8192, .seekable = 1};
+    int ok = cb_frame(&a, src, nbig, &big);
+    const size_t big_len = a.n;
+    for (size_t i = 0, at = nbig; ok && i < ROUNDS; i++, at += PER_ROUND * n) {
+        if (i == 1) sums_at = tail.n + big_len;
+        ok = cb_frame(&tail, src + at, n, &sums) && cb_frame(&tail, NULL, 0, &plain) &&
+             cb_frame(&tail, src + at + n, n, &plain) && cb_frame(&tail, NULL, 0, &sums) &&
+             cb_frame(&tail, src + at + 2 * n, n, &mid);
+    }
+    ok = ok && cb_put(&a, tail.p, tail.n) && cb_put(&b, tail.p, tail.n) && cb_put(&b, a.p, big_len);
+
+    zxc_dctx* const verify = zxc_create_dctx();
+    ok = ok && verify && zxc_dctx_set_param(verify, ZXC_D_CHECKSUM, 1) == ZXC_OK;
+    for (int t = 1; ok && t <= 4; t += 3) {
+        ok = zxc_dctx_set_param(verify, ZXC_D_THREADS, t) == ZXC_OK &&
+             check("large blocks, then mixed frames", a.p, a.n, verify, (int64_t)total, src) &&
+             check("mixed frames, then large blocks", b.p, b.n, verify, (int64_t)total, rot);
+    }
+#if !defined(_WIN32)
+    if (ok) {
+        const int frames = 1 + ROUNDS * PER_ROUND;
+        engine_use_t ua = {0}, ub = {0};
+        ok = engine_use(a.p, a.n, (int64_t)total, &ua) && engine_use(b.p, b.n, (int64_t)total, &ub);
+        if (!ok || ua.engines != 1 || ub.engines != 3 || ua.jobs != frames || ub.jobs != frames) {
+            printf("  [FAIL] engines: %d and %d (want 1 and 3), jobs: %d and %d (want %d)\n",
+                   ua.engines, ub.engines, ua.jobs, ub.jobs, frames);
+            ok = 0;
+        }
+    }
+#endif
+
+    // Empty frames that change flag and block size every time.
+    if (ok) {
+        const frame_cfg_t wide = {.block_size = 2 << 20, .checksum_enabled = 1};
+        cbuf_t e = {0}, t = {0};
+        ok = cb_frame(&e, NULL, 0, &plain) && cb_frame(&e, NULL, 0, &wide);
+        for (int i = 0; ok && i < 1000; i++) ok = cb_put(&t, e.p, e.n);
+        ok = ok && check("empty frames of alternating geometry", t.p, t.n, verify, 0, NULL);
+        free(e.p);
+        free(t.p);
+    }
+
+    // A checksummed frame after a plain one, in the same engine: a stored block
+    // checksum off by a bit.
+    if (ok) {
+        cbuf_t t = {0};
+        zxc_block_header_t bh = {0};
+        const size_t block = sums_at + ZXC_FILE_HEADER_SIZE;
+        ok = cb_put(&t, a.p, a.n) &&
+             zxc_read_block_header(t.p + block, ZXC_BLOCK_HEADER_SIZE, &bh) == ZXC_OK;
+        if (ok) t.p[block + ZXC_BLOCK_HEADER_SIZE + bh.comp_size] ^= 0x01;
+        ok = ok && check("block checksum fault in a shared engine", t.p, t.n, verify,
+                         ZXC_ERROR_BAD_CHECKSUM, NULL);
+        free(t.p);
+    }
+    // A 5000-byte block under a header that says 4096, in an engine sized for more.
+    if (ok) {
+        const frame_cfg_t one = {.level = 3, .block_size = 8192};
+        cbuf_t t = {0};
+        ok = cb_frame(&t, src, nbig, &big);
+        const size_t at = t.n;
+        ok = ok && cb_frame(&t, src, 5000, &one) &&
+             zxc_write_file_header(t.p + at, ZXC_FILE_HEADER_SIZE, 4096, 0, 0, 0, 0) > 0;
+        ok = ok && check("oversized block in a shared engine", t.p, t.n, verify,
+                         ZXC_ERROR_BAD_BLOCK_SIZE, NULL);
+        free(t.p);
+    }
+
+    zxc_free_dctx(verify);
+    free(a.p);
+    free(b.p);
+    free(tail.p);
+    free(src);
+    free(rot);
     if (!ok) return 0;
     printf("PASS\n\n");
     return 1;
