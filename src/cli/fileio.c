@@ -416,13 +416,12 @@ void zxc_output_discard(const zxc_output_t* o) {
 }
 
 #ifdef _WIN32
-/** @brief 1 if the file open as @p f lies directly in the directory held as @p dir. */
-int zxc_file_in_dir(FILE* f, const HANDLE dir) {
+/** @brief 1 if the file or directory open as @p h lies directly in the one held as @p dir. */
+int zxc_handle_in_dir(const HANDLE h, const HANDLE dir) {
     const DWORD cap = 32768;  // the longest NT path, in characters
     WCHAR* const d = malloc(2 * (size_t)cap * sizeof(WCHAR));
     if (!d) return 0;
     WCHAR* const p = d + cap;
-    const HANDLE h = (HANDLE)_get_osfhandle(_fileno(f));
     // Final paths, as the file system names them: through no link
     DWORD nd = GetFinalPathNameByHandleW(dir, d, cap, FILE_NAME_NORMALIZED | VOLUME_NAME_NT);
     const DWORD np = GetFinalPathNameByHandleW(h, p, cap, FILE_NAME_NORMALIZED | VOLUME_NAME_NT);

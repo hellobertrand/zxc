@@ -299,7 +299,7 @@ static int g_preserve = 1;
 // -r: entries go by name in the directory walked
 static int g_walking = 0;
 #ifdef _WIN32
-static HANDLE g_walk_dir = NULL;  // Held by the walk while a file of it is processed
+static HANDLE g_walk_dir = NULL;  // Held by the walk while an entry of it is processed
 #endif
 #ifndef _WIN32
 // -r: operands are opened by the name given, so the open refuses a link
@@ -456,6 +456,13 @@ static int process_directory(const char* dir_path, zxc_mode_t mode, int num_thre
         CloseHandle(held);
         return 1;
     }
+    // The parent may have become a junction since: what was opened must lie in it
+    const HANDLE parent = g_walk_dir;
+    if (parent && !zxc_handle_in_dir(held, parent)) {
+        zxc_log("Error: '%s' is no longer in the directory walked\n", dir_path);
+        CloseHandle(held);
+        return 1;
+    }
 
     char* const search_path = zxc_path_join(dir_path, "*");
     if (!search_path) {
@@ -500,9 +507,11 @@ static int process_directory(const char* dir_path, zxc_mode_t mode, int num_thre
              find_data.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT)) {
             zxc_log("Warning: '%s' is a link, ignored\n", full_path);
         } else if (find_data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            g_walk_dir = held;
             overall_ret |= process_directory(full_path, mode, num_threads, keep_input, force,
                                              to_stdout, checksum, level, block_size, json_output,
                                              seekable, dict, dict_size);
+            g_walk_dir = NULL;
         } else if (zxc_walk_takes(mode, full_path)) {
             g_walk_dir = held;
             overall_ret |= process_single_file(full_path, NULL, mode, num_threads, keep_input,
@@ -869,7 +878,7 @@ static int process_single_file(const char* in_path, const char* out_path_overrid
         }
 #ifdef _WIN32
         // The name was checked, not what it led to: a junction made since leads elsewhere
-        if (g_walk_dir && !zxc_file_in_dir(f_in, g_walk_dir)) {
+        if (g_walk_dir && !zxc_handle_in_dir((HANDLE)_get_osfhandle(_fileno(f_in)), g_walk_dir)) {
             zxc_log("Error: '%s' is no longer in the directory walked\n", in_path);
             fclose(f_in);
             if (mode == MODE_INTEGRITY && json_output) zxc_test_json_cannot_open(in_path);
