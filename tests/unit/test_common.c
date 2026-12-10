@@ -150,6 +150,24 @@ void gen_small_offset_data(uint8_t* const buf, const size_t size) {
     }
 }
 
+// 1-byte offsets that vary per sequence: 64-byte records of random bytes with
+// 8-byte matches 55, 119 and 183 bytes back. A constant distance would decode
+// right even from the offset of another sequence.
+void gen_varied_small_offset_data(uint8_t* const buf, const size_t size) {
+    static const size_t dist[3] = {55, 119, 183};
+    uint32_t st = 0x9E3779B9U;
+    for (size_t i = 0; i < size; i++) {
+        const size_t r = i % 64;
+        const size_t d = dist[(r / 18) % 3];
+        if (r < 54 && r % 18 >= 10 && i >= d) {
+            buf[i] = buf[i - d];
+        } else {
+            st = st * 1103515245U + 12345U;
+            buf[i] = (uint8_t)(st >> 16);
+        }
+    }
+}
+
 // Generates data with large offsets (>255 bytes) to force 2-byte offset encoding
 // This creates patterns where matches are far apart
 void gen_large_offset_data(uint8_t* const buf, const size_t size) {

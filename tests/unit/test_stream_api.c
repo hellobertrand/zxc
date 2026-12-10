@@ -1173,6 +1173,21 @@ RT_WRAPPER(test_roundtrip_offset16_large, "16-bit Offsets (Large Distance)", gen
 RT_WRAPPER(test_roundtrip_offset16_lvl5, "16-bit Offsets (Level 5)", gen_large_offset_data, RT_BUF,
            5, 1)
 
+/* Regression: hundreds of 1-byte offsets per block at alternating distances,
+ * checksum off, so an offset stored for the wrong sequence shows as a content
+ * mismatch. clang 18 miscompiled their writer for AVX-512 without VBMI. */
+int test_roundtrip_offset8_varied(void) {
+    const size_t size = 32 * 1024;
+    uint8_t* buf = malloc(size);
+    if (!buf) return 0;
+    gen_varied_small_offset_data(buf, size);
+    int ok = 1;
+    for (int level = ZXC_LEVEL_FASTEST; level <= ZXC_LEVEL_ULTRA && ok; level++)
+        ok = test_round_trip("8-bit Offsets (Varied Distances)", buf, size, level, 0);
+    free(buf);
+    return ok;
+}
+
 /* Mixed offsets: two generators populate two halves of the buffer. */
 int test_roundtrip_offset_mixed(void) {
     uint8_t* buf = malloc(RT_BUF);
