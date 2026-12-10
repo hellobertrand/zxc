@@ -361,6 +361,7 @@ int test_seekable_mt_roundtrip(void);
 int test_seekable_mt_single_block(void);
 int test_seekable_mt_random_access(void);
 int test_seekable_mt_full_file(void);
+int test_seekable_mt_overlapping_calls(void);
 
 /* Format (on-disk) */
 int test_huffman_codec(void);

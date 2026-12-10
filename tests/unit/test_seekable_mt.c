@@ -234,3 +234,108 @@ int test_seekable_mt_full_file(void) {
     printf("PASS\n\n");
     return 1;
 }
+
+/* A reader that issues, from inside each read of a call, a second range read
+ * on the same handle: two calls overlapping on one handle, without a thread. */
+typedef struct {
+    const uint8_t* data;
+    uint64_t size;
+    zxc_seekable* s; /* NULL: plain reader */
+    uint8_t* inner_dst;
+    size_t inner_len;
+    uint64_t inner_off;
+    int64_t inner_res;
+    int n_threads;
+    int depth;
+} reader_nested_ctx_t;
+
+static int64_t reader_nested_read_at(void* ctx, void* dst, size_t len, uint64_t offset) {
+    reader_nested_ctx_t* c = (reader_nested_ctx_t*)ctx;
+    if (offset > c->size || len > c->size - offset) return -1;
+    memcpy(dst, c->data + offset, len);
+    if (c->s && c->depth == 0) {
+        c->depth = 1;
+        c->inner_res = zxc_seekable_decompress_range_mt(c->s, c->inner_dst, c->inner_len,
+                                                        c->inner_off, c->inner_len, c->n_threads);
+        c->depth = 0;
+    }
+    return (int64_t)len;
+}
+
+/* The MT call is the one for parallel access to a handle: its single-threaded
+ * fallback (a range inside one block, or one thread) must not decode on the
+ * handle's context while another call holds it. */
+int test_seekable_mt_overlapping_calls(void) {
+    printf("=== TEST: Seekable MT - calls overlapping on one handle ===\n");
+
+    const size_t BLK = 64 * 1024;
+    const size_t SRC_SIZE = 4 * BLK;
+    const size_t LEN = 4096;
+    const size_t dst_cap = zxc_compress_bound(SRC_SIZE) + 1024;
+    uint8_t* src = malloc(SRC_SIZE);
+    uint8_t* dst = malloc(dst_cap);
+    uint8_t* outer = malloc(2 * BLK);
+    uint8_t inner[4096];
+    zxc_seekable* s = NULL;
+    int ok = 0;
+
+    do {
+        if (!src || !dst || !outer) break;
+        /* Another seed per block: reading the wrong one shows. */
+        for (size_t b = 0; b < SRC_SIZE / BLK; b++)
+            fill_seek_data(src + b * BLK, BLK, (uint8_t)(91 + b));
+        const int64_t csize = test_compress_cfg(src, SRC_SIZE, dst, dst_cap, 3, BLK, 1, 1);
+        if (csize <= 0) {
+            printf("Failed: compress\n");
+            break;
+        }
+
+        reader_nested_ctx_t c = {.data = dst, .size = (uint64_t)csize};
+        const zxc_reader_t r = {.read_at = reader_nested_read_at, .ctx = &c, .size = c.size};
+        s = zxc_seekable_open_reader(&r);
+        if (!s) {
+            printf("Failed: open_reader\n");
+            break;
+        }
+        c.s = s;
+        c.inner_dst = inner;
+        c.inner_len = LEN;
+
+        /* Both ranges inside one block, a different one each; then one thread,
+         * inside one block and over two. */
+        static const struct {
+            int threads;
+            size_t off, len, inner_off;
+        } cases[] = {{4, 1000, 4096, 2 * 65536 + 500},
+                     {4, 3 * 65536 + 1000, 4096, 500},
+                     {1, 1000, 4096, 2 * 65536 + 500},
+                     {1, 0, 2 * 65536, 3 * 65536 + 500}};
+        const size_t n_cases = sizeof(cases) / sizeof(cases[0]);
+        size_t i = 0;
+        for (; i < n_cases; i++) {
+            const size_t off = cases[i].off, len = cases[i].len;
+            c.n_threads = cases[i].threads;
+            c.inner_off = cases[i].inner_off;
+            c.inner_res = 0;
+            const int64_t n =
+                zxc_seekable_decompress_range_mt(s, outer, len, off, len, cases[i].threads);
+            if (n != (int64_t)len || memcmp(outer, src + off, len) != 0) {
+                printf("Failed: outer read %zu (n=%lld)\n", i, (long long)n);
+                break;
+            }
+            // cppcheck-suppress knownConditionTrueFalse
+            if (c.inner_res != (int64_t)LEN || memcmp(inner, src + c.inner_off, LEN) != 0) {
+                printf("Failed: nested read %zu (n=%lld)\n", i, (long long)c.inner_res);
+                break;
+            }
+        }
+        ok = i == n_cases;
+    } while (0);
+
+    zxc_seekable_free(s);
+    free(src);
+    free(dst);
+    free(outer);
+    if (ok) printf("PASS\n\n");
+    return ok;
+}
