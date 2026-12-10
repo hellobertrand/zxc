@@ -1783,3 +1783,151 @@ done:
     free(src);
     return ok;
 }
+
+/* One SPL block without sequences: block header, SPL header, the literal and
+ * token sections as given, then the slack. Returns the block size, 0 if it
+ * does not fit. */
+static size_t forge_spl_sections(uint8_t* dst, const size_t cap, const uint8_t enc_lit,
+                                 const uint32_t n_literals, const uint8_t* lit,
+                                 const uint32_t lit_sz, const uint8_t enc_tok, const uint8_t* tok,
+                                 const uint32_t tok_sz) {
+    zxc_gnr_header_t gh;
+    memset(&gh, 0, sizeof(gh));
+    gh.n_literals = n_literals;
+    gh.enc_lit = enc_lit;
+    gh.enc_tok = enc_tok;
+
+    memset(dst, 0, cap);
+    uint8_t* p = dst + ZXC_BLOCK_HEADER_SIZE;
+    const size_t room = cap - ZXC_BLOCK_HEADER_SIZE;
+    const int hdr = zxc_write_spl_header_and_desc(p, room, &gh, lit_sz, tok_sz);
+    if (hdr < 0 || room - (size_t)hdr < (size_t)lit_sz + tok_sz + ZXC_BLOCK_LIT_SLACK) return 0;
+    p += hdr;
+    if (lit_sz) memcpy(p, lit, lit_sz);
+    p += lit_sz;
+    if (tok_sz) memcpy(p, tok, tok_sz);
+    p += tok_sz + ZXC_BLOCK_LIT_SLACK;
+
+    zxc_block_header_t bh;
+    memset(&bh, 0, sizeof(bh));
+    bh.block_type = ZXC_BLOCK_SPL;
+    bh.comp_size = (uint32_t)(p - dst) - ZXC_BLOCK_HEADER_SIZE;
+    if (zxc_write_block_header(dst, cap, &bh) != ZXC_BLOCK_HEADER_SIZE) return 0;
+    return (size_t)(p - dst);
+}
+
+/*
+ * An entropy-coded literal section is validated even when n_literals = 0
+ * (FORMAT.md Sec 5.2.1 and 5.2.2); a valid table with no literal stays accepted.
+ */
+int test_huffman_section_no_literals(void) {
+    printf("=== TEST: entropy-coded literal section with n_literals = 0 ===\n");
+
+    // Table, then one byte of code bits: 'A' = 0 and 'B' = 1 on one bit each.
+    uint8_t good[ZXC_HUF_TABLE_SIZE + 1] = {0};
+    uint8_t bad[ZXC_HUF_TABLE_SIZE + 1] = {0};
+    uint8_t code_len[ZXC_HUF_NUM_SYMBOLS] = {0};
+    code_len['A'] = 1;
+    code_len['B'] = 1;
+    zxc_huf_pack_lengths(code_len, good);
+    memset(bad, 0xFF, ZXC_HUF_TABLE_SIZE);  // every code length 15, the limit is 11
+
+    const uint8_t raw = ZXC_SECTION_ENCODING_RAW;
+    const uint8_t huf = ZXC_SECTION_ENCODING_HUFFMAN;
+    const uint8_t shared = ZXC_SECTION_ENCODING_HUFFMAN_DICT;
+    const struct {
+        const char* label;
+        uint8_t enc_lit;
+        uint32_t n_literals;
+        const uint8_t* lit;
+        uint32_t lit_sz;
+        uint8_t enc_tok;
+        uint32_t tok_sz;
+        int64_t want;
+    } cases[] = {
+        {"valid table, 1 literal", huf, 1, good, sizeof(good), raw, 0, 1},
+        {"valid table, 0 literals", huf, 0, good, sizeof(good), raw, 0, 0},
+        {"invalid table, 1 literal", huf, 1, bad, sizeof(bad), raw, 0, ZXC_ERROR_CORRUPT_DATA},
+        {"invalid table, 0 literals", huf, 0, bad, sizeof(bad), raw, 0, ZXC_ERROR_CORRUPT_DATA},
+        {"truncated table, 0 literals", huf, 0, good, ZXC_HUF_TABLE_SIZE - 1, raw, 0,
+         ZXC_ERROR_CORRUPT_DATA},
+        {"no table, 0 literals", huf, 0, good, 0, raw, 0, ZXC_ERROR_CORRUPT_DATA},
+        {"shared table, 1 literal", shared, 1, good, 1, raw, 0, ZXC_ERROR_DICT_REQUIRED},
+        {"shared table, 0 literals", shared, 0, good, 1, raw, 0, ZXC_ERROR_DICT_REQUIRED},
+        {"empty shared-table section, 0 literals", shared, 0, good, 0, raw, 0,
+         ZXC_ERROR_DICT_REQUIRED},
+        // The token section did not have the shortcut: no sequence is still refused.
+        {"token section, valid table, 0 sequences", raw, 0, good, 0, huf, sizeof(good),
+         ZXC_ERROR_CORRUPT_DATA},
+    };
+
+    const size_t n = 4096;
+    const size_t fast_cap = (size_t)zxc_decompress_block_bound(n);
+    uint8_t block[ZXC_BLOCK_HEADER_SIZE + ZXC_SPL_HEADER_BINARY_SIZE + ZXC_SPL_DESC_MAX_SIZE +
+                  sizeof(good) + ZXC_BLOCK_LIT_SLACK];
+    uint8_t dict[256];
+    uint8_t* out = (uint8_t*)malloc(fast_cap);
+    zxc_dctx* dctx = zxc_create_dctx();
+    int ok = 0;
+    if (!out || !dctx) {
+        printf("  [FAIL] allocation\n");
+        goto done;
+    }
+    for (size_t i = 0; i < sizeof(dict); i++) dict[i] = (uint8_t)i;
+
+    // Without a dictionary, then with dictionary content and no shared table:
+    // the second one runs the dictionary decoder.
+    for (int with_dict = 0; with_dict < 1 + TEST_HAS_DICT; with_dict++) {
+        if (zxc_dctx_set_dict(dctx, with_dict ? dict : NULL, with_dict ? sizeof(dict) : 0, NULL) !=
+            ZXC_OK) {
+            printf("  [FAIL] configure dict=%d\n", with_dict);
+            goto done;
+        }
+        for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+            const uint8_t* const tok = cases[c].tok_sz ? good : NULL;
+            const size_t sz = forge_spl_sections(block, sizeof(block), cases[c].enc_lit,
+                                                 cases[c].n_literals, cases[c].lit, cases[c].lit_sz,
+                                                 cases[c].enc_tok, tok, cases[c].tok_sz);
+            if (sz == 0) {
+                printf("  [FAIL] %s: block not built\n", cases[c].label);
+                goto done;
+            }
+            // Fast decoder, then the strict one.
+            for (int strict = 0; strict < 2; strict++) {
+                out[0] = 0;
+                const int64_t r = strict ? zxc_decompress_block_safe(dctx, block, sz, out, n)
+                                         : zxc_decompress_block(dctx, block, sz, out, fast_cap);
+                if (r != cases[c].want || (r == 1 && out[0] != 'A')) {
+                    printf("  [FAIL] %s (dict=%d, strict=%d): got %lld, want %lld\n",
+                           cases[c].label, with_dict, strict, (long long)r,
+                           (long long)cases[c].want);
+                    goto done;
+                }
+            }
+        }
+    }
+    printf("  [PASS] sections validated with and without literals\n");
+
+    // Once the shared table is attached, both shared-table sections are valid.
+    for (int n_lit = 0; n_lit < 2 * TEST_HAS_DICT; n_lit++) {
+        const size_t sz = forge_spl_sections(block, sizeof(block), shared, (uint32_t)n_lit,
+                                             good + ZXC_HUF_TABLE_SIZE, 1, raw, NULL, 0);
+        out[0] = 0;
+        const int64_t r = zxc_dctx_set_dict(dctx, dict, sizeof(dict), good) == ZXC_OK
+                              ? zxc_decompress_block(dctx, block, sz, out, fast_cap)
+                              : ZXC_ERROR_BAD_PARAM;
+        if (r != n_lit || (r == 1 && out[0] != 'A')) {
+            printf("  [FAIL] shared table attached, %d literal(s): got %lld\n", n_lit,
+                   (long long)r);
+            goto done;
+        }
+        printf("  [PASS] shared table attached, %d literal(s) accepted\n", n_lit);
+    }
+    printf("PASS\n\n");
+    ok = 1;
+
+done:
+    zxc_free_dctx(dctx);
+    free(out);
+    return ok;
+}

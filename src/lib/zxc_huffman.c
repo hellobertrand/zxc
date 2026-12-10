@@ -2186,7 +2186,8 @@ static ZXC_ALWAYS_INLINE void zxc_pivco_emit_leaf_pair(uint8_t* RESTRICT out, co
 static int zxc_pivco_decode_core(const uint8_t* RESTRICT payload, const size_t payload_size,
                                  uint8_t* RESTRICT dst, const size_t n,
                                  const zxc_pivco_tree_t* RESTRICT t, uint8_t* RESTRICT scratch) {
-    if (UNLIKELY(n == 0)) return ZXC_ERROR_CORRUPT_DATA;
+    // No symbol means no run to read; the caller has validated the table.
+    if (UNLIKELY(n == 0)) return ZXC_OK;
 
     // Pass 1, in wire order: node counts from the partition bits, and where
     // each depth's runs start. Leaf-pair children (emitted by their parent) and
