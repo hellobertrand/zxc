@@ -535,8 +535,8 @@ ZXC_EXPORT int64_t zxc_decompress_block_safe(zxc_dctx* dctx, const void* src, co
  * Counts the working buffers, hash tables and padding. Level >= 6 adds the
  * optimal-parser scratch (~8.125 x the block size). A dictionary carves the
  * buffers for [dict | block] and adds its copy and the seeded-table snapshot
- * (~160 KB + 3 x @p dict_size). Replacing a dictionary briefly holds two
- * copies, not counted.
+ * (~160 KB + 3 x @p dict_size, plus up to 256 KB + 4 x @p dict_size at
+ * level >= 6). Replacing a dictionary briefly holds two copies, not counted.
  *
  * @param[in] src_size  Block size: @ref ZXC_C_BLOCK_SIZE for zxc_compress_cctx();
  *                      the larger of it and the largest input for

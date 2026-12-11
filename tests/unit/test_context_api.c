@@ -909,17 +909,19 @@ int test_estimate_cctx_memory(void) {
     }
     printf("  [PASS] 16 KiB dict at 4 KiB blocks: %zu bytes (%zu without)\n", d16k, base);
 
-    /* 4. Same carve: 4 bytes per dictionary byte (copy + snapshot). */
+    /* 4. Same carve: 4 bytes per dictionary byte (copy + snapshot), 8 with the
+     * long chains of levels 6-7. */
     for (size_t j = 0; j < sizeof(k_levels) / sizeof(k_levels[0]); j++) {
         const size_t a = zxc_estimate_cctx_memory(4096, k_levels[j], 16000);
         const size_t b = zxc_estimate_cctx_memory(4096, k_levels[j], 16384);
-        if (a == 0 || b - a != 4 * 384) {
-            printf("  [FAIL] level %d: 16000 -> 16384 dict adds %zu, want %d\n", k_levels[j], b - a,
-                   4 * 384);
+        const size_t want = (k_levels[j] >= 6 ? 8 : 4) * 384;
+        if (a == 0 || b - a != want) {
+            printf("  [FAIL] level %d: 16000 -> 16384 dict adds %zu, want %zu\n", k_levels[j],
+                   b - a, want);
             return 0;
         }
     }
-    printf("  [PASS] 4 bytes per dictionary byte at a fixed carve\n");
+    printf("  [PASS] 4 bytes per dictionary byte at a fixed carve, 8 at levels 6-7\n");
 
     /* 5. Monotonic. */
     const size_t d4k = zxc_estimate_cctx_memory(4096, 3, 4096);

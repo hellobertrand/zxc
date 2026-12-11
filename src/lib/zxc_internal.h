@@ -2194,6 +2194,13 @@ typedef struct zxc_dict_snap_s {
     uint8_t* tables;      /**< Copy mode: hash_table then hash_tags. List mode: slots,
                                positions (16-bit each) then tags. */
     uint8_t* dict;        /**< Copy of the dictionary, to recognise it. */
+    // Long chains of the optimal parser (levels 6-7), kept in opt_long between blocks.
+    uint16_t* long_heads;   /**< Per chain, 2^long_cap_bits head positions; NULL below level 6. */
+    uint16_t* long_chain;   /**< Per chain, links over [0, capacity). */
+    uint32_t long_cap_bits; /**< log2 of the entries of one long_heads table. */
+    uint32_t long_bits;     /**< Head bits the long chains were hashed with. */
+    uint32_t long_epoch;    /**< opt_long_epoch while opt_long holds them alone; 0 = not. */
+    int long_valid;         /**< 1 when long_heads and long_chain hold a snapshot. */
 } zxc_dict_snap_t;
 
 /** @brief Most live slots in list mode; more use copy mode. */
@@ -2203,7 +2210,7 @@ typedef struct zxc_dict_snap_s {
 #define ZXC_DICT_SNAP_TABLES_SIZE (ZXC_LZ_HASH_SIZE * (sizeof(uint32_t) + sizeof(uint8_t)))
 
 /** @brief Snapshot bytes zxc_cctx_init allocates for @p dict_size (0 = none). */
-size_t zxc_dict_snap_size(size_t dict_size);
+size_t zxc_dict_snap_size(size_t dict_size, size_t chunk_size, int level);
 
 /**
  * @brief Initialises a ZXC compression / decompression context in place.

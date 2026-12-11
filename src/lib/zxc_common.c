@@ -313,16 +313,25 @@ int zxc_cctx_init_in_workspace(zxc_cctx_t* RESTRICT ctx, void* RESTRICT workspac
 
 #define ZXC_DICT_SNAP_HDR_SIZE ((sizeof(zxc_dict_snap_t) + 7) & ~(size_t)7)
 
-size_t zxc_dict_snap_size(const size_t dict_size) {
+/** @brief Entries of one long_heads table of the snapshot, 0 below level 6. */
+static size_t zxc_dict_snap_long_heads(const size_t chunk_size, const int level) {
+    if (level < ZXC_LEVEL_DENSITY) return 0;
+    return (size_t)1 << ZXC_OPT_LONG_HEAD_BITS(zxc_log2_u32((uint32_t)chunk_size));
+}
+
+size_t zxc_dict_snap_size(const size_t dict_size, const size_t chunk_size, const int level) {
     // List positions are 16-bit.
     if (dict_size < ZXC_LZ_MIN_MATCH_LEN || dict_size > ZXC_DICT_SIZE_MAX) return 0;
+    const size_t n_long = zxc_dict_snap_long_heads(chunk_size, level);
+    const size_t long_sz = n_long ? 2 * (n_long + dict_size) * sizeof(uint16_t) : 0;
     return ZXC_DICT_SNAP_HDR_SIZE + ZXC_DICT_SNAP_TABLES_SIZE + dict_size * sizeof(uint16_t) +
-           dict_size;
+           long_sz + dict_size;
 }
 
 /** @brief Empty snapshot for dictionaries up to @p dict_size bytes, or NULL. */
-static zxc_dict_snap_t* zxc_dict_snap_create(const size_t dict_size) {
-    const size_t total = zxc_dict_snap_size(dict_size);
+static zxc_dict_snap_t* zxc_dict_snap_create(const size_t dict_size, const size_t chunk_size,
+                                             const int level) {
+    const size_t total = zxc_dict_snap_size(dict_size, chunk_size, level);
     if (total == 0) return NULL;
     uint8_t* const mem = (uint8_t*)ZXC_MALLOC(total);
     if (UNLIKELY(!mem)) return NULL;  // LCOV_EXCL_LINE
@@ -331,7 +340,15 @@ static zxc_dict_snap_t* zxc_dict_snap_create(const size_t dict_size) {
     snap->capacity = dict_size;
     snap->tables = mem + ZXC_DICT_SNAP_HDR_SIZE;
     snap->chain = (uint16_t*)(snap->tables + ZXC_DICT_SNAP_TABLES_SIZE);
-    snap->dict = (uint8_t*)(snap->chain + dict_size);
+    uint16_t* end = snap->chain + dict_size;
+    const size_t n_long = zxc_dict_snap_long_heads(chunk_size, level);
+    if (n_long) {
+        snap->long_cap_bits = zxc_log2_u32((uint32_t)n_long);
+        snap->long_heads = end;
+        snap->long_chain = end + 2 * n_long;
+        end = snap->long_chain + 2 * dict_size;
+    }
+    snap->dict = (uint8_t*)end;
     return snap;
 }
 
@@ -371,7 +388,7 @@ int zxc_cctx_init(zxc_cctx_t* RESTRICT ctx, const size_t chunk_size, const int m
     // Library-owned buffer: record the allocation so zxc_cctx_free frees it.
     ctx->memory_block = mem;
     // Allocated with the workspace, so that blocks never allocate.
-    if (mode == 1) ctx->dict_snap = zxc_dict_snap_create(dict_size);
+    if (mode == 1) ctx->dict_snap = zxc_dict_snap_create(dict_size, chunk_size, level);
     return ZXC_OK;
 }
 
@@ -1118,7 +1135,7 @@ size_t zxc_estimate_cctx_memory(const size_t src_size, const int level, const si
     const size_t chunk_size =
         dict_size > 0 ? zxc_block_size_ceil(dict_size + block_size) : block_size;
     const size_t workspace = zxc_cctx_compute_workspace_size(chunk_size, 1, level, dict_size);
-    const size_t extra = dict_size + zxc_dict_snap_size(dict_size);
+    const size_t extra = dict_size + zxc_dict_snap_size(dict_size, chunk_size, level);
     if (UNLIKELY(workspace == 0 || workspace > SIZE_MAX - extra)) return 0;  // LCOV_EXCL_LINE
     return workspace + extra;
 }
