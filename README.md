@@ -20,12 +20,12 @@ The ZXC format is fully specified in [FORMAT.md](docs/FORMAT.md) and guarded by 
 
 | Machine | `-1` vs `lz4 --fast` | `-3` vs `lz4` | `-6` vs `lz4hc -9` | `-7` vs `zstd -1` |
 | :--- | ---: | ---: | ---: | ---: |
-| Apple M3 | **2.39x** | **2.24x** | **1.69x** | **3.28x** |
-| Axion (Neoverse-V2) | **1.84x** | **1.54x** | **1.26x** | **2.18x** |
-| EPYC 9B45 (Zen 5) | **1.86x** | **1.50x** | **1.10x** | **2.53x** |
-| EPYC 7B13 (Zen 3) | **1.61x** | **1.27x** | **1.07x** | **2.36x** |
+| Apple M3 | **2.35x** | **2.28x** | **1.68x** | **3.28x** |
+| Axion (Neoverse-V2) | **1.83x** | **1.56x** | **1.26x** | **2.18x** |
+| EPYC 9B45 (Zen 5) | **1.86x** | **1.54x** | **1.13x** | **2.52x** |
+| EPYC 7B13 (Zen 3) | **1.60x** | **1.30x** | **1.08x** | **2.32x** |
 
-ZXC also compresses smaller in each pairing: 61.76 % vs 61.90 %, 46.08 % vs 47.32 %, 36.20 % vs
+ZXC also compresses smaller in each pairing: 61.76 % vs 61.90 %, 46.20 % vs 47.32 %, 36.20 % vs
 36.75 % and 33.06 % vs 34.53 % of the original size.
 
 <p align="center">
@@ -50,63 +50,63 @@ Apple M3 (ARM64)
 
 | Codec | Compression | Decompression | Ratio |
 | :--- | ---: | ---: | ---: |
-| **zxc 1.1.0 -1** | 1068 MB/s | **14905 MB/s** | **61.76 %** |
-| **zxc 1.1.0 -2** | 679 MB/s | **12651 MB/s** | **53.86 %** |
-| **zxc 1.1.0 -3** | 369 MB/s | **11041 MB/s** | **46.08 %** |
-| **zxc 1.1.0 -4** | 307 MB/s | **10192 MB/s** | **42.14 %** |
-| **zxc 1.1.0 -5** | 186 MB/s | **9391 MB/s** | **40.14 %** |
-| **zxc 1.1.0 -6** | 23.1 MB/s | **7825 MB/s** | **36.20 %** |
-| **zxc 1.1.0 -7** | 17.2 MB/s | **5866 MB/s** | **33.06 %** |
-| zxc 1.1.0 -3 `--favor-encode-speed` | 430 MB/s | 9424 MB/s | 46.09 % |
-| zxc 1.1.0 -4 `--favor-encode-speed` | 360 MB/s | 8891 MB/s | 42.02 % |
-| zxc 1.1.0 -5 `--favor-encode-speed` | 243 MB/s | 8577 MB/s | 40.14 % |
-| zxc 1.1.0 -6 `--favor-encode-speed` | 33.9 MB/s | 7731 MB/s | 36.42 % |
-| zxc 1.1.0 -7 `--favor-encode-speed` | 26.8 MB/s | 5822 MB/s | 33.19 % |
-| zxc 1.1.0 -3 `--favor-decode-speed` | 351 MB/s | 12151 MB/s | 47.29 % |
-| zxc 1.1.0 -4 `--favor-decode-speed` | 293 MB/s | 11605 MB/s | 43.64 % |
-| zxc 1.1.0 -5 `--favor-decode-speed` | 181 MB/s | 11147 MB/s | 41.89 % |
-| zxc 1.1.0 -6 `--favor-decode-speed` | 23.3 MB/s | 9658 MB/s | 38.22 % |
-| zxc 1.1.0 -7 `--favor-decode-speed` | 17.4 MB/s | 6677 MB/s | 34.70 % |
-| lz4 1.11.0 --fast -17 | 1468 MB/s | 6237 MB/s | 61.90 % |
-| lz4 1.11.0 | 873 MB/s | 4927 MB/s | 47.32 % |
-| lz4hc 1.11.0 -9 | 51.8 MB/s | 4634 MB/s | 36.75 % |
-| lzav 7.2 -1 | 779 MB/s | 4278 MB/s | 39.23 % |
-| snappy 1.3.1 | 722 MB/s | 3427 MB/s | 47.85 % |
-| zstd 1.6.0 --fast --1 | 805 MB/s | 2330 MB/s | 41.01 % |
-| zstd 1.6.0 -1 | 715 MB/s | 1789 MB/s | 34.53 % |
-| zstd 1.6.0 -3 | 441 MB/s | 1624 MB/s | 31.20 % |
-| zlib 1.4 -1 | 166 MB/s | 450 MB/s | 36.45 % |
+| **zxc 1.1.0 -1** | 1035 MB/s | **14673 MB/s** | **61.76 %** |
+| **zxc 1.1.0 -2** | 682 MB/s | **12438 MB/s** | **53.86 %** |
+| **zxc 1.1.0 -3** | 372 MB/s | **11234 MB/s** | **46.20 %** |
+| **zxc 1.1.0 -4** | 308 MB/s | **10171 MB/s** | **42.14 %** |
+| **zxc 1.1.0 -5** | 193 MB/s | **9330 MB/s** | **40.00 %** |
+| **zxc 1.1.0 -6** | 23.2 MB/s | **7803 MB/s** | **36.20 %** |
+| **zxc 1.1.0 -7** | 17.4 MB/s | **5871 MB/s** | **33.06 %** |
+| zxc 1.1.0 -3 `--favor-encode-speed` | 434 MB/s | 9580 MB/s | 46.22 % |
+| zxc 1.1.0 -4 `--favor-encode-speed` | 363 MB/s | 8848 MB/s | 42.02 % |
+| zxc 1.1.0 -5 `--favor-encode-speed` | 271 MB/s | 8468 MB/s | 40.09 % |
+| zxc 1.1.0 -6 `--favor-encode-speed` | 34.2 MB/s | 7697 MB/s | 36.42 % |
+| zxc 1.1.0 -7 `--favor-encode-speed` | 26.8 MB/s | 5813 MB/s | 33.19 % |
+| zxc 1.1.0 -3 `--favor-decode-speed` | 354 MB/s | 12461 MB/s | 47.41 % |
+| zxc 1.1.0 -4 `--favor-decode-speed` | 293 MB/s | 11596 MB/s | 43.64 % |
+| zxc 1.1.0 -5 `--favor-decode-speed` | 187 MB/s | 11128 MB/s | 41.75 % |
+| zxc 1.1.0 -6 `--favor-decode-speed` | 23.3 MB/s | 9637 MB/s | 38.22 % |
+| zxc 1.1.0 -7 `--favor-decode-speed` | 17.1 MB/s | 6685 MB/s | 34.70 % |
+| lz4 1.11.0 --fast -17 | 1473 MB/s | 6240 MB/s | 61.90 % |
+| lz4 1.11.0 | 874 MB/s | 4938 MB/s | 47.32 % |
+| lz4hc 1.11.0 -9 | 52.0 MB/s | 4632 MB/s | 36.75 % |
+| lzav 7.2 -1 | 773 MB/s | 4269 MB/s | 39.23 % |
+| snappy 1.3.1 | 722 MB/s | 3425 MB/s | 47.85 % |
+| zstd 1.6.0 --fast --1 | 804 MB/s | 2358 MB/s | 41.01 % |
+| zstd 1.6.0 -1 | 716 MB/s | 1792 MB/s | 34.53 % |
+| zstd 1.6.0 -3 | 440 MB/s | 1606 MB/s | 31.20 % |
+| zlib 1.4 -1 | 165 MB/s | 449 MB/s | 36.45 % |
 
 <details>
 <summary>Google Axion (Neoverse-V2, ARM64)</summary>
 
 | Codec | Compression | Decompression | Ratio |
 | :--- | ---: | ---: | ---: |
-| **zxc 1.1.0 -1** | 952 MB/s | **9532 MB/s** | **61.76 %** |
-| **zxc 1.1.0 -2** | 624 MB/s | **7840 MB/s** | **53.86 %** |
-| **zxc 1.1.0 -3** | 318 MB/s | **6619 MB/s** | **46.08 %** |
-| **zxc 1.1.0 -4** | 242 MB/s | **6027 MB/s** | **42.14 %** |
-| **zxc 1.1.0 -5** | 154 MB/s | **5698 MB/s** | **40.14 %** |
-| **zxc 1.1.0 -6** | 18.4 MB/s | **4918 MB/s** | **36.20 %** |
-| **zxc 1.1.0 -7** | 14.9 MB/s | **3667 MB/s** | **33.06 %** |
-| zxc 1.1.0 -3 `--favor-encode-speed` | 373 MB/s | 6065 MB/s | 46.09 % |
-| zxc 1.1.0 -4 `--favor-encode-speed` | 286 MB/s | 5605 MB/s | 42.02 % |
-| zxc 1.1.0 -5 `--favor-encode-speed` | 195 MB/s | 5460 MB/s | 40.14 % |
-| zxc 1.1.0 -6 `--favor-encode-speed` | 27.6 MB/s | 4856 MB/s | 36.42 % |
-| zxc 1.1.0 -7 `--favor-encode-speed` | 22.0 MB/s | 3643 MB/s | 33.19 % |
-| zxc 1.1.0 -3 `--favor-decode-speed` | 305 MB/s | 6884 MB/s | 47.29 % |
-| zxc 1.1.0 -4 `--favor-decode-speed` | 233 MB/s | 6335 MB/s | 43.64 % |
-| zxc 1.1.0 -5 `--favor-decode-speed` | 150 MB/s | 6152 MB/s | 41.89 % |
-| zxc 1.1.0 -6 `--favor-decode-speed` | 19.3 MB/s | 5411 MB/s | 38.22 % |
-| zxc 1.1.0 -7 `--favor-decode-speed` | 14.8 MB/s | 3850 MB/s | 34.70 % |
-| lz4 1.11.0 --fast -17 | 1298 MB/s | 5193 MB/s | 61.90 % |
-| lz4 1.11.0 | 749 MB/s | 4311 MB/s | 47.32 % |
-| lz4hc 1.11.0 -9 | 42.7 MB/s | 3893 MB/s | 36.75 % |
-| lzav 7.2 -1 | 645 MB/s | 2949 MB/s | 39.23 % |
-| snappy 1.3.1 | 567 MB/s | 2294 MB/s | 47.85 % |
-| zstd 1.6.0 --fast --1 | 629 MB/s | 2320 MB/s | 41.01 % |
-| zstd 1.6.0 -1 | 554 MB/s | 1680 MB/s | 34.53 % |
-| zstd 1.6.0 -3 | 340 MB/s | 1546 MB/s | 31.20 % |
+| **zxc 1.1.0 -1** | 936 MB/s | **9446 MB/s** | **61.76 %** |
+| **zxc 1.1.0 -2** | 625 MB/s | **7810 MB/s** | **53.86 %** |
+| **zxc 1.1.0 -3** | 320 MB/s | **6705 MB/s** | **46.20 %** |
+| **zxc 1.1.0 -4** | 242 MB/s | **6024 MB/s** | **42.14 %** |
+| **zxc 1.1.0 -5** | 159 MB/s | **5698 MB/s** | **40.00 %** |
+| **zxc 1.1.0 -6** | 19.0 MB/s | **4918 MB/s** | **36.20 %** |
+| **zxc 1.1.0 -7** | 14.9 MB/s | **3671 MB/s** | **33.06 %** |
+| zxc 1.1.0 -3 `--favor-encode-speed` | 376 MB/s | 6159 MB/s | 46.22 % |
+| zxc 1.1.0 -4 `--favor-encode-speed` | 286 MB/s | 5606 MB/s | 42.02 % |
+| zxc 1.1.0 -5 `--favor-encode-speed` | 216 MB/s | 5512 MB/s | 40.09 % |
+| zxc 1.1.0 -6 `--favor-encode-speed` | 27.6 MB/s | 4867 MB/s | 36.42 % |
+| zxc 1.1.0 -7 `--favor-encode-speed` | 22.0 MB/s | 3637 MB/s | 33.19 % |
+| zxc 1.1.0 -3 `--favor-decode-speed` | 306 MB/s | 6955 MB/s | 47.41 % |
+| zxc 1.1.0 -4 `--favor-decode-speed` | 233 MB/s | 6321 MB/s | 43.64 % |
+| zxc 1.1.0 -5 `--favor-decode-speed` | 155 MB/s | 6146 MB/s | 41.75 % |
+| zxc 1.1.0 -6 `--favor-decode-speed` | 19.2 MB/s | 5387 MB/s | 38.22 % |
+| zxc 1.1.0 -7 `--favor-decode-speed` | 14.8 MB/s | 3846 MB/s | 34.70 % |
+| lz4 1.11.0 --fast -17 | 1301 MB/s | 5173 MB/s | 61.90 % |
+| lz4 1.11.0 | 749 MB/s | 4306 MB/s | 47.32 % |
+| lz4hc 1.11.0 -9 | 42.7 MB/s | 3890 MB/s | 36.75 % |
+| lzav 7.2 -1 | 646 MB/s | 2950 MB/s | 39.23 % |
+| snappy 1.3.1 | 567 MB/s | 2293 MB/s | 47.85 % |
+| zstd 1.6.0 --fast --1 | 629 MB/s | 2323 MB/s | 41.01 % |
+| zstd 1.6.0 -1 | 558 MB/s | 1681 MB/s | 34.53 % |
+| zstd 1.6.0 -3 | 343 MB/s | 1547 MB/s | 31.20 % |
 | zlib 1.4 -1 | 115 MB/s | 389 MB/s | 36.45 % |
 
 </details>
@@ -116,32 +116,32 @@ Apple M3 (ARM64)
 
 | Codec | Compression | Decompression | Ratio |
 | :--- | ---: | ---: | ---: |
-| **zxc 1.1.0 -1** | 958 MB/s | **11275 MB/s** | **61.76 %** |
-| **zxc 1.1.0 -2** | 638 MB/s | **10070 MB/s** | **53.86 %** |
-| **zxc 1.1.0 -3** | 327 MB/s | **8190 MB/s** | **46.08 %** |
-| **zxc 1.1.0 -4** | 252 MB/s | **7400 MB/s** | **42.14 %** |
-| **zxc 1.1.0 -5** | 176 MB/s | **6863 MB/s** | **40.14 %** |
-| **zxc 1.1.0 -6** | 19.5 MB/s | **5797 MB/s** | **36.20 %** |
-| **zxc 1.1.0 -7** | 15.2 MB/s | **4759 MB/s** | **33.06 %** |
-| zxc 1.1.0 -3 `--favor-encode-speed` | 384 MB/s | 6849 MB/s | 46.09 % |
-| zxc 1.1.0 -4 `--favor-encode-speed` | 308 MB/s | 6337 MB/s | 42.02 % |
-| zxc 1.1.0 -5 `--favor-encode-speed` | 208 MB/s | 6140 MB/s | 40.14 % |
-| zxc 1.1.0 -6 `--favor-encode-speed` | 27.4 MB/s | 5699 MB/s | 36.42 % |
-| zxc 1.1.0 -7 `--favor-encode-speed` | 22.1 MB/s | 4691 MB/s | 33.19 % |
-| zxc 1.1.0 -3 `--favor-decode-speed` | 313 MB/s | 9210 MB/s | 47.29 % |
-| zxc 1.1.0 -4 `--favor-decode-speed` | 243 MB/s | 8654 MB/s | 43.64 % |
-| zxc 1.1.0 -5 `--favor-decode-speed` | 171 MB/s | 8509 MB/s | 41.89 % |
-| zxc 1.1.0 -6 `--favor-decode-speed` | 19.5 MB/s | 7517 MB/s | 38.22 % |
-| zxc 1.1.0 -7 `--favor-decode-speed` | 15.3 MB/s | 5814 MB/s | 34.70 % |
-| lz4 1.11.0 --fast -17 | 1346 MB/s | 6065 MB/s | 61.90 % |
-| lz4 1.11.0 | 822 MB/s | 5451 MB/s | 47.32 % |
-| lz4hc 1.11.0 -9 | 43.0 MB/s | 5266 MB/s | 36.75 % |
-| lzav 7.2 -1 | 715 MB/s | 3715 MB/s | 39.23 % |
-| snappy 1.3.1 | 577 MB/s | 2444 MB/s | 47.89 % |
-| zstd 1.6.0 --fast --1 | 668 MB/s | 2427 MB/s | 41.01 % |
-| zstd 1.6.0 -1 | 608 MB/s | 1882 MB/s | 34.53 % |
-| zstd 1.6.0 -3 | 371 MB/s | 1713 MB/s | 31.20 % |
-| zlib 1.4 -1 | 137 MB/s | 401 MB/s | 36.45 % |
+| **zxc 1.1.0 -1** | 957 MB/s | **11331 MB/s** | **61.76 %** |
+| **zxc 1.1.0 -2** | 638 MB/s | **10024 MB/s** | **53.86 %** |
+| **zxc 1.1.0 -3** | 329 MB/s | **8383 MB/s** | **46.20 %** |
+| **zxc 1.1.0 -4** | 256 MB/s | **7512 MB/s** | **42.14 %** |
+| **zxc 1.1.0 -5** | 188 MB/s | **6938 MB/s** | **40.00 %** |
+| **zxc 1.1.0 -6** | 20.3 MB/s | **5913 MB/s** | **36.20 %** |
+| **zxc 1.1.0 -7** | 15.7 MB/s | **4768 MB/s** | **33.06 %** |
+| zxc 1.1.0 -3 `--favor-encode-speed` | 382 MB/s | 7001 MB/s | 46.22 % |
+| zxc 1.1.0 -4 `--favor-encode-speed` | 308 MB/s | 6438 MB/s | 42.02 % |
+| zxc 1.1.0 -5 `--favor-encode-speed` | 229 MB/s | 6192 MB/s | 40.09 % |
+| zxc 1.1.0 -6 `--favor-encode-speed` | 28.6 MB/s | 5833 MB/s | 36.42 % |
+| zxc 1.1.0 -7 `--favor-encode-speed` | 22.9 MB/s | 4712 MB/s | 33.19 % |
+| zxc 1.1.0 -3 `--favor-decode-speed` | 315 MB/s | 9413 MB/s | 47.41 % |
+| zxc 1.1.0 -4 `--favor-decode-speed` | 247 MB/s | 8723 MB/s | 43.64 % |
+| zxc 1.1.0 -5 `--favor-decode-speed` | 182 MB/s | 8560 MB/s | 41.75 % |
+| zxc 1.1.0 -6 `--favor-decode-speed` | 20.2 MB/s | 7601 MB/s | 38.22 % |
+| zxc 1.1.0 -7 `--favor-decode-speed` | 15.7 MB/s | 5826 MB/s | 34.70 % |
+| lz4 1.11.0 --fast -17 | 1331 MB/s | 6085 MB/s | 61.90 % |
+| lz4 1.11.0 | 805 MB/s | 5444 MB/s | 47.32 % |
+| lz4hc 1.11.0 -9 | 42.8 MB/s | 5252 MB/s | 36.75 % |
+| lzav 7.2 -1 | 722 MB/s | 3660 MB/s | 39.23 % |
+| snappy 1.3.1 | 574 MB/s | 2438 MB/s | 47.89 % |
+| zstd 1.6.0 --fast --1 | 669 MB/s | 2432 MB/s | 41.01 % |
+| zstd 1.6.0 -1 | 607 MB/s | 1890 MB/s | 34.53 % |
+| zstd 1.6.0 -3 | 370 MB/s | 1719 MB/s | 31.20 % |
+| zlib 1.4 -1 | 137 MB/s | 399 MB/s | 36.45 % |
 
 </details>
 
@@ -150,32 +150,32 @@ Apple M3 (ARM64)
 
 | Codec | Compression | Decompression | Ratio |
 | :--- | ---: | ---: | ---: |
-| **zxc 1.1.0 -1** | 795 MB/s | **7965 MB/s** | **61.76 %** |
-| **zxc 1.1.0 -2** | 533 MB/s | **6632 MB/s** | **53.86 %** |
-| **zxc 1.1.0 -3** | 265 MB/s | **5189 MB/s** | **46.08 %** |
-| **zxc 1.1.0 -4** | 206 MB/s | **4817 MB/s** | **42.14 %** |
-| **zxc 1.1.0 -5** | 140 MB/s | **4770 MB/s** | **40.14 %** |
-| **zxc 1.1.0 -6** | 13.6 MB/s | **4211 MB/s** | **36.20 %** |
-| **zxc 1.1.0 -7** | 11.0 MB/s | **3218 MB/s** | **33.06 %** |
-| zxc 1.1.0 -3 `--favor-encode-speed` | 311 MB/s | 4780 MB/s | 46.09 % |
-| zxc 1.1.0 -4 `--favor-encode-speed` | 242 MB/s | 4473 MB/s | 42.02 % |
-| zxc 1.1.0 -5 `--favor-encode-speed` | 168 MB/s | 4524 MB/s | 40.14 % |
-| zxc 1.1.0 -6 `--favor-encode-speed` | 19.1 MB/s | 4149 MB/s | 36.42 % |
-| zxc 1.1.0 -7 `--favor-encode-speed` | 15.6 MB/s | 3174 MB/s | 33.19 % |
-| zxc 1.1.0 -3 `--favor-decode-speed` | 254 MB/s | 5296 MB/s | 47.29 % |
-| zxc 1.1.0 -4 `--favor-decode-speed` | 199 MB/s | 4955 MB/s | 43.64 % |
-| zxc 1.1.0 -5 `--favor-decode-speed` | 137 MB/s | 5022 MB/s | 41.89 % |
-| zxc 1.1.0 -6 `--favor-decode-speed` | 13.8 MB/s | 4566 MB/s | 38.22 % |
-| zxc 1.1.0 -7 `--favor-decode-speed` | 11.0 MB/s | 3367 MB/s | 34.70 % |
-| lz4 1.11.0 --fast -17 | 1142 MB/s | 4943 MB/s | 61.90 % |
-| lz4 1.11.0 | 670 MB/s | 4086 MB/s | 47.32 % |
-| lz4hc 1.11.0 -9 | 35.1 MB/s | 3930 MB/s | 36.75 % |
-| lzav 7.2 -1 | 516 MB/s | 3002 MB/s | 39.23 % |
-| snappy 1.3.1 | 504 MB/s | 1817 MB/s | 47.89 % |
-| zstd 1.6.0 --fast --1 | 483 MB/s | 1846 MB/s | 41.01 % |
-| zstd 1.6.0 -1 | 442 MB/s | 1363 MB/s | 34.53 % |
-| zstd 1.6.0 -3 | 234 MB/s | 1240 MB/s | 31.20 % |
-| zlib 1.4 -1 | 105 MB/s | 353 MB/s | 36.45 % |
+| **zxc 1.1.0 -1** | 797 MB/s | **7941 MB/s** | **61.76 %** |
+| **zxc 1.1.0 -2** | 534 MB/s | **6656 MB/s** | **53.86 %** |
+| **zxc 1.1.0 -3** | 263 MB/s | **5332 MB/s** | **46.20 %** |
+| **zxc 1.1.0 -4** | 207 MB/s | **4877 MB/s** | **42.14 %** |
+| **zxc 1.1.0 -5** | 147 MB/s | **4839 MB/s** | **40.00 %** |
+| **zxc 1.1.0 -6** | 13.5 MB/s | **4271 MB/s** | **36.20 %** |
+| **zxc 1.1.0 -7** | 11.0 MB/s | **3185 MB/s** | **33.06 %** |
+| zxc 1.1.0 -3 `--favor-encode-speed` | 313 MB/s | 4895 MB/s | 46.22 % |
+| zxc 1.1.0 -4 `--favor-encode-speed` | 242 MB/s | 4537 MB/s | 42.02 % |
+| zxc 1.1.0 -5 `--favor-encode-speed` | 188 MB/s | 4545 MB/s | 40.09 % |
+| zxc 1.1.0 -6 `--favor-encode-speed` | 18.9 MB/s | 4198 MB/s | 36.42 % |
+| zxc 1.1.0 -7 `--favor-encode-speed` | 15.6 MB/s | 3162 MB/s | 33.19 % |
+| zxc 1.1.0 -3 `--favor-decode-speed` | 256 MB/s | 5458 MB/s | 47.41 % |
+| zxc 1.1.0 -4 `--favor-decode-speed` | 199 MB/s | 5026 MB/s | 43.64 % |
+| zxc 1.1.0 -5 `--favor-decode-speed` | 144 MB/s | 5115 MB/s | 41.75 % |
+| zxc 1.1.0 -6 `--favor-decode-speed` | 13.8 MB/s | 4641 MB/s | 38.22 % |
+| zxc 1.1.0 -7 `--favor-decode-speed` | 11.0 MB/s | 3351 MB/s | 34.70 % |
+| lz4 1.11.0 --fast -17 | 1148 MB/s | 4962 MB/s | 61.90 % |
+| lz4 1.11.0 | 673 MB/s | 4102 MB/s | 47.32 % |
+| lz4hc 1.11.0 -9 | 35.3 MB/s | 3941 MB/s | 36.75 % |
+| lzav 7.2 -1 | 513 MB/s | 3011 MB/s | 39.23 % |
+| snappy 1.3.1 | 507 MB/s | 1832 MB/s | 47.89 % |
+| zstd 1.6.0 --fast --1 | 485 MB/s | 1852 MB/s | 41.01 % |
+| zstd 1.6.0 -1 | 445 MB/s | 1371 MB/s | 34.53 % |
+| zstd 1.6.0 -3 | 233 MB/s | 1248 MB/s | 31.20 % |
+| zlib 1.4 -1 | 106 MB/s | 355 MB/s | 36.45 % |
 
 </details>
 
@@ -189,7 +189,7 @@ Apple M3 (ARM64)
 >
 > - **Below 0.4–0.6 GB/s the ratio decides**, and `zstd -3` is ahead.
 > - **From there on, a ZXC level delivers the most data**: -7 up to 1.1–1.9 GB/s, then the faster levels in turn. No LZ4 or LZ4HC level is ever above the ZXC curve.
-> - **Compression stops paying** once one decoding thread is slower than the link: past 8.0–14.9 GB/s for `zxc -1`, 4.9–6.2 GB/s for LZ4.
+> - **Compression stops paying** once one decoding thread is slower than the link: past 7.9–14.7 GB/s for `zxc -1`, 5.0–6.2 GB/s for LZ4.
 
 ## Features
 
@@ -415,8 +415,8 @@ Blocks are powers of two from 4 KB to 2 MB. The default, **512 KB**, favours rat
 
 | Block Size | cctx memory | dctx memory | Ratio (level -3) | Decompression gain vs 256 KB |
 |:----------:|:-----------:|:-----------:|:----------------:|:----------------------------:|
-| 256 KB | ~1.04 MB | ~514 KB | 46.75% | — |
-| 512 KB *(default)* | ~1.79 MB | ~1.0 MB | 46.08% *(−0.67 pp)* | +1% to +8% depending on CPU |
+| 256 KB | ~1.04 MB | ~514 KB | 46.86% | — |
+| 512 KB *(default)* | ~1.79 MB | ~1.0 MB | 46.20% *(−0.66 pp)* | +1% to +8% depending on CPU |
 
 ```bash
 # CLI — fall back to 256 KB blocks (e.g. embedded / streaming)
