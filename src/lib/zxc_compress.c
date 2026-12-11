@@ -2664,6 +2664,10 @@ static int zxc_spl_parse(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, 
 static size_t zxc_spl_huf_floor_j(const uint32_t* RESTRICT freq, const uint8_t* RESTRICT code_len,
                                   const size_t n, const int level) {
     uint64_t bits = 0;
+#if defined(_KERNEL_MODE) && defined(_MSC_VER) && !defined(__clang__)
+// Kernel images must carry no AVX.
+#pragma loop(no_vector)
+#endif
     for (int k = 0; k < ZXC_HUF_NUM_SYMBOLS; k++) bits += (uint64_t)freq[k] * code_len[k];
     return (size_t)ZXC_HUF_TABLE_SIZE + (size_t)((bits + CHAR_BIT - 1) / CHAR_BIT) +
            ZXC_SS_TAX(n, zxc_ss_prem_huf_q8(level));
