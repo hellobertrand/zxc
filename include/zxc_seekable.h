@@ -265,7 +265,7 @@ ZXC_EXPORT void zxc_seekable_free(zxc_seekable* s);
  * Off by default, as in the frame API. No effect without checksums in the
  * archive. Applies from the next call, on both paths. Checksums are seeded with
  * each block's position, so this also binds blocks to their index, which the seek
- * table cannot.
+ * table cannot. Not while a decompression runs on @p s.
  *
  * @param[in,out] s       Seekable handle.
  * @param[in]     enabled Non-zero to verify, 0 to skip.
@@ -278,7 +278,8 @@ ZXC_EXPORT int zxc_seekable_set_checksum(zxc_seekable* s, int enabled);
  *
  * Content and table are copied, so the caller may free them once this returns.
  * Call it once per dictionary the frames use; a range through a frame whose
- * dictionary is missing returns @ref ZXC_ERROR_DICT_REQUIRED.
+ * dictionary is missing returns @ref ZXC_ERROR_DICT_REQUIRED. Not while a
+ * decompression runs on @p s: it frees the handle's decoding state.
  *
  * @param[in] s         Seekable handle.
  * @param[in] dict      Dictionary content.
