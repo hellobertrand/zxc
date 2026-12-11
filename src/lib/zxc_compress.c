@@ -1208,7 +1208,7 @@ static ZXC_ALWAYS_INLINE uint32_t zxc_opt_long_stable(const size_t dict_sz, cons
 static void zxc_opt_long_seed(zxc_opt_long_t* RESTRICT lg, zxc_dict_snap_t* RESTRICT snap,
                               const uint8_t* src, const size_t dict_sz, const uint32_t bits,
                               const int kept) {
-    const int save = !kept && !(snap->long_valid && snap->long_bits == bits);
+    const int save = !kept && snap->long_bits != bits;
     for (int k = 0; k < 2; k++) {
         const uint32_t stable = zxc_opt_long_stable(dict_sz, k);
         if (!kept && stable > 0) (void)zxc_opt_long_insert(lg, k, src, stable - 1);
@@ -1220,7 +1220,6 @@ static void zxc_opt_long_seed(zxc_opt_long_t* RESTRICT lg, zxc_dict_snap_t* REST
         ZXC_MEMCPY(snap->long_chain + (size_t)k * snap->capacity, lg->chain[k],
                    stable * sizeof(uint16_t));
     }
-    snap->long_valid = 1;
     snap->long_bits = bits;
     snap->long_epoch = 0;
 }
@@ -1454,8 +1453,8 @@ static int zxc_lz77_optimal_parse_spl(zxc_cctx_t* RESTRICT ctx, const uint8_t* R
                                    ctx->dict_snap->valid && ctx->dict_snap->dict_size == dict_sz)
                                       ? ctx->dict_snap
                                       : NULL;
-    const int kept = snap && snap->long_valid && snap->long_bits == head_bits &&
-                     snap->long_epoch == ctx->opt_long_epoch;
+    const int kept =
+        snap && snap->long_bits == head_bits && snap->long_epoch == ctx->opt_long_epoch;
     if (!kept && UNLIKELY(++ctx->opt_long_epoch >= ctx->max_epoch)) {
         ZXC_MEMSET(ctx->opt_long, 0, 2 * head_sz);
         ctx->opt_long_epoch = 1;
@@ -1816,7 +1815,7 @@ static uint32_t zxc_lz_begin_block(zxc_cctx_t* RESTRICT ctx, const uint8_t* REST
         } else if (dict_sz <= snap->capacity) {
             // New dictionary: remember it, snapshot only if it comes back.
             snap->valid = 0;
-            snap->long_valid = 0;
+            snap->long_bits = 0;
             snap->dict_size = dict_sz;
             snap->dict_gen = snap->input_gen;
             snap->offset_bits = ctx->offset_bits;
@@ -1825,7 +1824,7 @@ static uint32_t zxc_lz_begin_block(zxc_cctx_t* RESTRICT ctx, const uint8_t* REST
         } else {
             // Larger than the snapshot: seed every block.
             snap->valid = 0;
-            snap->long_valid = 0;
+            snap->long_bits = 0;
             snap->dict_size = 0;
             snap = NULL;
         }

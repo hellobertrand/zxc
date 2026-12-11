@@ -301,10 +301,8 @@ static int g_walking = 0;
 #ifdef _WIN32
 static const zxc_walk_id_t* g_walk_expect = NULL;  // The entry the walk is processing
 #endif
-#ifndef _WIN32
-// -r: operands are opened by the name given, so the open refuses a link
+// -r; on POSIX operands are opened by the name given, so the open refuses a link
 static int g_recursive = 0;
-#endif
 // --favor-decode-speed[=PCT]: ZXC_C_FAVOR_DECODE_SPEED, the budget being PCT or
 // ZXC_FAVOR_DECODE_SPEED_DEFAULT
 static int g_favor_decode_speed = 0;
@@ -500,6 +498,7 @@ static int process_directory(const char* dir_path, zxc_mode_t mode, int num_thre
                 // The entry, as listed here: what its name opens must be this file
                 const zxc_walk_id_t id = {self.dwVolumeSerialNumber,
                                           (unsigned long long)e->FileId.QuadPart};
+                g_walk_expect = &id;
                 if (!full_path) {
                     zxc_log("Error: cannot allocate memory for path in directory '%s'\n", dir_path);
                     overall_ret = 1;
@@ -510,18 +509,15 @@ static int process_directory(const char* dir_path, zxc_mode_t mode, int num_thre
                     // placeholders) are files. EaSize holds the reparse tag here.
                     zxc_log("Warning: '%s' is a link, ignored\n", full_path);
                 } else if (e->FileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-                    g_walk_expect = &id;
                     overall_ret |= process_directory(full_path, mode, num_threads, keep_input,
                                                      force, to_stdout, checksum, level, block_size,
                                                      json_output, seekable, dict, dict_size);
-                    g_walk_expect = NULL;
                 } else if (zxc_walk_takes(mode, full_path)) {
-                    g_walk_expect = &id;
                     overall_ret |= process_single_file(
                         full_path, NULL, mode, num_threads, keep_input, force, to_stdout, checksum,
                         level, block_size, json_output, seekable, dict, dict_size);
-                    g_walk_expect = NULL;
                 }
+                g_walk_expect = NULL;
                 free(full_path);
             }
             if (e->NextEntryOffset == 0) break;
@@ -822,6 +818,12 @@ static void zxc_test_json_cannot_open(const char* path) {
     printf(",\n  \"status\": \"failed\",\n  \"error\": \"cannot open file\"\n}\n");
 }
 
+/** @brief An input refused before any work: its -t --json record, then 1. */
+static int zxc_input_refused(const zxc_mode_t mode, const int json_output, const char* path) {
+    if (mode == MODE_INTEGRITY && json_output) zxc_test_json_cannot_open(path);
+    return 1;
+}
+
 // setvbuf only before the first I/O (C17 7.21.5.6); the buffer lives until exit.
 static void zxc_buffer_std_stream(FILE* f) {
     static char* bufs[2];
@@ -857,38 +859,33 @@ static int process_single_file(const char* in_path, const char* out_path_overrid
             const int n = snprintf(resolved_in_path, sizeof(resolved_in_path), "%s", in_path);
             if (n < 0 || (size_t)n >= sizeof(resolved_in_path)) {
                 zxc_log("Error: Input path too long\n");
-                if (mode == MODE_INTEGRITY && json_output) zxc_test_json_cannot_open(in_path);
-                return 1;
+                return zxc_input_refused(mode, json_output, in_path);
             }
             // Before the open: opening a device can act on it (a watchdog starts).
             struct stat st;
             const int bad = lstat(in_path, &st) != 0 ? errno : !S_ISREG(st.st_mode) ? EISDIR : 0;
             if (bad) {
                 zxc_log("Error: Invalid input file '%s': %s\n", in_path, strerror(bad));
-                if (mode == MODE_INTEGRITY && json_output) zxc_test_json_cannot_open(in_path);
-                return 1;
+                return zxc_input_refused(mode, json_output, in_path);
             }
 #endif
         } else if (zxc_validate_input_path(in_path, resolved_in_path, sizeof(resolved_in_path)) !=
                    0) {
             zxc_log("Error: Invalid input file '%s': %s\n", in_path, strerror(errno));
-            if (mode == MODE_INTEGRITY && json_output) zxc_test_json_cannot_open(in_path);
-            return 1;
+            return zxc_input_refused(mode, json_output, in_path);
         }
 
         f_in = zxc_open_input(resolved_in_path);
         if (!f_in) {
             zxc_log("Error: cannot open input %s: %s\n", in_path, strerror(errno));
-            if (mode == MODE_INTEGRITY && json_output) zxc_test_json_cannot_open(in_path);
-            return 1;
+            return zxc_input_refused(mode, json_output, in_path);
         }
 #ifdef _WIN32
         // The name was checked, not what it led to: a junction made since leads elsewhere
         if (g_walk_expect && !zxc_handle_is((HANDLE)_get_osfhandle(_fileno(f_in)), g_walk_expect)) {
             zxc_log("Error: '%s' is no longer in the directory walked\n", in_path);
             fclose(f_in);
-            if (mode == MODE_INTEGRITY && json_output) zxc_test_json_cannot_open(in_path);
-            return 1;
+            return zxc_input_refused(mode, json_output, in_path);
         }
 #endif
         use_stdin = 0;
@@ -1024,15 +1021,11 @@ static int process_single_file(const char* in_path, const char* out_path_overrid
     FILE* f_walk = (!use_stdin && mode != MODE_COMPRESS && !pass_through)
                        ? zxc_open_input(resolved_in_path)
                        : NULL;
-#ifndef _WIN32
     // The name may lead elsewhere since f_in was opened: only f_in answers for it.
-    struct stat st_walk, st_in;
-    if (f_walk && (fstat(fileno(f_walk), &st_walk) != 0 || fstat(fileno(f_in), &st_in) != 0 ||
-                   st_walk.st_dev != st_in.st_dev || st_walk.st_ino != st_in.st_ino)) {
+    if (f_walk && !zxc_same_file(f_walk, f_in)) {
         fclose(f_walk);
         f_walk = NULL;
     }
-#endif
     FILE* const f_meta = f_walk ? f_walk : f_in;
 
     if (!g_quiet && g_progress_mode != ZXC_PROGRESS_NEVER &&
@@ -1339,7 +1332,6 @@ int main(int argc, char** argv) {
 
     int opt;
     int multiple_mode = 0;
-    int recursive_mode = 0;
     g_args_given = malloc(((size_t)argc + 1) * sizeof(*g_args_given));
     if (g_args_given != NULL) memcpy(g_args_given, argv, ((size_t)argc + 1) * sizeof(*argv));
     zxc_color_prescan(argc, argv, short_options, long_options);
@@ -1485,10 +1477,7 @@ int main(int argc, char** argv) {
                 output_path = optarg;
                 break;
             case 'r':
-                recursive_mode = 1;
-#ifndef _WIN32
                 g_recursive = 1;
-#endif
                 multiple_mode = 1;  // Recursive implies multiple mode for files processing
                 break;
             case 'B': {
@@ -2184,16 +2173,16 @@ int main(int argc, char** argv) {
     const int num_files_to_process = (optind < argc) ? (argc - optind) : 1;
 
     g_test_json_array =
-        mode == MODE_INTEGRITY && json_output && (num_files_to_process > 1 || recursive_mode);
+        mode == MODE_INTEGRITY && json_output && (num_files_to_process > 1 || g_recursive);
     if (g_test_json_array) printf("[\n");
 
     for (int file_idx = 0; file_idx < num_files_to_process; file_idx++) {
         const char* current_arg = (optind < argc) ? argv[start_optind + file_idx] : NULL;
 
-        if (recursive_mode && current_arg && strcmp(current_arg, "-") != 0 &&
+        if (g_recursive && current_arg && strcmp(current_arg, "-") != 0 &&
             zxc_is_link(current_arg)) {
             zxc_log("Warning: '%s' is a link, ignored\n", current_arg);
-        } else if (recursive_mode && current_arg && strcmp(current_arg, "-") != 0 &&
+        } else if (g_recursive && current_arg && strcmp(current_arg, "-") != 0 &&
                    zxc_is_directory(current_arg)) {
             overall_ret |= process_directory(current_arg, mode, num_threads, keep_input, force,
                                              to_stdout, checksum, level, block_size, json_output,

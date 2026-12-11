@@ -107,13 +107,10 @@ void zxc_json_string(const char* s);
 /** @brief An output being written; the caller closes @c f before commit or discard. */
 typedef struct {
     FILE* f;
-    const char* path;
-    char tmp[4096 + 64];  // Written instead of path when replacing it
+    char tmp[4096 + 64];  // Written instead of name when replacing it
     int special;          // Device, FIFO or socket: never removed
-#ifndef _WIN32
-    int dir;           // The parent, pinned at open (AT_FDCWD for a bare name)
-    const char* name;  // path within dir
-#endif
+    int dir;              // The parent, pinned at open (AT_FDCWD for a bare name); -1 on Windows
+    const char* name;     // path within dir; path itself on Windows, tmp likewise
 } zxc_output_t;
 
 /** @brief Input attributes copied to the output, as gzip and zstd do. */
@@ -138,6 +135,7 @@ int zxc_output_open(zxc_output_t* o, const char* path, int named, int force, int
 int zxc_output_commit(const zxc_output_t* o);
 void zxc_output_discard(const zxc_output_t* o);
 int zxc_is_input_file(FILE* in, const char* path);
+int zxc_same_file(FILE* a, FILE* b);
 #ifdef _WIN32
 // A walked entry as its directory lists it: volume serial and file ID.
 typedef struct {
