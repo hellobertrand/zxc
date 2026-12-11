@@ -1,13 +1,9 @@
-[v1.1.0] - 2026-12-11
+[v1.1.0] - 2026-12-14
 api: Add ZXC_C_FAVOR_ENCODE_SPEED to trade size for compression speed (#693)
 api: Adds fixed-output block compression API (#669)
 api: Add dict-aware memory estimate (#665)
 api: Adds ZXC_C_FAVOR_DECODE_SPEED to trade size for decode speed (#644)
-fix: Disable AVX autovectorization (#721)
-fix: Skip the Huffman nudge on a section that cannot win (#719)
-fix: Cap zxc_compress_block_destsize window growth at 8x (#718)
-fix: Keep the dictionary's L6-7 long chains between blocks (#717)
-fix: Size the L6-7 long-chain heads from the block, not the workspace (#716)
+fix: Disable AVX autovectorization for Windows Kernel (#721)
 fix: Keep the FILE* decode engine across frame geometries (#708)
 fix: Bound a file decode job by what its blocks decode to (#707)
 fix: Keep decoder buffers across frames of smaller block size (#706)
