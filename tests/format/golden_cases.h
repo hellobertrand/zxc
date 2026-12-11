@@ -79,7 +79,7 @@ static size_t gc_make_empty(uint8_t** out) {
 
 /* Incompressible high-entropy bytes -> forces a RAW block (PAK/SPL expand). */
 static size_t gc_make_raw(uint8_t** out) {
-    const size_t n = 4096;
+    const size_t n = 256;
     uint8_t* b = gc_alloc(n);
     uint32_t s = 0x1234567U;
     for (size_t i = 0; i < n; i++) b[i] = (uint8_t)(gc_lcg_next(&s) >> 24);
@@ -111,7 +111,7 @@ static size_t gc_make_text(uint8_t** out) {
  * are shuffled by the LCG so the LZ matcher cannot collapse them into long
  * matches, yet only a small skewed alphabet is used. */
 static size_t gc_make_huffman(uint8_t** out) {
-    const size_t n = 16384;
+    const size_t n = 1024;
     uint8_t* b = gc_alloc(n);
     /* Heavily skewed 8-symbol alphabet (entropy ~2 bits/symbol). */
     static const uint8_t alpha[16] = {'a', 'a', 'a', 'a', 'a', 'a', 'b', 'b',
@@ -122,18 +122,18 @@ static size_t gc_make_huffman(uint8_t** out) {
     return n;
 }
 
-/* Wide, heavily-skewed literal alphabet (~220 symbols, long thin tail) via an
- * integer-only fourth-power curve. At level 7 the rarest symbols get 9-11-bit
- * Huffman codes, exercising the 11-bit path the DENSITY cap (<= 8 bits) can't. */
+/* Wide literal alphabet with a long thin tail (eighth-power curve over 256
+ * symbols): at level 7 the rarest symbols get 11-bit Huffman codes, the path
+ * the DENSITY cap (<= 8 bits) can't reach. */
 static size_t gc_make_huffman_wide(uint8_t** out) {
-    const size_t n = 16384;
+    const size_t n = 2048;
     uint8_t* b = gc_alloc(n);
     uint32_t s = 0x0C0FFEE1U;
     for (size_t i = 0; i < n; i++) {
         const uint64_t u = (gc_lcg_next(&s) >> 16) & 0xFFFFU; /* uniform 0..65535 */
-        const uint64_t u2 = (u * u) >> 16;                    /* skewed toward 0 */
-        const uint64_t u4 = (u2 * u2) >> 16;                  /* skewed harder */
-        b[i] = (uint8_t)((u4 * 220U) >> 16);                  /* 0..219, heavy head */
+        uint64_t v = u;
+        for (int k = 1; k < 8; k++) v = (v * u) >> 16; /* u^8, skewed toward 0 */
+        b[i] = (uint8_t)((v * 256U) >> 16);
     }
     *out = b;
     return n;
@@ -148,13 +148,13 @@ static size_t gc_make_multiblock(uint8_t** out) {
     return n;
 }
 
-/* A pseudo-random 1 KB block repeated -> matches at distance 1024 (> 256),
+/* A pseudo-random 512-byte block repeated -> matches at distance 512 (> 256),
  * forcing 16-bit offsets (enc_off == 0). The other SPL cases use small offsets
  * (enc_off == 1), so this freezes the 16-bit offset path. PAK always writes 0.
  */
 static size_t gc_make_offset16(uint8_t** out) {
-    const size_t period = 1024;
-    const size_t n = 8 * period;
+    const size_t period = 512;
+    const size_t n = 4 * period;
     uint8_t* b = gc_alloc(n);
     uint32_t s = 0x5EED1234U;
     for (size_t i = 0; i < period; i++) b[i] = (uint8_t)(gc_lcg_next(&s) >> 24);

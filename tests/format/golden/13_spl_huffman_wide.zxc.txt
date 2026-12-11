@@ -1,5 +1,5 @@
 file:             13_spl_huffman_wide
-size:             12819 bytes
+size:             1495 bytes
 
 [file header]
 raw:              F5 2E B0 9C 09 13 00 00 00 00 00 00 00 00 ED 80
@@ -10,28 +10,28 @@ flags:            0x00  (checksum=0 dict=0 seek=0)
 header_checksum:  0x80ED
 
 [block 0 @16]
-raw:              01 00 00 EE 31 00 00 EE
+raw:              01 00 00 B2 05 00 00 43
 type:             SPL (1)
-comp_size:        12782
-header_checksum:  0xEE
-raw_range:        [0, 16384)
-  raw:            3A 00 00 00 D6 3E 00 00 02 00 00 00
-  n_sequences:    58
-  n_literals:     16086
+comp_size:        1458
+header_checksum:  0x43
+raw_range:        [0, 2048)
+  raw:            43 00 00 00 85 06 00 00 02 00 00 00
+  n_sequences:    67
+  n_literals:     1669
   enc_lit:        2
   enc_tok:        0
   enc_mlen:       0  (reserved)
   enc_off:        0
-  lit_comp:       12505
-  sect_total:     12679
-payload_hash:     0x5A38C143
+  lit_comp:       1208
+  sect_total:     1409
+payload_hash:     0xB4DEB895
 
-[block 1 @12806]
+[block 1 @1482]
 raw:              FF 00 00 00 00 00 00 83
 type:             EOF (255)
 header_checksum:  0x83
 
 [footer]
-raw:              00 40 13 32 11
-src_size:         16384 (2 bytes)
-compressed_size:  12819 (2 bytes)
+raw:              00 08 D7 05 11
+src_size:         2048 (2 bytes)
+compressed_size:  1495 (2 bytes)
