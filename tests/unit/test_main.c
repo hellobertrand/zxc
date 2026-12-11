@@ -189,6 +189,7 @@ static const test_entry_t g_tests[] = {
     TEST_CASE(test_encoder_reused_context),
     TEST_CASE(test_encoder_reused_context_epoch),
     TEST_CASE(test_encoder_match_at_source_end),
+    TEST_CASE(test_encoder_nudge_losing_section),
 
     /* --- Misc --- */
     TEST_CASE(test_error_name),
