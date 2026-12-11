@@ -107,13 +107,10 @@ void zxc_json_string(const char* s);
 /** @brief An output being written; the caller closes @c f before commit or discard. */
 typedef struct {
     FILE* f;
-    const char* path;
-    char tmp[4096 + 64];  // Written instead of path when replacing it
+    char tmp[4096 + 64];  // Written instead of name when replacing it
     int special;          // Device, FIFO or socket: never removed
-#ifndef _WIN32
-    int dir;           // The parent, pinned at open (AT_FDCWD for a bare name)
-    const char* name;  // path within dir
-#endif
+    int dir;              // The parent, pinned at open (AT_FDCWD for a bare name); -1 on Windows
+    const char* name;     // path within dir; path itself on Windows, tmp likewise
 } zxc_output_t;
 
 /** @brief Input attributes copied to the output, as gzip and zstd do. */
