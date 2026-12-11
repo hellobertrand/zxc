@@ -213,6 +213,7 @@ int test_block_api_destsize(void);
 int test_block_api_destsize_args(void);
 int test_block_api_destsize_dict(void);
 int test_block_api_destsize_ctx(void);
+int test_block_api_ctx_history(void);
 int test_decompress_block_safe(void);
 int test_decompress_block_bound(void);
 

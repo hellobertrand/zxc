@@ -1419,6 +1419,8 @@ static int64_t zxc_compress_cctx_resolved(zxc_cctx* cctx, const void* RESTRICT s
         // Same chunk: update level + checksum without realloc.
         cctx->inner.compression_level = o.level;
         cctx->inner.checksum_enabled = o.checksum;
+        // A block call since may have sized the long-chain heads for a smaller block.
+        cctx->inner.opt_long_bits = ZXC_OPT_LONG_HEAD_BITS(zxc_log2_u32((uint32_t)eff_chunk));
     }
 
     zxc_cctx_t* const ctx = &cctx->inner;
@@ -2006,6 +2008,9 @@ static int zxc_cctx_prepare_block(zxc_cctx* cctx, const void* RESTRICT src, cons
         cctx->inner.compression_level = o.level;
         cctx->inner.checksum_enabled = o.checksum;
     }
+    // The workspace may be larger: hash as a fresh one carved for this block.
+    cctx->inner.opt_long_bits =
+        ZXC_OPT_LONG_HEAD_BITS(zxc_log2_u32((uint32_t)effective_block_size));
 
     cctx->inner.split_budget_pct = o.split_budget_pct;
     cctx->inner.encode_speed = o.encode_speed;

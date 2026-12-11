@@ -299,6 +299,7 @@ int zxc_cctx_init_in_workspace(zxc_cctx_t* RESTRICT ctx, void* RESTRICT workspac
         ctx->opt_scratch = mem + layout.off_opt;
         ctx->opt_scratch_cap = layout.sz_opt;
         ctx->opt_long = mem + layout.off_opt_long;
+        ctx->opt_long_bits = ZXC_OPT_LONG_HEAD_BITS(offset_bits);
         ZXC_MEMSET(ctx->opt_long, 0, 2 * ZXC_OPT_LONG_HEAD_SIZE(offset_bits));
     }
 
