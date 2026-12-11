@@ -327,9 +327,9 @@ int zxc_output_open(zxc_output_t* o, const char* path, const int named, const in
 #ifdef _WIN32
     struct _stati64 st;
     const int exists = access(path, F_OK) == 0;
-    const int is_dir = exists && _stati64(path, &st) == 0 && (st.st_mode & _S_IFMT) == _S_IFDIR;
-    o->special =
-        named && exists && (_stati64(path, &st) != 0 || (st.st_mode & _S_IFMT) != _S_IFREG);
+    const int stat_ok = exists && _stati64(path, &st) == 0;
+    const int is_dir = stat_ok && (st.st_mode & _S_IFMT) == _S_IFDIR;
+    o->special = named && exists && (!stat_ok || (st.st_mode & _S_IFMT) != _S_IFREG);
 #else
     // Pinned: a link on the way retargeted later cannot redirect the rename or the cleanup
     o->dir = AT_FDCWD;
@@ -486,6 +486,21 @@ int zxc_is_input_file(FILE* in, const char* path) {
     struct stat a, b;
     return fstat(fileno(in), &a) == 0 && lstat(path, &b) == 0 && a.st_dev == b.st_dev &&
            a.st_ino == b.st_ino && b.st_nlink == 1;
+#endif
+}
+
+/** @brief 1 if @p a and @p b are open on the same file. */
+int zxc_same_file(FILE* a, FILE* b) {
+#ifdef _WIN32
+    zxc_file_id_t ia, ib;
+    const HANDLE ha = (HANDLE)_get_osfhandle(_fileno(a));
+    const HANDLE hb = (HANDLE)_get_osfhandle(_fileno(b));
+    return ha != INVALID_HANDLE_VALUE && hb != INVALID_HANDLE_VALUE && zxc_get_file_id(ha, &ia) &&
+           zxc_get_file_id(hb, &ib) && memcmp(&ia, &ib, sizeof(ia)) == 0;
+#else
+    struct stat sa, sb;
+    return fstat(fileno(a), &sa) == 0 && fstat(fileno(b), &sb) == 0 && sa.st_dev == sb.st_dev &&
+           sa.st_ino == sb.st_ino;
 #endif
 }
 

@@ -138,6 +138,7 @@ int zxc_output_open(zxc_output_t* o, const char* path, int named, int force, int
 int zxc_output_commit(const zxc_output_t* o);
 void zxc_output_discard(const zxc_output_t* o);
 int zxc_is_input_file(FILE* in, const char* path);
+int zxc_same_file(FILE* a, FILE* b);
 #ifdef _WIN32
 // A walked entry as its directory lists it: volume serial and file ID.
 typedef struct {
