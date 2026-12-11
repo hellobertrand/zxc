@@ -1,5 +1,5 @@
 file:             11_spl_rle
-size:             7092 bytes
+size:             2595 bytes
 
 [file header]
 raw:              F5 2E B0 9C 09 13 00 00 00 00 00 00 00 00 ED 80
@@ -10,28 +10,28 @@ flags:            0x00  (checksum=0 dict=0 seek=0)
 header_checksum:  0x80ED
 
 [block 0 @16]
-raw:              01 00 00 8F 1B 00 00 B2
+raw:              01 00 00 FE 09 00 00 3A
 type:             SPL (1)
-comp_size:        7055
-header_checksum:  0xB2
-raw_range:        [0, 16384)
-  raw:            88 06 00 00 5B 08 00 00 01 00 00 00
-  n_sequences:    1672
-  n_literals:     2139
+comp_size:        2558
+header_checksum:  0x3A
+raw_range:        [0, 4096)
+  raw:            00 00 00 00 00 10 00 00 01 00 00 01
+  n_sequences:    0
+  n_literals:     4096
   enc_lit:        1
   enc_tok:        0
   enc_mlen:       0  (reserved)
-  enc_off:        0
-  lit_comp:       2006
-  sect_total:     7022
-payload_hash:     0xC101EB80
+  enc_off:        1
+  lit_comp:       2510
+  sect_total:     2510
+payload_hash:     0xF8686926
 
-[block 1 @7079]
+[block 1 @2582]
 raw:              FF 00 00 00 00 00 00 83
 type:             EOF (255)
 header_checksum:  0x83
 
 [footer]
-raw:              00 40 B4 1B 11
-src_size:         16384 (2 bytes)
-compressed_size:  7092 (2 bytes)
+raw:              00 10 23 0A 11
+src_size:         4096 (2 bytes)
+compressed_size:  2595 (2 bytes)

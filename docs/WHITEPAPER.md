@@ -10,7 +10,7 @@
 
 Software delivery pipelines such as mobile gaming, embedded systems and firmware over-the-air updates produce data once, on x86 build servers, and consume it millions of times on energy-constrained ARM devices.
 
-LZ4 and its peers are symmetric: they spend as little on compression as on decompression, which wastes the one-time encoding budget. ZXC is an asymmetric lossless codec: a slow encoder shapes the stream so that the decoder runs as fast as the hardware allows. At its default level it decodes 1.5x to 2.2x faster than LZ4 on ARM and 1.28x to 1.53x on x86, with smaller output (46.65 % against 47.32 % on Silesia).
+LZ4 and its peers are symmetric: they spend as little on compression as on decompression, which wastes the one-time encoding budget. ZXC is an asymmetric lossless codec: a slow encoder shapes the stream so that the decoder runs as fast as the hardware allows. At its default level it decodes faster than LZ4 on ARM and x86, with smaller output (46.65 % against 47.32 % on Silesia).
 
 ## 2. The Efficiency Gap
 
@@ -71,18 +71,18 @@ the implementation here is independent.
     child's element count, so sizes are derived, which also removed the v6
     u16 limit.
 
-On the post-LZ literal sections of silesia.tar at level 7 it decodes 77 %
-faster than the tuned 4-stream classic decoder it replaced, at byte-identical
-ratio. The scalar fallback is about 4x slower than the SIMD kernels; embedded
+On the post-LZ literal sections of silesia.tar at level 7 it decodes faster
+than the tuned 4-stream classic decoder it replaced, at byte-identical ratio.
+The scalar fallback is slower than the SIMD kernels; embedded
 targets usually stay on levels 1 to 5, which carry no entropy sections.
 
 **Selection.** Section encodings are chosen by pricing every candidate (RAW,
 RLE, Huffman, shared-table Huffman) with
 `J = compressed_size + premium(level) × decoded_bytes` and keeping the
-minimum: a Lagrangian trade of bytes against decode time. Below ULTRA the
-premium reproduces the historical margin of about 3 %; at level 7 it drops to
-about 1.6 % for entropy and 0.4 % for RLE, so the encoder buys ratio with
-decode cycles, which is the level-7 contract.
+minimum: a Lagrangian trade of bytes against decode time. Below level 6, RLE
+pays 6.25 % of its decoded bytes, since it decodes slower than a copy on short
+repeated strings; at levels 6 and 7, 1.6 % for entropy and 0.4 % for RLE buy
+ratio with decode cycles.
 
 **Joint nudge (levels 6 and 7).** Before pricing, a DP pass relaxes the fitted
 code lengths toward flatter trees whenever the modeled PivCo decode saving
@@ -222,7 +222,7 @@ Each block may carry a 32-bit checksum of its **decompressed** bytes. The questi
 
 *   **Whole pipeline**: an encoder or decoder defect, a divergence between SIMD variants, a miscompilation or a wrong dictionary accepted through a `dict_id` collision all leave the payload intact and the output wrong. Only a checksum over the output sees them.
 *   **Per block**: the checksum stays usable under random access, since reading one block through the seek table verifies it. It is seeded with the block's position in the frame, so a block moved elsewhere fails too. A single whole-file hash cannot be checked without decoding everything.
-*   **Cost**: verification is opt-in. Hashing the output instead of the payload costs in proportion to how well the data compresses, nothing on incompressible data. On a mixed corpus at 43.5 %, decoding goes from 23.1 to 18.7 GB/s. zstd's closest equivalent, an XXH64 of the whole frame, is off by default in libzstd and cannot vouch for a partial read.
+*   **Cost**: verification is opt-in. Hashing the output instead of the payload costs in proportion to how well the data compresses, nothing on incompressible data. zstd's closest equivalent, an XXH64 of the whole frame, is off by default in libzstd and cannot vouch for a partial read.
 *   **Trade-off**: a corrupted block is no longer rejected before decoding and reports whatever the decoder tripped on first. The decoder is fuzzed to stay safe on malformed input, and a checksum is forgeable, so this was never a security boundary.
 
 The algorithm field selects the hash; only rapidhash (`0`) is defined, its 64-bit result folded to 32 bits. rapidhash is based on wyhash and was developed by Nicolas De Carli.
@@ -615,11 +615,11 @@ Peak decode memory drops from *compressed + decompressed* to *decompressed + abo
 
 ## 8. Choosing a Level
 
-*   **Interactive media and gaming (1 to 3)**: hard real-time budgets, texture streaming, asset loading; 28 % to 3.0x faster decode than LZ4.
+*   **Interactive media and gaming (1 to 3)**: hard real-time budgets, texture streaming, asset loading; faster decode than LZ4.
 *   **Embedded and firmware (3 to 5)**: density on limited flash (kernel, initramfs) with instant-on boot.
-*   **Archival (5 and 6)**: better ratio than LZ4 and far faster retrieval than Zstandard. Level 6 beats LZ4-HC on both axes: 36.28 against 36.75 on silesia, and faster decode on every platform measured (+68 % on Apple Silicon, +26 % on Neoverse-V2, +15 % on Zen 5, +9 % on Zen 3).
-*   **Maximum density (7)**: deep parse (search depth 128), 11-bit codes and Huffman-coded tokens. 33.09 % on silesia, better than `zstd -1` (34.53 %), decoding at 2.2x to 2.9x its speed (5.8 GB/s on Apple M3). It fills the gap between LZ4HC and Zstandard.
-*   **Encode-bound pipelines (3 to 7)**: `ZXC_C_FAVOR_ENCODE_SPEED` trades a little ratio for compression speed without changing the format. It drops the match split at levels 3 to 5 and the lazy step at levels 3 and 4, gives level 5 the rows of level 4 and quarters the optimal parser's search at 6 and 7. On silesia (M3), it compresses 12 % (level 3) to 42 % (level 7) faster for at most 0.5 % larger output, while levels 3 to 5 decode up to 14 % slower.
+*   **Archival (5 and 6)**: better ratio than LZ4 and far faster retrieval than Zstandard. Level 6 beats LZ4-HC on both axes: 36.28 against 36.75 on silesia, and faster decode on every platform measured.
+*   **Maximum density (7)**: deep parse (search depth 128), 11-bit codes and Huffman-coded tokens. 33.09 % on silesia, better than `zstd -1` (34.53 %), and faster to decode. It fills the gap between LZ4HC and Zstandard.
+*   **Encode-bound pipelines (3 to 7)**: `ZXC_C_FAVOR_ENCODE_SPEED` trades a little ratio for compression speed without changing the format. It drops the match split at levels 3 to 5 and the lazy step at levels 3 and 4, gives level 5 the rows of level 4 and quarters the optimal parser's search at 6 and 7. On silesia, it compresses faster for at most 0.5 % larger output, while levels 3 to 5 decode slower.
 *   **Small homogeneous payloads, any level**: a pre-trained dictionary (§5.7) restores the ratio that 4 KB to 128 KB blocks lose (API responses, RPC messages, key-value records, logs, small assets, seekable corpora). One dictionary, trained offline, serves millions of independently decodable payloads at no per-archive cost.
 
 ## 9. Conclusion
