@@ -1557,7 +1557,8 @@ done:
 }
 
 /* Small blocks on a context an earlier 1 MiB block has grown encode as on a
- * fresh one: the output depends on the arguments and parameters only. */
+ * fresh one, and so does a frame after them: the output depends on the
+ * arguments and parameters only. */
 int test_block_api_ctx_history(void) {
     printf("=== TEST: Block API - output independent of earlier calls ===\n");
 
@@ -1618,9 +1619,24 @@ int test_block_api_ctx_history(void) {
             }
             off += in1;
         }
+        // A frame at the block size of the workspace the blocks kept
+        const size_t fbound = zxc_compress_bound(SIZE);
+        if (failures == before && fbound <= bound) {
+            const int64_t w1 = zxc_cctx_set_param(fresh, ZXC_C_BLOCK_SIZE, BIG) == ZXC_OK
+                                   ? zxc_compress_cctx(fresh, src, SIZE, ref, fbound)
+                                   : -1;
+            const int64_t w2 = zxc_cctx_set_param(used, ZXC_C_BLOCK_SIZE, BIG) == ZXC_OK
+                                   ? zxc_compress_cctx(used, src, SIZE, dst, fbound)
+                                   : -1;
+            if (w1 <= 0 || w1 != w2 || memcmp(ref, dst, (size_t)w1) != 0) {
+                printf("  [FAIL] L%d: frame, fresh %lld, used %lld\n", level, (long long)w1,
+                       (long long)w2);
+                failures++;
+            }
+        }
         zxc_free_cctx(fresh);
         zxc_free_cctx(used);
-        if (failures == before) printf("  [PASS] L%d: same blocks and clusters\n", level);
+        if (failures == before) printf("  [PASS] L%d: same blocks, clusters and frame\n", level);
     }
 
 done:
