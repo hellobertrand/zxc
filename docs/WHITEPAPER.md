@@ -80,7 +80,7 @@ targets usually stay on levels 1 to 5, which carry no entropy sections.
 RLE, Huffman, shared-table Huffman) with
 `J = compressed_size + premium(level) × decoded_bytes` and keeping the
 minimum: a Lagrangian trade of bytes against decode time. Below level 6, RLE
-pays 12.5 % of its decoded bytes, since it decodes slower than a copy on short
+pays 6.25 % of its decoded bytes, since it decodes slower than a copy on short
 repeated strings; at levels 6 and 7, 1.6 % for entropy and 0.4 % for RLE buy
 ratio with decode cycles.
 

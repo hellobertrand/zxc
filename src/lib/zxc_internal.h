@@ -930,8 +930,8 @@ typedef struct {
     uint32_t codes[ZXC_HUF_NUM_SYMBOLS];   /**< Leaf codes as laid out in @c tree. */
     uint8_t code_len[ZXC_HUF_NUM_SYMBOLS]; /**< Unpacked code lengths. */
 } zxc_dict_huf_state_t;
-/** @brief RLE premium below ::ZXC_LEVEL_DENSITY: `256 >> shift` (12.5%). */
-#define ZXC_RLE_MARGIN_SHIFT 3
+/** @brief RLE premium below ::ZXC_LEVEL_DENSITY: `256 >> shift` (6.25%). */
+#define ZXC_RLE_MARGIN_SHIFT 4
 /** @brief Huffman margin shift: source of the legacy below-ULTRA premium used
  *         by ::zxc_ss_prem_huf_q8 (the frozen ::ZXC_HUF_MIN_LITERALS floor was
  *         also historically derived from it). */
@@ -980,7 +980,7 @@ typedef struct {
  *  `tax = (n_decoded_bytes * PREM) >> 8`. Only the premium is per-level:
  *
  *  - Below DENSITY, `PREM_HUF = 8` (3.125%, the historical `>> 5` margin)
- *    and `PREM_RLE = 32` (12.5%): RLE decodes slower than a copy on short
+ *    and `PREM_RLE = 16` (6.25%): RLE decodes slower than a copy on short
  *    repeated strings.
  *  - At DENSITY and above the physical premiums apply: `PREM_HUF = 4` (1.56%
  *    -- the entropy decoder costs ~0.5 ns/B over a raw copy, so ~1 byte of
@@ -995,7 +995,7 @@ typedef struct {
  *
  * Feeds @ref ZXC_SS_TAX, which charges an RLE candidate `n * premium >> 8`
  * decode-tax bytes over the RAW copy path. Below @ref ZXC_LEVEL_DENSITY the
- * premium is `256 >> ZXC_RLE_MARGIN_SHIFT` (12.5%): RLE decodes slower
+ * premium is `256 >> ZXC_RLE_MARGIN_SHIFT` (6.25%): RLE decodes slower
  * than RAW on short repeated strings. At @ref ZXC_LEVEL_DENSITY
  * and above the premium is 1 (0.39%), a tie-breaker toward RAW.
  *
