@@ -331,7 +331,7 @@ int zxc_output_open(zxc_output_t* o, const char* path, const int named, const in
     o->dir = -1;
     o->name = path;
     const int tmp_dir_len = dir_len;  // opened by path, so tmp carries the directory
-    struct _stati64 st;
+    struct _stati64 st = {0};         // MSVC C4701: it cannot tie stat_ok to the call
     const int exists = access(path, F_OK) == 0;
     const int stat_ok = exists && _stati64(path, &st) == 0;
     const int is_dir = stat_ok && (st.st_mode & _S_IFMT) == _S_IFDIR;

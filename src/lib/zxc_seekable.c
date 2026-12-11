@@ -619,8 +619,9 @@ static uint8_t* zxc_seek_aside(const zxc_cctx_t* dctx) {
 }
 
 /** @brief Decodes block @p lb of @p blk_sz bytes, which must give @p dec_sz bytes. */
-static int zxc_seek_decode(zxc_cctx_t* dctx, const uint8_t* blk, const int blk_sz, uint8_t* dst,
-                           const size_t cap, const uint64_t lb, const uint32_t dec_sz) {
+static int zxc_seek_decode(const zxc_cctx_t* dctx, const uint8_t* blk, const int blk_sz,
+                           uint8_t* dst, const size_t cap, const uint64_t lb,
+                           const uint32_t dec_sz) {
     const int res = zxc_decompress_chunk_wrapper(dctx, blk, (size_t)blk_sz, dst, cap, lb);
     if (UNLIKELY(res < 0)) return zxc_seek_decode_error(res);
     return UNLIKELY((uint32_t)res != dec_sz) ? ZXC_ERROR_CORRUPT_DATA : ZXC_OK;
@@ -643,7 +644,7 @@ static int zxc_seek_decode(zxc_cctx_t* dctx, const uint8_t* blk, const int blk_s
  */
 static int64_t zxc_seek_range(const zxc_seekable* s, zxc_seek_reader_t* r, void* dst,
                               const uint64_t offset, const size_t len) {
-    zxc_cctx_t* const dctx = &r->dctx;
+    const zxc_cctx_t* const dctx = &r->dctx;
     const uint64_t blk_start = zxc_seek_block_of_offset(s, offset);
     const uint64_t blk_end = zxc_seek_block_of_offset(s, offset + len - 1);
     const zxc_seek_frame_t* f = zxc_seek_frame_of_block(s, blk_start);
