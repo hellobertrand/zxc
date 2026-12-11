@@ -803,8 +803,9 @@ is 3× `dst_capacity` (2× at levels 1-2), so a call costs about one
 `zxc_compress_block()` of that window. At levels 6-7, whose optimal parser
 prices literals from its whole input, a cheaper level-5 pass over that window
 first estimates the cut, and the window parsed ends a little past it. When the block holds the whole window,
-larger ones are parsed, sized from the ratio seen, so data compressing better
-than that takes two or three parses; on data that hardly compresses, one more
+larger ones are parsed, sized from the ratio seen but at most 8× the last one,
+so data compressing better than that takes a few parses, together a small
+multiple of the input the block holds; on data that hardly compresses, one more
 parse checks the input just above what a RAW block holds. The output depends
 only on the arguments and the context's parameters, never on earlier calls, so
 the same input gives the same blocks on any context (reproducible images).

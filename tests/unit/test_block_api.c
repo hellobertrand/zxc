@@ -1651,3 +1651,87 @@ done:
     printf("PASS\n\n");
     return 1;
 }
+
+/* Fixed-output compression: a window that fits whole grows by a bounded step, so a
+ * compressible prefix cannot pull a far larger window into a small block. Seen from
+ * outside: a block cut early ignores input far past its cut. */
+int test_block_api_destsize_growth(void) {
+    printf("=== TEST: Block API - zxc_compress_block_destsize window growth ===\n");
+
+    // Zeros span the first windows of every level, then noise where the cut falls.
+    // The two sources differ only past SAME, beyond any window the growth cap
+    // allows for such a cut (43 x FIRST at levels 1-2).
+    enum { SRC_SIZE = ZXC_BLOCK_SIZE_MAX, CAP = 4096, FIRST = 3 * CAP };
+    enum { ZEROS = 7 * FIRST, SAME = 64 * FIRST };
+    enum { ZEROS_67 = 4 * FIRST, NEAR = 8 * FIRST };  // 8: the growth cap
+    uint8_t* a = (uint8_t*)malloc(SRC_SIZE);
+    uint8_t* b = (uint8_t*)malloc(SRC_SIZE);
+    uint8_t* dst_a = (uint8_t*)malloc(CAP);
+    uint8_t* dst_b = (uint8_t*)malloc(CAP);
+    zxc_cctx* cctx = zxc_create_cctx();
+    int failures = 0;
+    if (!a || !b || !dst_a || !dst_b || !cctx) {
+        printf("FAILED: allocation\n");
+        failures++;
+        goto done;
+    }
+
+    zxc_test_srand(0xD57517EU);
+    memset(a, 0, ZEROS);
+    for (size_t i = ZEROS; i < SRC_SIZE; i++) a[i] = (uint8_t)('a' + zxc_test_rand() % 3);
+    memcpy(b, a, SAME);
+    gen_random_data(b + SAME, SRC_SIZE - SAME);
+
+    for (int level = 1; level <= 7; level++) {
+        size_t in_a = SRC_SIZE, in_b = SRC_SIZE;
+        zxc_cctx_set_param(cctx, ZXC_C_LEVEL, level);
+        const int64_t w_a = zxc_compress_block_destsize(cctx, a, &in_a, dst_a, CAP);
+        const int64_t w_b = zxc_compress_block_destsize(cctx, b, &in_b, dst_b, CAP);
+        if (w_a <= 0 || in_a <= ZEROS || in_a >= SAME / 2) {
+            printf("  [FAIL] L%d: w=%lld in=%zu, expected a cut between %d and %d\n", level,
+                   (long long)w_a, in_a, ZEROS, SAME / 2);
+            failures++;
+        } else if (w_a != w_b || in_a != in_b || memcmp(dst_a, dst_b, (size_t)w_a) != 0) {
+            printf("  [FAIL] L%d: cut at %zu changes with input past %d\n", level, in_a, SAME);
+            failures++;
+        }
+    }
+    if (!failures) printf("  [PASS] levels 1-7: input far past the cut leaves the block as is\n");
+
+    // Levels 6-7: the window the level-5 pre-pass sets is capped after its density
+    // scaling. Zeros fill the pre-pass window, so only the cap bounds the next one;
+    // the sources differ past NEAR, just beyond it.
+    const int before = failures;
+    memset(a, 0, ZEROS_67);
+    for (size_t i = ZEROS_67; i < SRC_SIZE; i++) a[i] = (uint8_t)('a' + zxc_test_rand() % 3);
+    memcpy(b, a, NEAR);
+    gen_random_data(b + NEAR, SRC_SIZE - NEAR);
+    for (int level = 6; level <= 7; level++) {
+        size_t in_a = SRC_SIZE, in_b = SRC_SIZE;
+        zxc_cctx_set_param(cctx, ZXC_C_LEVEL, level);
+        const int64_t w_a = zxc_compress_block_destsize(cctx, a, &in_a, dst_a, CAP);
+        const int64_t w_b = zxc_compress_block_destsize(cctx, b, &in_b, dst_b, CAP);
+        if (w_a <= 0 || in_a <= ZEROS_67 || in_a >= NEAR) {
+            printf("  [FAIL] L%d: w=%lld in=%zu, expected a cut between %d and %d\n", level,
+                   (long long)w_a, in_a, ZEROS_67, NEAR);
+            failures++;
+        } else if (w_a != w_b || in_a != in_b || memcmp(dst_a, dst_b, (size_t)w_a) != 0) {
+            printf("  [FAIL] L%d: cut at %zu changes with input past %d\n", level, in_a, NEAR);
+            failures++;
+        }
+    }
+    if (failures == before) printf("  [PASS] levels 6-7: the pre-pass window is capped too\n");
+
+done:
+    free(a);
+    free(b);
+    free(dst_a);
+    free(dst_b);
+    zxc_free_cctx(cctx);
+    if (failures > 0) {
+        printf("FAILED\n");
+        return 0;
+    }
+    printf("PASS\n\n");
+    return 1;
+}
