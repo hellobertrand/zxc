@@ -82,6 +82,15 @@ typedef struct {
     uint8_t huf[ZXC_HUF_TABLE_SIZE]; /* shared literal table, when has_huf */
 } zxc_seek_dict_t;
 
+/** @brief A decoder's state: context, the dictionary it holds, block scratch. */
+typedef struct {
+    zxc_cctx_t dctx;             /* sized for the handle's largest block and dictionary */
+    const zxc_seek_dict_t* held; /* the dictionary dctx holds, NULL for none */
+    uint8_t* buf;                /* compressed-block scratch, a reader's only */
+    size_t cap;                  /* capacity of buf */
+    int ready;                   /* dctx is carved */
+} zxc_seek_reader_t;
+
 struct zxc_seekable_s {
     // Source - exactly one of {src, reader.read_at} is set. The FILE* variant
     // wraps pread() in its own reader ctx, indistinguishable from here.
@@ -102,16 +111,12 @@ struct zxc_seekable_s {
 
     int verify_checksums; /* caller's switch; needs the frame's checksums too */
 
-    // Reusable decompression context and compressed-block scratch, for one call
-    // at a time: state_busy, under state_lock, says one holds them. An
-    // overlapping call decodes on a context of its own instead of waiting.
+    // Reusable decoder state, for one call at a time: state_busy, under
+    // state_lock, says one holds it. An overlapping call decodes on a state of
+    // its own instead of waiting.
     pthread_mutex_t state_lock;
     int state_busy;
-    zxc_cctx_t dctx;
-    int dctx_initialized;
-    const zxc_seek_dict_t* dctx_dict; /* the dictionary dctx holds, NULL for none */
-    uint8_t* read_buf;
-    size_t read_buf_cap;
+    zxc_seek_reader_t state;
 
     // Dictionaries installed by zxc_seekable_set_dict, one per id.
     zxc_seek_dict_t* dicts;
@@ -571,27 +576,74 @@ static int zxc_seek_read_block(const zxc_seekable* s, const uint64_t off, const 
     return (int)csz;
 }
 
+/** @brief Carves @p r's context on first use. @return 1 when it is ready. */
+static int zxc_seek_reader_ready(const zxc_seekable* s, zxc_seek_reader_t* r) {
+    if (!r->ready &&
+        zxc_cctx_init(&r->dctx, (size_t)s->max_block_size, 0, 0, 0, s->max_dict_size) == ZXC_OK) {
+        r->ready = 1;
+        r->held = NULL;
+    }
+    return r->ready;
+}
+
+/** @brief Grows @p r's block scratch to @p need bytes. */
+static int zxc_seek_reader_reserve(zxc_seek_reader_t* r, const size_t need) {
+    if (r->cap >= need) return ZXC_OK;
+    uint8_t* const nb = (uint8_t*)ZXC_REALLOC(r->buf, need);
+    if (UNLIKELY(!nb)) return ZXC_ERROR_MEMORY;  // LCOV_EXCL_LINE
+    r->buf = nb;
+    r->cap = need;
+    return ZXC_OK;
+}
+
+/** @brief Frees what @p r holds; it can be readied again. */
+static void zxc_seek_reader_free(zxc_seek_reader_t* r) {
+    if (r->ready) zxc_cctx_free(&r->dctx);
+    ZXC_FREE(r->buf);
+    ZXC_MEMSET(r, 0, sizeof(*r));
+}
+
+/** @brief Gives @p r frame @p f's dictionary, block size and checksum flag. */
+static int zxc_seek_reader_frame(const zxc_seekable* s, zxc_seek_reader_t* r,
+                                 const zxc_seek_frame_t* f) {
+    const int rc = zxc_seek_use_dict(s, &r->dctx, &r->held, f);
+    if (UNLIKELY(rc != ZXC_OK)) return rc;
+    r->dctx.chunk_size = f->block_size;
+    r->dctx.checksum_enabled = f->has_checksums && s->verify_checksums;
+    return ZXC_OK;
+}
+
+/** @brief Where a block decodes aside: behind the dict prefix, if any, for back-references. */
+static uint8_t* zxc_seek_aside(const zxc_cctx_t* dctx) {
+    return dctx->dict_buffer ? dctx->dict_buffer + dctx->dict_size : dctx->work_buf;
+}
+
+/** @brief Decodes block @p lb of @p blk_sz bytes, which must give @p dec_sz bytes. */
+static int zxc_seek_decode(zxc_cctx_t* dctx, const uint8_t* blk, const int blk_sz, uint8_t* dst,
+                           const size_t cap, const uint64_t lb, const uint32_t dec_sz) {
+    const int res = zxc_decompress_chunk_wrapper(dctx, blk, (size_t)blk_sz, dst, cap, lb);
+    if (UNLIKELY(res < 0)) return zxc_seek_decode_error(res);
+    return UNLIKELY((uint32_t)res != dec_sz) ? ZXC_ERROR_CORRUPT_DATA : ZXC_OK;
+}
+
 /**
- * @brief Single-threaded range read through the context and block scratch given.
+ * @brief Single-threaded range read through the decoder state given.
  *
  * Maps the range to its blocks (a frame lookup, then a division), decodes each
  * and copies out only the requested sub-range. Writes nothing to the handle:
  * @ref zxc_seek_range_any passes the handle's reusable state, or a call's own.
  * The range is the caller's to validate.
  *
- * @param[in]     s        Seekable handle.
- * @param[in,out] dctx     Context sized for the handle's largest block and dictionary.
- * @param[in,out] held     The dictionary @p dctx holds.
- * @param[in,out] read_buf A reader's block scratch, grown as needed.
- * @param[in,out] read_cap Capacity of @p *read_buf.
- * @param[out]    dst      Destination buffer, of @p len bytes or more.
- * @param[in]     offset   Byte offset into the original uncompressed data.
- * @param[in]     len      Number of bytes to decompress, not 0.
+ * @param[in]     s      Seekable handle.
+ * @param[in,out] r      Decoder state, ready; its block scratch grows as needed.
+ * @param[out]    dst    Destination buffer, of @p len bytes or more.
+ * @param[in]     offset Byte offset into the original uncompressed data.
+ * @param[in]     len    Number of bytes to decompress, not 0.
  * @return @p len, or a negative @ref zxc_error_t.
  */
-static int64_t zxc_seek_range(const zxc_seekable* s, zxc_cctx_t* dctx, const zxc_seek_dict_t** held,
-                              uint8_t** read_buf, size_t* read_cap, void* dst,
+static int64_t zxc_seek_range(const zxc_seekable* s, zxc_seek_reader_t* r, void* dst,
                               const uint64_t offset, const size_t len) {
+    zxc_cctx_t* const dctx = &r->dctx;
     const uint64_t blk_start = zxc_seek_block_of_offset(s, offset);
     const uint64_t blk_end = zxc_seek_block_of_offset(s, offset + len - 1);
     const zxc_seek_frame_t* f = zxc_seek_frame_of_block(s, blk_start);
@@ -620,27 +672,20 @@ static int64_t zxc_seek_range(const zxc_seekable* s, zxc_cctx_t* dctx, const zxc
             uint64_t need = 0;
             for (uint32_t k = 0; k < n; k++)
                 if (sizes[k] > need) need = sizes[k];
-            need += ZXC_PAD_SIZE;
-            if (*read_cap < need) {
-                uint8_t* const nb = (uint8_t*)ZXC_REALLOC(*read_buf, (size_t)need);
-                if (UNLIKELY(!nb)) return ZXC_ERROR_MEMORY;  // LCOV_EXCL_LINE
-                *read_buf = nb;
-                *read_cap = (size_t)need;
-            }
+            const int grow_res = zxc_seek_reader_reserve(r, (size_t)need + ZXC_PAD_SIZE);
+            if (UNLIKELY(grow_res != ZXC_OK)) return grow_res;  // LCOV_EXCL_LINE
         }
 
         // The frame's geometry and dictionary: the context is sized for the largest.
-        const int dict_res = zxc_seek_use_dict(s, dctx, held, f);
-        if (UNLIKELY(dict_res != ZXC_OK)) return dict_res;
-        dctx->chunk_size = f->block_size;
-        dctx->checksum_enabled = f->has_checksums && s->verify_checksums;
+        const int frame_res = zxc_seek_reader_frame(s, r, f);
+        if (UNLIKELY(frame_res != ZXC_OK)) return frame_res;
         const size_t work_sz = (size_t)f->block_size + ZXC_DECOMPRESS_TAIL_PAD;
 
         for (uint32_t k = 0; k < n; k++, bi++) {
             const uint64_t lb = local + k;  // position in the frame: the checksum seed
             const uint8_t* blk = NULL;
-            const int read_res = zxc_seek_read_block(s, starts[k], sizes[k], f->has_checksums,
-                                                     *read_buf, *read_cap, &blk);
+            const int read_res =
+                zxc_seek_read_block(s, starts[k], sizes[k], f->has_checksums, r->buf, r->cap, &blk);
             if (UNLIKELY(read_res < 0)) return read_res;
 
             // The wanted part of the block
@@ -656,14 +701,11 @@ static int64_t zxc_seek_range(const zxc_seekable* s, zxc_cctx_t* dctx, const zxc
             // dict prefix if any, then copied.
             const int direct =
                 !dctx->dict_size && skip == 0 && remaining - copy >= ZXC_DECOMPRESS_TAIL_PAD;
-            uint8_t* const aside =
-                dctx->dict_buffer ? dctx->dict_buffer + dctx->dict_size : dctx->work_buf;
+            uint8_t* const aside = zxc_seek_aside(dctx);
             uint8_t* const dec_dst = direct ? out : aside;
             const size_t dec_cap = direct ? (size_t)dec_sz + ZXC_DECOMPRESS_TAIL_PAD : work_sz;
-            const int dec_res =
-                zxc_decompress_chunk_wrapper(dctx, blk, (size_t)read_res, dec_dst, dec_cap, lb);
-            if (UNLIKELY(dec_res < 0)) return zxc_seek_decode_error(dec_res);
-            if (UNLIKELY((uint32_t)dec_res != dec_sz)) return ZXC_ERROR_CORRUPT_DATA;
+            const int dec_res = zxc_seek_decode(dctx, blk, read_res, dec_dst, dec_cap, lb, dec_sz);
+            if (UNLIKELY(dec_res != ZXC_OK)) return dec_res;
 
             if (!direct) ZXC_MEMCPY(out, aside + skip, copy);
             out += copy;
@@ -689,32 +731,14 @@ static int64_t zxc_seek_range_any(zxc_seekable* s, void* dst, const uint64_t off
     s->state_busy = 1;
     pthread_mutex_unlock(&s->state_lock);
 
+    zxc_seek_reader_t own = {0};
+    zxc_seek_reader_t* const r = mine ? &s->state : &own;
+    int64_t res = ZXC_ERROR_MEMORY;
+    if (LIKELY(zxc_seek_reader_ready(s, r))) res = zxc_seek_range(s, r, dst, offset, len);
     if (!mine) {
-        zxc_cctx_t dctx;
-        if (UNLIKELY(zxc_cctx_init(&dctx, (size_t)s->max_block_size, 0, 0, 0, s->max_dict_size) !=
-                     ZXC_OK))
-            return ZXC_ERROR_MEMORY;  // LCOV_EXCL_LINE
-        const zxc_seek_dict_t* held = NULL;
-        uint8_t* read_buf = NULL;
-        size_t read_cap = 0;
-        const int64_t res = zxc_seek_range(s, &dctx, &held, &read_buf, &read_cap, dst, offset, len);
-        ZXC_FREE(read_buf);
-        zxc_cctx_free(&dctx);
+        zxc_seek_reader_free(&own);
         return res;
     }
-
-    int64_t res = ZXC_ERROR_MEMORY;
-    if (!s->dctx_initialized) {
-        if (LIKELY(zxc_cctx_init(&s->dctx, (size_t)s->max_block_size, 0, 0, 0, s->max_dict_size) ==
-                   ZXC_OK)) {
-            s->dctx_initialized = 1;
-            s->dctx_dict = NULL;
-        }
-    }
-    if (LIKELY(s->dctx_initialized))
-        res = zxc_seek_range(s, &s->dctx, &s->dctx_dict, &s->read_buf, &s->read_buf_cap, dst,
-                             offset, len);
-
     pthread_mutex_lock(&s->state_lock);
     s->state_busy = 0;
     pthread_mutex_unlock(&s->state_lock);
@@ -750,17 +774,15 @@ int64_t zxc_seekable_decompress_range(zxc_seekable* s, void* dst, const size_t d
  * reads @c result after join.
  */
 typedef struct {
-    uint64_t block_idx;  /* position in its frame: the checksum seed */
-    uint64_t off;        /* where it starts in the archive (validated span) */
-    size_t dst_off;      /* output offset from the caller's buffer start */
-    size_t skip;         /* bytes to skip at start of decompressed block */
-    size_t copy_len;     /* bytes to copy out */
-    uint32_t csz;        /* its on-disk size */
-    uint32_t block_size; /* its frame's */
-    const zxc_seek_frame_t* frame;
+    uint64_t block_idx; /* position in its frame: the checksum seed */
+    uint64_t off;       /* where it starts in the archive (validated span) */
+    size_t dst_off;     /* output offset from the caller's buffer start */
+    size_t skip;        /* bytes to skip at start of decompressed block */
+    size_t copy_len;    /* bytes to copy out */
+    uint32_t csz;       /* its on-disk size */
     uint32_t decomp_sz; /* what it decodes to */
-    int has_cs;         /* its frame carries block checksums */
-    int result;         /* 0 = OK, < 0 = error; starts negative, see the launch loop */
+    const zxc_seek_frame_t* frame;
+    int result; /* 0 = OK, < 0 = error; starts negative, see the launch loop */
 } zxc_seek_mt_job_t;
 
 /**
@@ -795,36 +817,29 @@ typedef struct {
  * reach another worker's output, and in place measured slower once memory
  * bandwidth binds (-20 % at 8 threads, M3).
  *
- * @param[in]     sh       Shared state.
- * @param[in,out] job      The claimed job; its @c result is set.
- * @param[in,out] dctx     The worker's context.
- * @param[in,out] held     The dictionary @p dctx holds.
- * @param[out]    read_buf A reader's block scratch, NULL on a memory archive.
- * @param[in]     read_cap Capacity of @p read_buf.
+ * @param[in]     sh  Shared state.
+ * @param[in,out] job The claimed job; its @c result is set.
+ * @param[in,out] r   The worker's decoder state.
  * @return ZXC_OK, or a negative @ref zxc_error_t.
  */
-static int zxc_seek_mt_job(const zxc_seek_mt_shared_t* sh, zxc_seek_mt_job_t* job, zxc_cctx_t* dctx,
-                           const zxc_seek_dict_t** held, uint8_t* read_buf, const size_t read_cap) {
+static int zxc_seek_mt_job(const zxc_seek_mt_shared_t* sh, zxc_seek_mt_job_t* job,
+                           zxc_seek_reader_t* r) {
     const zxc_seekable* const s = sh->s;
+    const zxc_seek_frame_t* const f = job->frame;
 
     const uint8_t* blk = NULL;
     const int read_res =
-        zxc_seek_read_block(s, job->off, job->csz, job->has_cs, read_buf, read_cap, &blk);
+        zxc_seek_read_block(s, job->off, job->csz, f->has_checksums, r->buf, r->cap, &blk);
     if (UNLIKELY(read_res < 0)) return job->result = read_res;
 
-    const int dict_res = zxc_seek_use_dict(s, dctx, held, job->frame);
-    if (UNLIKELY(dict_res != ZXC_OK)) return job->result = dict_res;
-    dctx->chunk_size = job->block_size;
-    dctx->checksum_enabled = job->has_cs && s->verify_checksums;
+    const int frame_res = zxc_seek_reader_frame(s, r, f);
+    if (UNLIKELY(frame_res != ZXC_OK)) return job->result = frame_res;
 
-    // Behind the dict prefix, if any, for back-references into it.
-    uint8_t* const dec_dst =
-        dctx->dict_buffer ? dctx->dict_buffer + dctx->dict_size : dctx->work_buf;
-    const int dec_res = zxc_decompress_chunk_wrapper(
-        dctx, blk, (size_t)read_res, dec_dst, (size_t)job->block_size + ZXC_DECOMPRESS_TAIL_PAD,
-        job->block_idx);
-    if (UNLIKELY(dec_res < 0)) return job->result = zxc_seek_decode_error(dec_res);
-    if (UNLIKELY((uint32_t)dec_res != job->decomp_sz)) return job->result = ZXC_ERROR_CORRUPT_DATA;
+    uint8_t* const dec_dst = zxc_seek_aside(&r->dctx);
+    const int dec_res = zxc_seek_decode(&r->dctx, blk, read_res, dec_dst,
+                                        (size_t)f->block_size + ZXC_DECOMPRESS_TAIL_PAD,
+                                        job->block_idx, job->decomp_sz);
+    if (UNLIKELY(dec_res != ZXC_OK)) return job->result = dec_res;
 
     ZXC_MEMCPY(sh->dst_base + job->dst_off, dec_dst + job->skip, job->copy_len);
     return job->result = ZXC_OK;
@@ -847,24 +862,15 @@ static void* zxc_seek_mt_worker(void* arg) {
     zxc_seek_mt_shared_t* const sh = (zxc_seek_mt_shared_t*)arg;
     const zxc_seekable* const s = sh->s;
 
-    // Thread-local decompression context (mode=0 for decompress-only)
-    zxc_cctx_t dctx;
-    if (UNLIKELY(zxc_cctx_init(&dctx, (size_t)s->max_block_size, 0, 0, 0, s->max_dict_size) !=
-                 ZXC_OK))
-        return NULL;  // LCOV_EXCL_LINE
-    const zxc_seek_dict_t* held = NULL;
-
-    // Block scratch, for a reader only.
-    const size_t read_cap = (size_t)sh->max_csz + ZXC_PAD_SIZE;
-    uint8_t* read_buf = NULL;
-    if (!s->src) {
-        read_buf = (uint8_t*)ZXC_MALLOC(read_cap);
-        if (UNLIKELY(!read_buf)) {
-            // LCOV_EXCL_START
-            zxc_cctx_free(&dctx);
-            return NULL;
-            // LCOV_EXCL_STOP
-        }
+    // Thread-local decoder state; block scratch for a reader only.
+    zxc_seek_reader_t r = {0};
+    if (UNLIKELY(!zxc_seek_reader_ready(s, &r) ||
+                 (!s->src &&
+                  zxc_seek_reader_reserve(&r, (size_t)sh->max_csz + ZXC_PAD_SIZE) != ZXC_OK))) {
+        // LCOV_EXCL_START
+        zxc_seek_reader_free(&r);
+        return NULL;
+        // LCOV_EXCL_STOP
     }
 
     int rc = ZXC_OK;
@@ -877,7 +883,7 @@ static void* zxc_seek_mt_worker(void* arg) {
         if (first == last) break;
 
         for (uint32_t i = first; i < last && rc == ZXC_OK; i++)
-            rc = zxc_seek_mt_job(sh, &sh->jobs[i], &dctx, &held, read_buf, read_cap);
+            rc = zxc_seek_mt_job(sh, &sh->jobs[i], &r);
     }
     if (UNLIKELY(rc != ZXC_OK)) {
         pthread_mutex_lock(&sh->lock);
@@ -885,8 +891,7 @@ static void* zxc_seek_mt_worker(void* arg) {
         pthread_mutex_unlock(&sh->lock);
     }
 
-    ZXC_FREE(read_buf);
-    zxc_cctx_free(&dctx);
+    zxc_seek_reader_free(&r);
     return NULL;
 }
 
@@ -973,10 +978,8 @@ int64_t zxc_seekable_decompress_range_mt(zxc_seekable* s, void* dst, const size_
             jobs[i].block_idx = lb;
             jobs[i].off = starts[i];
             jobs[i].csz = sizes[i];
-            jobs[i].block_size = f->block_size;
             jobs[i].frame = f;
             jobs[i].decomp_sz = blk_decomp_sz;
-            jobs[i].has_cs = f->has_checksums;
             jobs[i].dst_off = out_off;
             jobs[i].skip = skip;
             jobs[i].copy_len = copy;
@@ -1050,12 +1053,11 @@ int64_t zxc_seekable_decompress_range_mt(zxc_seekable* s, void* dst, const size_
  */
 void zxc_seekable_free(zxc_seekable* s) {
     if (UNLIKELY(!s)) return;
-    if (s->dctx_initialized) zxc_cctx_free(&s->dctx);
+    zxc_seek_reader_free(&s->state);
     pthread_mutex_destroy(&s->state_lock);
     ZXC_FREE(s->frames);
     for (size_t i = 0; i < s->num_dicts; i++) ZXC_FREE(s->dicts[i].data);
     ZXC_FREE(s->dicts);
-    ZXC_FREE(s->read_buf);
     ZXC_FREE(s->owned_reader_ctx);
     ZXC_FREE(s);
 }
@@ -1125,10 +1127,7 @@ int zxc_seekable_set_dict(zxc_seekable* s, const void* dict, const size_t dict_s
 
     // The context's [dict | decode] buffer and the table it holds are re-carved
     // and reloaded on the next decompress.
-    if (s->dctx_initialized) {
-        zxc_cctx_free(&s->dctx);
-        s->dctx_initialized = 0;
-    }
+    zxc_seek_reader_free(&s->state);
     return ZXC_OK;
 #endif  // ZXC_NO_DICT
 }
