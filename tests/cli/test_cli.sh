@@ -2479,6 +2479,29 @@ else
     else
         log_fail "Compressing onto a hard link to the input overwrote it"
     fi
+
+    # 38.7 The output has the input's POSIX ACL, not its directory's default
+    # entries, which the input's group bits would enable as the mask
+    META_ACL="$TEST_DIR/meta_acl"
+    mkdir "$META_ACL"
+    if [[ "$(uname -s)" == "Linux" ]] && command -v getfacl >/dev/null 2>&1 &&
+       setfacl -d -m "u:$(id -u):rwx" "$META_ACL" 2>/dev/null; then
+        head -c 50000 "$TEST_FILE" > "$META_ACL/plain"
+        head -c 50000 "$TEST_FILE" > "$META_ACL/acl"
+        setfacl -b "$META_ACL/plain" "$META_ACL/acl"
+        chmod 640 "$META_ACL/plain"
+        chmod 600 "$META_ACL/acl"
+        setfacl -m "u:$(id -u):r" "$META_ACL/acl"
+        "$ZXC_BIN" -q -m "$META_ACL/plain" "$META_ACL/acl"
+        if [[ -z "$(getfacl -cs "$META_ACL/plain.zxc")" &&
+              "$(getfacl -c "$META_ACL/acl.zxc")" == "$(getfacl -c "$META_ACL/acl")" ]]; then
+            log_pass "The output takes the input's ACL, not its directory's"
+        else
+            log_fail "ACL: the output does not have the input's ACL"
+        fi
+    else
+        echo "  [SKIP] ACLs: needs Linux, setfacl, getfacl and ACL support"
+    fi
 fi
 
 # 39. --favor-decode-speed: an encoder policy. Lines drawn pseudo-randomly from 97
