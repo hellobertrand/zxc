@@ -2131,14 +2131,14 @@ int64_t zxc_compress_block_destsize(zxc_cctx* cctx, const void* RESTRICT src,
         res = zxc_destsize_window(cctx, src, win, dst, dst_capacity, po, &consumed);
         if (UNLIKELY(res <= 0)) return res;
         size_t est = consumed;
-        if (consumed == win) {
-            est = (size_t)ZXC_DIV_U64((uint64_t)win * dst_capacity, res);
-            if (est > win * ZXC_DESTSIZE_MAX_GROWTH) est = win * ZXC_DESTSIZE_MAX_GROWTH;
-        }
-        const uint64_t want =
+        if (consumed == win) est = (size_t)ZXC_DIV_U64((uint64_t)win * dst_capacity, res);
+        uint64_t want =
             ZXC_DIV_U64((uint64_t)est * (o.level >= ZXC_LEVEL_ULTRA ? ZXC_DESTSIZE_ULTRA_PCT
                                                                     : ZXC_DESTSIZE_DENSITY_PCT),
                         100);
+        // After the scaling, which is above 100%
+        if (want > (uint64_t)win * ZXC_DESTSIZE_MAX_GROWTH)
+            want = (uint64_t)win * ZXC_DESTSIZE_MAX_GROWTH;
         win = (want < avail) ? (size_t)want : avail;
     }
     for (;;) {
