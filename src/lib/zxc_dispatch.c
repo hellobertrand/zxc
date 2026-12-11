@@ -2081,6 +2081,13 @@ static int64_t zxc_destsize_window(zxc_cctx* cctx, const void* RESTRICT src, con
     return (int64_t)res;
 }
 
+/** @brief The window after @p win: @p want, capped by the growth limit and @p avail. */
+static size_t zxc_destsize_next(const size_t win, uint64_t want, const size_t avail) {
+    const uint64_t most = (uint64_t)win * ZXC_DESTSIZE_MAX_GROWTH;
+    if (want > most) want = most;
+    return (want < avail) ? (size_t)want : avail;
+}
+
 /**
  * @brief Compresses as much of @p src as fits in @p dst_capacity bytes into a
  *        single block.
@@ -2115,14 +2122,9 @@ int64_t zxc_compress_block_destsize(zxc_cctx* cctx, const void* RESTRICT src,
         if (UNLIKELY(res <= 0)) return res;
         size_t est = consumed;
         if (consumed == win) est = (size_t)ZXC_DIV_U64((uint64_t)win * dst_capacity, res);
-        uint64_t want =
-            ZXC_DIV_U64((uint64_t)est * (o.level >= ZXC_LEVEL_ULTRA ? ZXC_DESTSIZE_ULTRA_PCT
-                                                                    : ZXC_DESTSIZE_DENSITY_PCT),
-                        100);
-        // After the scaling, which is above 100%
-        if (want > (uint64_t)win * ZXC_DESTSIZE_MAX_GROWTH)
-            want = (uint64_t)win * ZXC_DESTSIZE_MAX_GROWTH;
-        win = (want < avail) ? (size_t)want : avail;
+        const uint32_t pct =
+            o.level >= ZXC_LEVEL_ULTRA ? ZXC_DESTSIZE_ULTRA_PCT : ZXC_DESTSIZE_DENSITY_PCT;
+        win = zxc_destsize_next(win, ZXC_DIV_U64((uint64_t)est * pct, 100), avail);
     }
     for (;;) {
         res = zxc_destsize_window(cctx, src, win, dst, dst_capacity, o, &consumed);
@@ -2131,10 +2133,8 @@ int64_t zxc_compress_block_destsize(zxc_cctx* cctx, const void* RESTRICT src,
         // All of it fitted: grow. Here dst_capacity < avail <= 2 MiB.
         fit_all = win;
         const size_t need = (size_t)ZXC_DIV_U64((uint64_t)win * dst_capacity, res);
-        size_t grow = need + need / 4;
-        if (grow < win * 2) grow = win * 2;
-        if (grow > win * ZXC_DESTSIZE_MAX_GROWTH) grow = win * ZXC_DESTSIZE_MAX_GROWTH;
-        win = (grow < avail) ? grow : avail;
+        const size_t grow = need + need / 4;
+        win = zxc_destsize_next(win, grow > win * 2 ? grow : win * 2, avail);
     }
     if (consumed < fit_all) {
         // A larger window can parse into a shorter cut: keep the smaller one.

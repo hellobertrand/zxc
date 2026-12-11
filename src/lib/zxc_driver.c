@@ -235,11 +235,10 @@ typedef struct {
  *     Positioned reads: size of each worker's input buffer.
  * @var zxc_stream_ctx_t::in_regular
  *     Decompression: the input is a regular file, whose small blocks are batched.
- * @var zxc_stream_ctx_t::batch
- *     Full blocks a decompression job has room for (@c ZXC_MT_BATCH_BYTES), set
- *     per frame.
- * @var zxc_stream_ctx_t::slack
- *     Its room past them (@c ZXC_STREAM_JOB_SLACK), 0 unless from a regular file.
+ * @var zxc_stream_ctx_t::job_in_max
+ *     Decompression: most bytes of blocks a job carries, set per frame.
+ * @var zxc_stream_ctx_t::job_out_max
+ *     Decompression: most bytes a job's blocks may decode to, set per frame.
  * @var zxc_stream_ctx_t::ahead
  *     Positioned reads: the next block header, read with the previous checksum.
  * @var zxc_stream_ctx_t::ahead_len
@@ -286,8 +285,8 @@ typedef struct {
     uint64_t in_pos;
     size_t in_alloc;
     int in_regular;
-    int batch;
-    size_t slack;
+    size_t job_in_max;
+    size_t job_out_max;
     uint8_t ahead[ZXC_BLOCK_HEADER_SIZE];
     int ahead_len;
     uint64_t src_total;
@@ -784,6 +783,9 @@ static int zxc_stream_batch(const int regular, const size_t chunk) {
     return (regular && chunk < ZXC_MT_BATCH_BYTES) ? (int)(ZXC_MT_BATCH_BYTES / chunk) : 1;
 }
 
+/** @brief A decompression job's room past its full blocks, in and out. */
+static size_t zxc_stream_slack(const int regular) { return regular ? ZXC_STREAM_JOB_SLACK : 0; }
+
 /**
  * @brief Allocates the job ring and starts the workers and the writer.
  *
@@ -828,8 +830,8 @@ static int zxc_stream_engine_start(zxc_stream_engine_t* e, FILE* f_in, const int
     ctx->in_fd = -1;
     const int in_fd = (mode == 0) ? zxc_stream_regular_fd(f_in) : -1;
     ctx->in_regular = in_fd >= 0;
-    ctx->batch = zxc_stream_batch(ctx->in_regular, chunk);
-    ctx->slack = ctx->in_regular ? ZXC_STREAM_JOB_SLACK : 0;
+    const int batch = zxc_stream_batch(ctx->in_regular, chunk);
+    const size_t slack = zxc_stream_slack(ctx->in_regular);
     if (in_fd >= 0 && num_threads > 1 && chunk >= ZXC_STREAM_PREAD_MIN_BLOCK)
         zxc_stream_open_positioned(ctx, f_in, in_fd);
     // -T N is N workers; auto-detection leaves one processor to the reader and
@@ -838,18 +840,17 @@ static int zxc_stream_engine_start(zxc_stream_engine_t* e, FILE* f_in, const int
                             : (num_threads > 1)                   ? num_threads - 1
                                                                   : 1;
     // Batched jobs hold several blocks: fewer keep the workers fed.
-    ctx->ring_size = (size_t)num_workers *
-                     (ctx->batch > 1 ? ZXC_STREAM_RING_BATCHED : ZXC_STREAM_RING_UNBATCHED);
+    ctx->ring_size =
+        (size_t)num_workers * (batch > 1 ? ZXC_STREAM_RING_BATCHED : ZXC_STREAM_RING_UNBATCHED);
 
     const uint64_t max_out = zxc_compress_bound(chunk);
     const size_t raw_alloc_in =
-        (size_t)((mode ? chunk : max_out * (uint64_t)ctx->batch + ctx->slack) + ZXC_PAD_SIZE);
+        (size_t)((mode ? chunk : max_out * (uint64_t)batch + slack) + ZXC_PAD_SIZE);
     const size_t alloc_in = (raw_alloc_in + ZXC_ALIGNMENT_MASK) & ~ZXC_ALIGNMENT_MASK;
     ctx->in_alloc = alloc_in;
 
     const size_t raw_alloc_out =
-        (size_t)((mode ? max_out
-                       : chunk * (size_t)ctx->batch + ctx->slack + ZXC_DECOMPRESS_TAIL_PAD) +
+        (size_t)((mode ? max_out : chunk * (size_t)batch + slack + ZXC_DECOMPRESS_TAIL_PAD) +
                  ZXC_PAD_SIZE);
     const size_t alloc_out = (raw_alloc_out + ZXC_ALIGNMENT_MASK) & ~ZXC_ALIGNMENT_MASK;
 
@@ -929,7 +930,7 @@ static int zxc_stream_engine_drain(zxc_stream_engine_t* e) {
 
 /**
  * @brief Fills a decompression job with consecutive blocks while a full one still
- *        fits: @c ctx->batch of them, more when they are smaller.
+ *        fits in @c ctx->job_in_max and @c ctx->job_out_max.
  *
  * Counted by what they may decode to, not by number: a frame's declared block
  * size bounds its blocks, it does not fill them. A RAW block decodes to its
@@ -947,13 +948,12 @@ static size_t zxc_stream_read_blocks(zxc_stream_ctx_t* ctx, FILE* f_in, zxc_stre
     // checksums, the file flag and the caller's switch both.
     const int fold = ctx->file_has_checksum && ctx->checksum_enabled;
     const size_t max_block = ctx->chunk_size + ZXC_BLOCK_HEADER_SIZE + checksum_sz;
-    const size_t max_fill = max_block * (size_t)ctx->batch + ctx->slack;
-    const size_t max_out = ctx->chunk_size * (size_t)ctx->batch + ctx->slack;
     size_t fill = 0;
     size_t out = 0;
     int code = 0;  // 0: a read error
 
-    for (*n_blocks = 0; max_fill - fill >= max_block && max_out - out >= ctx->chunk_size;
+    for (*n_blocks = 0;
+         ctx->job_in_max - fill >= max_block && ctx->job_out_max - out >= ctx->chunk_size;
          (*n_blocks)++) {
         uint8_t bh_buf[ZXC_BLOCK_HEADER_SIZE];
         const uint64_t block_off = ctx->in_pos;
@@ -1288,12 +1288,17 @@ static int64_t zxc_stream_decode_frame(zxc_stream_engine_t* e, FILE* f_in, const
 
     // The ring may be sized for larger blocks: as many of these as it holds.
     const zxc_stream_job_t* const job = &ctx->jobs[0];
-    const size_t block = ZXC_BLOCK_HEADER_SIZE + ctx->chunk_size + ZXC_BLOCK_CHECKSUM_SIZE;
-    const size_t fit_in = (job->in_cap - ctx->slack) / block;
-    const size_t fit_out = (job->out_cap - ZXC_DECOMPRESS_TAIL_PAD - ctx->slack) / ctx->chunk_size;
-    const size_t fit = fit_in < fit_out ? fit_in : fit_out;
-    const int batch = zxc_stream_batch(ctx->in_regular, ctx->chunk_size);
-    ctx->batch = (size_t)batch < fit ? batch : (int)fit;
+    const size_t chunk = ctx->chunk_size;
+    const size_t slack = zxc_stream_slack(ctx->in_regular);
+    const size_t block = ZXC_BLOCK_HEADER_SIZE + chunk + ZXC_BLOCK_CHECKSUM_SIZE;
+    const size_t fit_in = (job->in_cap - slack) / block;
+    const size_t fit_out = (job->out_cap - ZXC_DECOMPRESS_TAIL_PAD - slack) / chunk;
+    size_t batch = (size_t)zxc_stream_batch(ctx->in_regular, chunk);
+    if (batch > fit_in) batch = fit_in;
+    if (batch > fit_out) batch = fit_out;
+    const size_t checksum_sz = ctx->file_has_checksum ? ZXC_BLOCK_CHECKSUM_SIZE : 0;
+    ctx->job_in_max = (ZXC_BLOCK_HEADER_SIZE + chunk + checksum_sz) * batch + slack;
+    ctx->job_out_max = chunk * batch + slack;
 
     e->read_idx = zxc_stream_read_loop(ctx, f_in, e->read_idx, has_dict);
     if (!zxc_stream_engine_drain(e))
