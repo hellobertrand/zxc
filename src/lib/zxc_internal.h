@@ -724,11 +724,11 @@ static ZXC_ALWAYS_INLINE uint32_t zxc_read_varint(const uint8_t** ptr, const uin
 /** @brief Mispredict rate, in percent of a block's escapes, from which the
  *         default policy splits the block. */
 #define ZXC_SPL_MATCH_SPLIT_MIN_MISPREDICT_PCT 80
-/** @brief zxc_spl_match_split_analyze's escape histograms: four rotating lanes of
- *         [escape][context] counts, carved from the compression workspace. */
-typedef uint32_t zxc_spl_match_split_hist_t[4][2][1U << ZXC_SPL_MATCH_SPLIT_CTX_BITS];
-static_assert(ZXC_SPL_MATCH_SPLIT_CTX_BITS <= CHAR_BIT,
-              "a context is recorded in one byte of buf_split");
+/** @brief zxc_spl_match_split_analyze's histograms by context, carved from the
+ *         compression workspace: four rotating lanes of sequences, one of escapes. */
+typedef uint32_t zxc_spl_match_split_hist_t[5][1U << ZXC_SPL_MATCH_SPLIT_CTX_BITS];
+static_assert(ZXC_SPL_MATCH_SPLIT_CTX_BITS + 3 <= 32,
+              "four contexts are read from one 32-bit word");
 /** @brief Longest match favor_decode_speed splits, as a length code: 128 bytes.
  *
  * Knee on silesia (M3, 2026-10-17): 0.3 percent of the sequences stay
