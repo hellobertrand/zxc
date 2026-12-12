@@ -172,9 +172,9 @@ exists there), it is made directly on the `release/X.Y` branch and the PR says w
 
 ### Supported versions
 
-Only the latest minor release line receives bug fixes. The previous line may
-receive security fixes at the maintainers' discretion. See
-[SECURITY.md](SECURITY.md) for the current list.
+Only the latest minor release line is maintained, for both bug and security fixes.
+Its support ends when the next minor version is released. See
+[SECURITY.md](SECURITY.md) for the current line.
 
 ### Release process (maintainers)
 
