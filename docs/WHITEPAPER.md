@@ -174,7 +174,7 @@ Blocks are encoded independently, so a small block (4 KB to 128 KB) has little h
 * **Build:** AMD EPYC 9B45 (Zen 5, 2.1 GHz, SMT off), Google Cloud C4D, Linux, GCC 14
 * **Production:** AMD EPYC 7B13 (Zen 3, 2.2 GHz, SMT off), Google Cloud C2D, Linux, GCC 14
 
-Cycles per byte are `frequency / decompression speed`, at the base frequency (the performance-core frequency for the M3); lower is better. Throughput over a link is the speed-up over sending the data uncompressed, `min(Decode, Bandwidth × 100 / Ratio) / Bandwidth`, with each codec family at its best level for that bandwidth (Figure D), one decoding thread, transfer and decoding overlapped, and compression time left out as it is paid once; higher is better.
+Cycles per byte are `frequency / decompression speed`, at the base frequency (the performance-core frequency for the M3); lower is better. Throughput over a link is the speed-up over sending the data uncompressed, `min(Decode, Bandwidth × 100 / Ratio) / Bandwidth`, with each codec family at its best level for that bandwidth (Figure D), one decoding thread, transfer and decoding overlapped, and compression time left out as it is paid once; higher is better. On slow links `zstd -3` leads by its ratio; as bandwidth grows the ZXC levels take over, from -7 down to -1, until one decoding thread is slower than the link. No LZ4 or LZ4HC level leads on any of the four machines.
 
 **Figure A**: Pareto Frontier — Compression Ratio vs. Decompression Speed (across 4 CPUs)
 
@@ -239,8 +239,6 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 | 3 GB/s | **2.60x** (`zxc -6`) | 1.65x (`lz4`) | 0.79x (`zstd --fast --1`) |
 | 7 GB/s (NVMe) | **1.78x** (`zxc -2`) | 0.89x (`lz4 --fast -17`) | 0.34x (`zstd --fast --1`) |
 
-*Reading: on Apple M3, `zstd -3` leads below 531 MB/s, then a ZXC level: -7 up to 1.94 GB/s, the faster levels up to 14.7 GB/s. Past that, one decoding thread is slower than the link and compression stops paying (6.24 GB/s for LZ4). No LZ4 or LZ4HC level ever leads.*
-
 
 ### 7.2 Cloud Server Summary (ARM64 / Google Axion Neoverse-V2)
 
@@ -295,8 +293,6 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 | 1.25 GB/s (10 GbE) | **2.94x** (`zxc -7`) | 2.74x (`lz4hc -12`) | 1.86x (`zstd --fast --1`) |
 | 3 GB/s | **2.16x** (`zxc -3`) | 1.62x (`lz4 --fast -17`) | 0.77x (`zstd --fast --1`) |
 | 7 GB/s (NVMe) | **1.35x** (`zxc -1`) | 0.74x (`lz4 --fast -17`) | 0.33x (`zstd --fast --1`) |
-
-*Reading: on Google Axion, `zstd -3` leads below 511 MB/s, then a ZXC level: -7 up to 1.21 GB/s, the faster levels up to 9.45 GB/s. Past that, one decoding thread is slower than the link and compression stops paying (5.17 GB/s for LZ4). No LZ4 or LZ4HC level ever leads.*
 
 
 ### 7.3 Build Server Summary (x86_64 / AMD EPYC 9B45, Zen 5)
@@ -353,8 +349,6 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 | 3 GB/s | **2.37x** (`zxc -4`) | 1.83x (`lz4hc -12`) | 0.81x (`zstd --fast --1`) |
 | 7 GB/s (NVMe) | **1.62x** (`zxc -1`) | 0.87x (`lz4 --fast -17`) | 0.35x (`zstd --fast --1`) |
 
-*Reading: on AMD EPYC 9B45, `zstd -3` leads below 568 MB/s, then a ZXC level: -7 up to 1.58 GB/s, the faster levels up to 11.3 GB/s. Past that, one decoding thread is slower than the link and compression stops paying (6.08 GB/s for LZ4). No LZ4 or LZ4HC level ever leads.*
-
 
 ### 7.4 Production Server Summary (x86_64 / AMD EPYC 7B13, Zen 3)
 
@@ -409,8 +403,6 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 | 1.25 GB/s (10 GbE) | **2.76x** (`zxc -6`) | 2.74x (`lz4hc -12`) | 1.48x (`zstd --fast --1`) |
 | 3 GB/s | **1.86x** (`zxc -2`) | 1.62x (`lz4 --fast -17`) | 0.62x (`zstd --fast --1`) |
 | 7 GB/s (NVMe) | **1.13x** (`zxc -1`) | 0.71x (`lz4 --fast -17`) | 0.26x (`zstd --fast --1`) |
-
-*Reading: on AMD EPYC 7B13, `zstd -3` leads below 413 MB/s, then a ZXC level: -7 up to 1.05 GB/s, the faster levels up to 7.94 GB/s. Past that, one decoding thread is slower than the link and compression stops paying (4.96 GB/s for LZ4). No LZ4 or LZ4HC level ever leads.*
 
 
 ### 7.5 Benchmarks Results
@@ -585,9 +577,9 @@ Peak decode memory drops from *compressed + decompressed* to *decompressed + abo
 *   **Interactive media and gaming (1 to 3)**: hard real-time budgets, texture streaming, asset loading; faster decode than LZ4.
 *   **Embedded and firmware (3 to 5)**: density on limited flash (kernel, initramfs) with instant-on boot.
 *   **Archival (5 and 6)**: a better ratio than LZ4 and far faster retrieval than Zstandard. Level 6 beats LZ4HC on both axes: 36.20 % on silesia against 36.46 % for `lz4hc -12`, and faster decode on every platform measured.
-*   **Maximum density (7)**: deep parse (search depth 128), 11-bit codes and Huffman-coded tokens. 33.06 % on silesia, better than `zstd -1` (34.53 %), decoded 2.2x to 3.3x faster. It fills the gap between LZ4HC and Zstandard.
-*   **Encode-bound pipelines (3 to 7)**: `ZXC_C_FAVOR_ENCODE_SPEED` drops the match split at levels 3 to 5 and the lazy step at levels 3 and 4, gives level 5 the rows of level 4 and quarters the optimal parser's search at 6 and 7. On silesia it compresses 16 % to 54 % faster for at most 0.6 % larger output; levels 3 to 5 decode 3 % to 17 % slower.
-*   **Read-mostly data (3 to 7)**: `ZXC_C_FAVOR_DECODE_SPEED` re-emits escaped matches of up to 128 bytes as sequences the decoder's fast path handles, within a growth budget per block (25 % by default). On silesia it decodes 2 % to 29 % faster for 3 % to 6 % larger output, most on Apple M3 and Zen 5.
+*   **Maximum density (7)**: deep parse (search depth 128), 11-bit codes and Huffman-coded tokens. 33.06 % on silesia, better than `zstd -1` (34.53 %), and faster to decode. It fills the gap between LZ4HC and Zstandard.
+*   **Encode-bound pipelines (3 to 7)**: `ZXC_C_FAVOR_ENCODE_SPEED` drops the match split at levels 3 to 5 and the lazy step at levels 3 and 4, gives level 5 the rows of level 4 and quarters the optimal parser's search at 6 and 7. It compresses faster for at most 0.6 % larger output on silesia; levels 3 to 5 decode more slowly.
+*   **Read-mostly data (3 to 7)**: `ZXC_C_FAVOR_DECODE_SPEED` re-emits escaped matches of up to 128 bytes as sequences the decoder's fast path handles, within a growth budget per block (25 % by default). It decodes faster for 3 % to 6 % larger output on silesia.
 *   **Small homogeneous payloads, any level**: a pre-trained dictionary (§5.7) restores the ratio that 4 KB to 128 KB blocks lose (API responses, RPC messages, key-value records, logs, small assets). One dictionary, trained offline, serves millions of independently decodable payloads.
 
 Neither mode changes the format: any v9 decoder reads the result.

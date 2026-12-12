@@ -70,6 +70,7 @@ Apple M3 (ARM64)
 | lz4 1.11.0 --fast -17 | 1473 MB/s | 6240 MB/s | 61.90 % |
 | lz4 1.11.0 | 874 MB/s | 4938 MB/s | 47.32 % |
 | lz4hc 1.11.0 -9 | 52.0 MB/s | 4632 MB/s | 36.75 % |
+| lz4hc 1.11.0 -12 | 18.2 MB/s | 4698 MB/s | 36.46 % |
 | lzav 7.2 -1 | 773 MB/s | 4269 MB/s | 39.23 % |
 | snappy 1.3.1 | 722 MB/s | 3425 MB/s | 47.85 % |
 | zstd 1.6.0 --fast --1 | 804 MB/s | 2358 MB/s | 41.01 % |
@@ -102,6 +103,7 @@ Apple M3 (ARM64)
 | lz4 1.11.0 --fast -17 | 1301 MB/s | 5173 MB/s | 61.90 % |
 | lz4 1.11.0 | 749 MB/s | 4306 MB/s | 47.32 % |
 | lz4hc 1.11.0 -9 | 42.7 MB/s | 3890 MB/s | 36.75 % |
+| lz4hc 1.11.0 -12 | 13.8 MB/s | 3973 MB/s | 36.46 % |
 | lzav 7.2 -1 | 646 MB/s | 2950 MB/s | 39.23 % |
 | snappy 1.3.1 | 567 MB/s | 2293 MB/s | 47.85 % |
 | zstd 1.6.0 --fast --1 | 629 MB/s | 2323 MB/s | 41.01 % |
@@ -136,6 +138,7 @@ Apple M3 (ARM64)
 | lz4 1.11.0 --fast -17 | 1331 MB/s | 6085 MB/s | 61.90 % |
 | lz4 1.11.0 | 805 MB/s | 5444 MB/s | 47.32 % |
 | lz4hc 1.11.0 -9 | 42.8 MB/s | 5252 MB/s | 36.75 % |
+| lz4hc 1.11.0 -12 | 16.7 MB/s | 5482 MB/s | 36.46 % |
 | lzav 7.2 -1 | 722 MB/s | 3660 MB/s | 39.23 % |
 | snappy 1.3.1 | 574 MB/s | 2438 MB/s | 47.89 % |
 | zstd 1.6.0 --fast --1 | 669 MB/s | 2432 MB/s | 41.01 % |
@@ -170,6 +173,7 @@ Apple M3 (ARM64)
 | lz4 1.11.0 --fast -17 | 1148 MB/s | 4962 MB/s | 61.90 % |
 | lz4 1.11.0 | 673 MB/s | 4102 MB/s | 47.32 % |
 | lz4hc 1.11.0 -9 | 35.3 MB/s | 3941 MB/s | 36.75 % |
+| lz4hc 1.11.0 -12 | 12.4 MB/s | 4074 MB/s | 36.46 % |
 | lzav 7.2 -1 | 513 MB/s | 3011 MB/s | 39.23 % |
 | snappy 1.3.1 | 507 MB/s | 1832 MB/s | 47.89 % |
 | zstd 1.6.0 --fast --1 | 485 MB/s | 1852 MB/s | 41.01 % |
@@ -219,7 +223,7 @@ Apple M3 (ARM64)
 zxc assets.tar                        # level 3 (default) -> assets.tar.zxc
 zxc -z -5 assets.tar assets.tar.zxc   # level 5
 zxc -z -S assets.tar assets.tar.zxc   # seekable: O(1) random-access decompression
-zxc -5 --favor-decode-speed assets.tar    # a few % larger, decompresses up to 25 % faster
+zxc -5 --favor-decode-speed assets.tar    # a few % larger, decompresses faster
 
 # Decompress. "unzxc" (POSIX installs) is an alias for "zxc -d"
 zxc -d assets.tar.zxc assets.tar
