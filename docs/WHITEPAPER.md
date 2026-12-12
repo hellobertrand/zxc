@@ -199,6 +199,7 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 | lz4 1.11.0 --fast -17 | 1.26x | 130.81 |
 | lz4 1.11.0 (Ref) | 1.00x | 100.00 |
 | lz4hc 1.11.0 -9 | 0.94x | 77.65 |
+| lz4hc 1.11.0 -12 | 0.95x | 77.04 |
 | lzav 7.2 -1 | 0.86x | 82.90 |
 | snappy 1.3.1 | 0.69x | 101.11 |
 | zstd 1.6.0 --fast --1 | 0.48x | 86.66 |
@@ -221,6 +222,7 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 | lz4 1.11.0              | 0.820       | 8.7x                  |
 | lz4 1.11.0 --fast -17   | 0.649       | 6.9x                  |
 | lz4hc 1.11.0 -9         | 0.874       | 9.3x                  |
+| lz4hc 1.11.0 -12        | 0.862       | 9.2x                  |
 | lzav 7.2 -1             | 0.949       | 10.1x                 |
 | zstd 1.6.0 -1           | 2.260       | 24.0x                 |
 | zstd 1.6.0 --fast --1   | 1.718       | 18.2x                 |
@@ -232,8 +234,8 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 
 | Link bandwidth | ZXC | LZ4 / LZ4HC | Zstandard |
 | :--- | ---: | ---: | ---: |
-| 125 MB/s (1 GbE) | 3.02x (`zxc -7`) | 2.72x (`lz4hc -9`) | **3.21x** (`zstd -3`) |
-| 1.25 GB/s (10 GbE) | **3.02x** (`zxc -7`) | 2.72x (`lz4hc -9`) | 1.89x (`zstd --fast --1`) |
+| 125 MB/s (1 GbE) | 3.02x (`zxc -7`) | 2.74x (`lz4hc -12`) | **3.21x** (`zstd -3`) |
+| 1.25 GB/s (10 GbE) | **3.02x** (`zxc -7`) | 2.74x (`lz4hc -12`) | 1.89x (`zstd --fast --1`) |
 | 3 GB/s | **2.60x** (`zxc -6`) | 1.65x (`lz4`) | 0.79x (`zstd --fast --1`) |
 | 7 GB/s (NVMe) | **1.78x** (`zxc -2`) | 0.89x (`lz4 --fast -17`) | 0.34x (`zstd --fast --1`) |
 
@@ -254,6 +256,7 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 | lz4 1.11.0 --fast -17 | 1.20x | 130.81 |
 | lz4 1.11.0 (Ref) | 1.00x | 100.00 |
 | lz4hc 1.11.0 -9 | 0.90x | 77.65 |
+| lz4hc 1.11.0 -12 | 0.92x | 77.04 |
 | lzav 7.2 -1 | 0.69x | 82.90 |
 | snappy 1.3.1 | 0.53x | 101.11 |
 | zstd 1.6.0 --fast --1 | 0.54x | 86.66 |
@@ -276,6 +279,7 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 | lz4 1.11.0              | 0.604       | 5.6x                  |
 | lz4 1.11.0 --fast -17   | 0.503       | 4.7x                  |
 | lz4hc 1.11.0 -9         | 0.668       | 6.2x                  |
+| lz4hc 1.11.0 -12        | 0.654       | 6.1x                  |
 | lzav 7.2 -1             | 0.881       | 8.2x                  |
 | zstd 1.6.0 -1           | 1.547       | 14.4x                 |
 | zstd 1.6.0 --fast --1   | 1.119       | 10.4x                 |
@@ -287,8 +291,8 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 
 | Link bandwidth | ZXC | LZ4 / LZ4HC | Zstandard |
 | :--- | ---: | ---: | ---: |
-| 125 MB/s (1 GbE) | 3.02x (`zxc -7`) | 2.72x (`lz4hc -9`) | **3.21x** (`zstd -3`) |
-| 1.25 GB/s (10 GbE) | **2.94x** (`zxc -7`) | 2.72x (`lz4hc -9`) | 1.86x (`zstd --fast --1`) |
+| 125 MB/s (1 GbE) | 3.02x (`zxc -7`) | 2.74x (`lz4hc -12`) | **3.21x** (`zstd -3`) |
+| 1.25 GB/s (10 GbE) | **2.94x** (`zxc -7`) | 2.74x (`lz4hc -12`) | 1.86x (`zstd --fast --1`) |
 | 3 GB/s | **2.16x** (`zxc -3`) | 1.62x (`lz4 --fast -17`) | 0.77x (`zstd --fast --1`) |
 | 7 GB/s (NVMe) | **1.35x** (`zxc -1`) | 0.74x (`lz4 --fast -17`) | 0.33x (`zstd --fast --1`) |
 
@@ -309,6 +313,7 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 | lz4 1.11.0 --fast -17 | 1.12x | 130.81 |
 | lz4 1.11.0 (Ref) | 1.00x | 100.00 |
 | lz4hc 1.11.0 -9 | 0.96x | 77.65 |
+| lz4hc 1.11.0 -12 | 1.01x | 77.04 |
 | lzav 7.2 -1 | 0.67x | 82.90 |
 | snappy 1.3.1 | 0.45x | 101.21 |
 | zstd 1.6.0 --fast --1 | 0.45x | 86.66 |
@@ -331,6 +336,7 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 | lz4 1.11.0              | 0.386       | 5.2x                  |
 | lz4 1.11.0 --fast -17   | 0.345       | 4.6x                  |
 | lz4hc 1.11.0 -9         | 0.400       | 5.4x                  |
+| lz4hc 1.11.0 -12        | 0.383       | 5.1x                  |
 | lzav 7.2 -1             | 0.574       | 7.7x                  |
 | zstd 1.6.0 -1           | 1.111       | 14.9x                 |
 | zstd 1.6.0 --fast --1   | 0.863       | 11.6x                 |
@@ -342,9 +348,9 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 
 | Link bandwidth | ZXC | LZ4 / LZ4HC | Zstandard |
 | :--- | ---: | ---: | ---: |
-| 125 MB/s (1 GbE) | 3.02x (`zxc -7`) | 2.72x (`lz4hc -9`) | **3.21x** (`zstd -3`) |
-| 1.25 GB/s (10 GbE) | **3.02x** (`zxc -7`) | 2.72x (`lz4hc -9`) | 1.95x (`zstd --fast --1`) |
-| 3 GB/s | **2.37x** (`zxc -4`) | 1.81x (`lz4`) | 0.81x (`zstd --fast --1`) |
+| 125 MB/s (1 GbE) | 3.02x (`zxc -7`) | 2.74x (`lz4hc -12`) | **3.21x** (`zstd -3`) |
+| 1.25 GB/s (10 GbE) | **3.02x** (`zxc -7`) | 2.74x (`lz4hc -12`) | 1.95x (`zstd --fast --1`) |
+| 3 GB/s | **2.37x** (`zxc -4`) | 1.83x (`lz4hc -12`) | 0.81x (`zstd --fast --1`) |
 | 7 GB/s (NVMe) | **1.62x** (`zxc -1`) | 0.87x (`lz4 --fast -17`) | 0.35x (`zstd --fast --1`) |
 
 *Reading: on AMD EPYC 9B45, `zstd -3` leads below 568 MB/s, then a ZXC level: -7 up to 1.58 GB/s, the faster levels up to 11.3 GB/s. Past that, one decoding thread is slower than the link and compression stops paying (6.08 GB/s for LZ4). No LZ4 or LZ4HC level ever leads.*
@@ -364,6 +370,7 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 | lz4 1.11.0 --fast -17 | 1.21x | 130.81 |
 | lz4 1.11.0 (Ref) | 1.00x | 100.00 |
 | lz4hc 1.11.0 -9 | 0.96x | 77.65 |
+| lz4hc 1.11.0 -12 | 0.99x | 77.04 |
 | lzav 7.2 -1 | 0.73x | 82.90 |
 | snappy 1.3.1 | 0.45x | 101.21 |
 | zstd 1.6.0 --fast --1 | 0.45x | 86.66 |
@@ -386,6 +393,7 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 | lz4 1.11.0              | 0.536       | 5.9x                  |
 | lz4 1.11.0 --fast -17   | 0.443       | 4.9x                  |
 | lz4hc 1.11.0 -9         | 0.558       | 6.1x                  |
+| lz4hc 1.11.0 -12        | 0.540       | 5.9x                  |
 | lzav 7.2 -1             | 0.731       | 8.0x                  |
 | zstd 1.6.0 -1           | 1.605       | 17.7x                 |
 | zstd 1.6.0 --fast --1   | 1.188       | 13.1x                 |
@@ -397,8 +405,8 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 
 | Link bandwidth | ZXC | LZ4 / LZ4HC | Zstandard |
 | :--- | ---: | ---: | ---: |
-| 125 MB/s (1 GbE) | 3.02x (`zxc -7`) | 2.72x (`lz4hc -9`) | **3.21x** (`zstd -3`) |
-| 1.25 GB/s (10 GbE) | **2.76x** (`zxc -6`) | 2.72x (`lz4hc -9`) | 1.48x (`zstd --fast --1`) |
+| 125 MB/s (1 GbE) | 3.02x (`zxc -7`) | 2.74x (`lz4hc -12`) | **3.21x** (`zstd -3`) |
+| 1.25 GB/s (10 GbE) | **2.76x** (`zxc -6`) | 2.74x (`lz4hc -12`) | 1.48x (`zstd --fast --1`) |
 | 3 GB/s | **1.86x** (`zxc -2`) | 1.62x (`lz4 --fast -17`) | 0.62x (`zstd --fast --1`) |
 | 7 GB/s (NVMe) | **1.13x** (`zxc -1`) | 0.71x (`lz4 --fast -17`) | 0.26x (`zstd --fast --1`) |
 
@@ -441,6 +449,7 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 | lz4 1.11.0              |   874 MB/s |  4938 MB/s |   100297438 | 47.32 | 1 files|
 | lz4 1.11.0 --fast -17   |  1473 MB/s |  6240 MB/s |   131194546 | 61.90 | 1 files|
 | lz4hc 1.11.0 -9         |  52.0 MB/s |  4632 MB/s |    77884448 | 36.75 | 1 files|
+| lz4hc 1.11.0 -12        |  18.2 MB/s |  4698 MB/s |    77265767 | 36.46 | 1 files|
 | lzav 7.2 -1             |   773 MB/s |  4269 MB/s |    83147688 | 39.23 | 1 files|
 | snappy 1.3.1            |   722 MB/s |  3425 MB/s |   101415443 | 47.85 | 1 files|
 | zstd 1.6.0 --fast --1   |   804 MB/s |  2358 MB/s |    86916294 | 41.01 | 1 files|
@@ -474,6 +483,7 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 | lz4 1.11.0              |   749 MB/s |  4306 MB/s |   100297438 | 47.32 | 1 files|
 | lz4 1.11.0 --fast -17   |  1301 MB/s |  5173 MB/s |   131194546 | 61.90 | 1 files|
 | lz4hc 1.11.0 -9         |  42.7 MB/s |  3890 MB/s |    77884448 | 36.75 | 1 files|
+| lz4hc 1.11.0 -12        |  13.8 MB/s |  3973 MB/s |    77265767 | 36.46 | 1 files|
 | lzav 7.2 -1             |   646 MB/s |  2950 MB/s |    83147688 | 39.23 | 1 files|
 | snappy 1.3.1            |   567 MB/s |  2293 MB/s |   101415443 | 47.85 | 1 files|
 | zstd 1.6.0 --fast --1   |   629 MB/s |  2323 MB/s |    86916294 | 41.01 | 1 files|
@@ -507,6 +517,7 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 | lz4 1.11.0              |   805 MB/s |  5444 MB/s |   100297438 | 47.32 | 1 files|
 | lz4 1.11.0 --fast -17   |  1331 MB/s |  6085 MB/s |   131194546 | 61.90 | 1 files|
 | lz4hc 1.11.0 -9         |  42.8 MB/s |  5252 MB/s |    77884448 | 36.75 | 1 files|
+| lz4hc 1.11.0 -12        |  16.7 MB/s |  5482 MB/s |    77265767 | 36.46 | 1 files|
 | lzav 7.2 -1             |   722 MB/s |  3660 MB/s |    83147688 | 39.23 | 1 files|
 | snappy 1.3.1            |   574 MB/s |  2438 MB/s |   101512076 | 47.89 | 1 files|
 | zstd 1.6.0 --fast --1   |   669 MB/s |  2432 MB/s |    86916294 | 41.01 | 1 files|
@@ -540,6 +551,7 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 | lz4 1.11.0              |   673 MB/s |  4102 MB/s |   100297438 | 47.32 | 1 files|
 | lz4 1.11.0 --fast -17   |  1148 MB/s |  4962 MB/s |   131194546 | 61.90 | 1 files|
 | lz4hc 1.11.0 -9         |  35.3 MB/s |  3941 MB/s |    77884448 | 36.75 | 1 files|
+| lz4hc 1.11.0 -12        |  12.4 MB/s |  4074 MB/s |    77265767 | 36.46 | 1 files|
 | lzav 7.2 -1             |   513 MB/s |  3011 MB/s |    83147688 | 39.23 | 1 files|
 | snappy 1.3.1            |   507 MB/s |  1832 MB/s |   101512076 | 47.89 | 1 files|
 | zstd 1.6.0 --fast --1   |   485 MB/s |  1852 MB/s |    86916294 | 41.01 | 1 files|
@@ -572,7 +584,7 @@ Peak decode memory drops from *compressed + decompressed* to *decompressed + abo
 
 *   **Interactive media and gaming (1 to 3)**: hard real-time budgets, texture streaming, asset loading; faster decode than LZ4.
 *   **Embedded and firmware (3 to 5)**: density on limited flash (kernel, initramfs) with instant-on boot.
-*   **Archival (5 and 6)**: a better ratio than LZ4 and far faster retrieval than Zstandard. Level 6 beats LZ4HC on both axes: 36.20 % against 36.75 % on silesia, and faster decode on every platform measured.
+*   **Archival (5 and 6)**: a better ratio than LZ4 and far faster retrieval than Zstandard. Level 6 beats LZ4HC on both axes: 36.20 % on silesia against 36.46 % for `lz4hc -12`, and faster decode on every platform measured.
 *   **Maximum density (7)**: deep parse (search depth 128), 11-bit codes and Huffman-coded tokens. 33.06 % on silesia, better than `zstd -1` (34.53 %), decoded 2.2x to 3.3x faster. It fills the gap between LZ4HC and Zstandard.
 *   **Encode-bound pipelines (3 to 7)**: `ZXC_C_FAVOR_ENCODE_SPEED` drops the match split at levels 3 to 5 and the lazy step at levels 3 and 4, gives level 5 the rows of level 4 and quarters the optimal parser's search at 6 and 7. On silesia it compresses 16 % to 54 % faster for at most 0.6 % larger output; levels 3 to 5 decode 3 % to 17 % slower.
 *   **Read-mostly data (3 to 7)**: `ZXC_C_FAVOR_DECODE_SPEED` re-emits escaped matches of up to 128 bytes as sequences the decoder's fast path handles, within a growth budget per block (25 % by default). On silesia it decodes 2 % to 29 % faster for 3 % to 6 % larger output, most on Apple M3 and Zen 5.
