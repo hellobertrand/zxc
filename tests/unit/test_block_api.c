@@ -1827,15 +1827,12 @@ static size_t forge_expected(uint8_t* out, const forged_seq_t* seq, const uint32
  * sees the first byte out of bounds. @p out receives the decoded bytes. */
 static int64_t forge_decode(zxc_dctx* dctx, const int strict, const uint8_t* blk, const size_t sz,
                             const size_t cap, uint8_t* out) {
-    uint8_t* const src = (uint8_t*)malloc(sz);
-    uint8_t* const dst = (uint8_t*)malloc(cap);
-    int64_t r = ZXC_ERROR_MEMORY;
-    if (src && dst) {
-        memcpy(src, blk, sz);
-        r = strict ? zxc_decompress_block_safe(dctx, src, sz, dst, cap)
-                   : zxc_decompress_block(dctx, src, sz, dst, cap);
-        if (r > 0 && (size_t)r <= cap) memcpy(out, dst, (size_t)r);
-    }
+    uint8_t* const src = (uint8_t*)test_malloc(sz);
+    uint8_t* const dst = (uint8_t*)test_malloc(cap);
+    memcpy(src, blk, sz);
+    const int64_t r = strict ? zxc_decompress_block_safe(dctx, src, sz, dst, cap)
+                             : zxc_decompress_block(dctx, src, sz, dst, cap);
+    if (r > 0 && (size_t)r <= cap) memcpy(out, dst, (size_t)r);
     free(src);
     free(dst);
     return r;
@@ -1969,8 +1966,11 @@ int test_block_api_sequence_bounds(void) {
             }
         }
 
-        // Altered blocks: the verdicts of the two decoders must agree.
-        for (int rolled = 0; rolled < 2; rolled++) {
+        // Altered blocks: the verdicts of the two decoders must agree. The long
+        // filler lets the 4x loops run, the short one leaves most to the 1x loops.
+        for (int v = 0; v < 4; v++) {
+            const int rolled = v & 1;
+            const size_t behind = v & 2 ? 1100 : 8;
             forged_seq_t seq[9];
             uint32_t n_lit = 0;
             size_t n = 0;
@@ -1980,8 +1980,8 @@ int test_block_api_sequence_bounds(void) {
                 n_lit += s.ll;
                 n += s.ll + s.ml;
             }
-            const size_t sz = forge_sequences(blk, kind, seq, 9, n_lit, 8, n);
-            for (size_t at = ZXC_BLOCK_HEADER_SIZE; at < sz; at++) {
+            const size_t sz = forge_sequences(blk, kind, seq, 9, n_lit, behind, n);
+            for (size_t at = ZXC_BLOCK_HEADER_SIZE; at < sz - behind; at++) {
                 const uint8_t alts[] = {
                     0x00, 0xFF, 0xF0, 0x0F, (uint8_t)(blk[at] ^ 0x01), (uint8_t)(blk[at] ^ 0x80)};
                 for (size_t a = 0; a < sizeof(alts); a++) {

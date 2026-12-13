@@ -808,16 +808,11 @@ int zxc_huf_nudge_code_lengths(const uint32_t* RESTRICT freq, uint8_t* RESTRICT 
         zxc_huf_nudge_assign(blc_w, sym_order, cand[n_cand]);
         n_cand++;
     }
-    int max_len0 = 0;
-    for (int l = LU; l >= 1; l--) {
-        if (blc0[l]) {
-            max_len0 = l;
-            break;
-        }
-    }
+    int max_len0 = LU;
+    while (max_len0 > 1 && !blc0[max_len0]) max_len0--;
     for (int cut = 1; cut <= 2; cut++) {
         const int cap2 = max_len0 - cut;
-        if (cap2 < 2 || ((uint32_t)1 << cap2) < (uint32_t)n) break;
+        if (((uint32_t)1 << cap2) < (uint32_t)n) break;
         if (cut == 1) pm_levels(&ws->pm, leaves, n, cap2);
         pm_lengths(&ws->pm, leaves, n, cap2, cand[n_cand]);
         n_cand++;
