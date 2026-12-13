@@ -245,6 +245,8 @@ typedef struct {
  *     Bytes of @c ahead read (short at the end of the file), -1 when none.
  * @var zxc_stream_ctx_t::src_total
  *     Compression: source bytes read.
+ * @var zxc_stream_ctx_t::src_size
+ *     Compression: source bytes expected, 0 when unknown.
  * @var zxc_stream_ctx_t::digest
  *     Decompression: the frame's archive digest, folded by the reader.
  */
@@ -290,6 +292,7 @@ typedef struct {
     uint8_t ahead[ZXC_BLOCK_HEADER_SIZE];
     int ahead_len;
     uint64_t src_total;
+    uint64_t src_size;
     uint64_t digest;
 } zxc_stream_ctx_t;
 
@@ -1088,13 +1091,22 @@ _failed:
     return 0;
 }
 
-/** @brief Fills a compression job with the next chunks of the source. */
+/**
+ * @brief Fills a compression job with the next chunks of the source.
+ *
+ * A job takes its share of what is left to read, down to one chunk: a small file
+ * and the end of a large one still occupy every worker.
+ */
 static size_t zxc_stream_read_chunks(zxc_stream_ctx_t* ctx, FILE* f_in, zxc_stream_job_t* job,
                                      int* n_blocks, int* eof) {
-    const size_t got = fread(job->in_buf, 1, ctx->job_in_max, f_in);
+    const uint64_t left = ctx->src_size > ctx->src_total ? ctx->src_size - ctx->src_total : 0;
+    const uint64_t share = left / ctx->ring_size / ctx->chunk_size * ctx->chunk_size;
+    size_t want = share < ctx->job_in_max ? (size_t)share : ctx->job_in_max;
+    if (want < ctx->chunk_size) want = ctx->chunk_size;
+    const size_t got = fread(job->in_buf, 1, want, f_in);
     ctx->src_total += got;
     *n_blocks = (int)(got / ctx->chunk_size);  // Only the last job's may be partial
-    if (got < ctx->job_in_max) {
+    if (got < want) {
         *eof = 1;
         if (UNLIKELY(!feof(f_in))) {
             zxc_stream_reader_fail(ctx, ZXC_ERROR_IO);
@@ -1413,12 +1425,14 @@ int64_t zxc_stream_compress(FILE* f_in, FILE* f_out, const zxc_cctx* cfg) {
     ctx->dict_size = dict_size;
     ctx->dict_huf = dict_huf;
 
-    // Input size for progress tracking; for decompression the CLI passes it.
+    // Input size for progress tracking (for decompression the CLI passes it) and job sizes.
     long long saved_pos = 0;
     uint64_t in_size = 0;
-    if (cb && zxc_file_span(f_in, &saved_pos, &in_size) == ZXC_OK) {
-        ctx->total_input_bytes = in_size;   // LCOV_EXCL_LINE
-        fseeko(f_in, saved_pos, SEEK_SET);  // LCOV_EXCL_LINE
+    if ((cb || zxc_stream_regular_fd(f_in) >= 0) &&
+        zxc_file_span(f_in, &saved_pos, &in_size) == ZXC_OK) {
+        ctx->total_input_bytes = in_size;
+        if (in_size > (uint64_t)saved_pos) ctx->src_size = in_size - (uint64_t)saved_pos;
+        fseeko(f_in, saved_pos, SEEK_SET);
     }
 
     // Seekable: initial block-size tracking array

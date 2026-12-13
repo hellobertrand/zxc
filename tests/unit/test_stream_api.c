@@ -1562,12 +1562,12 @@ int test_stream_compress_batches(void) {
     gen_lz_data(src, MAX);
     gen_random_data(src + JOB / 2, JOB); /* RAW blocks among the others */
     int ok = 1;
-    /* Bit 0: checksum, bit 1: seek table, bit 2: dictionary, bit 3: one worker. */
-    for (int v = 0; ok && v < 16; v++) {
-        zxc_cctx* const c = cctx_for(v & 8 ? 1 : 3, 3, v & 1);
+    /* Bit 0: checksum, bit 1: seek table, bit 2: one worker, bit 3: dictionary. */
+    for (int v = 0; ok && v < 8 * (1 + TEST_HAS_DICT); v++) {
+        zxc_cctx* const c = cctx_for(v & 4 ? 1 : 3, 3, v & 1);
         if (!c || zxc_cctx_set_param(c, ZXC_C_BLOCK_SIZE, BS) != ZXC_OK ||
             zxc_cctx_set_param(c, ZXC_C_SEEKABLE, (v >> 1) & 1) != ZXC_OK ||
-            (v & 4 && zxc_cctx_set_dict(c, dict, sizeof(dict) - 1, NULL) != ZXC_OK)) {
+            (v & 8 && zxc_cctx_set_dict(c, dict, sizeof(dict) - 1, NULL) != ZXC_OK)) {
             printf("  [FAIL] configuration %d\n", v);
             ok = 0;
         }
@@ -1590,6 +1590,36 @@ int test_stream_compress_batches(void) {
         }
         zxc_free_cctx(c);
     }
+    if (ok) printf("PASS\n\n");
+    return ok;
+}
+
+static void count_jobs_cb(uint64_t done, uint64_t total, const void* user_data) {
+    (void)done;
+    (void)total;
+    ++*(int*)(uintptr_t)user_data;
+}
+
+/* A file no larger than one batch is still shared between the workers; the
+ * writer reports once per job. */
+int test_stream_compress_shares_small_file(void) {
+    printf("=== TEST: Stream - a small file occupies every worker ===\n");
+    enum { BS = 4096, N = 64 * BS, WORKERS = 4 };
+    static uint8_t src[N];
+    gen_lz_data(src, N);
+    int jobs = 0;
+    zxc_cctx* const c = cctx_for(WORKERS, 3, 1);
+    FILE* const f_in = test_tmpfile();
+    FILE* const f_out = test_tmpfile();
+    const int ready = c && zxc_cctx_set_param(c, ZXC_C_BLOCK_SIZE, BS) == ZXC_OK &&
+                      zxc_cctx_set_progress(c, count_jobs_cb, &jobs) == ZXC_OK &&
+                      fwrite(src, 1, N, f_in) == N && fseek(f_in, 0, SEEK_SET) == 0;
+    const int64_t r = ready ? zxc_stream_compress(f_in, f_out, c) : -1;
+    const int ok = r > 0 && jobs >= 2 * WORKERS;
+    if (!ok) printf("  [FAIL] %lld, %d jobs\n", (long long)r, jobs);
+    fclose(f_in);
+    fclose(f_out);
+    zxc_free_cctx(c);
     if (ok) printf("PASS\n\n");
     return ok;
 }
