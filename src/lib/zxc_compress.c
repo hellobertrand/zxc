@@ -326,10 +326,94 @@ static ZXC_ALWAYS_INLINE int zxc_spl_match_split_far(const uint16_t off) {
     return (uint32_t)off + ZXC_LZ_OFFSET_BIAS >= ZXC_SPL_MATCH_SPLIT_MIN_OFFSET;
 }
 
+/** @brief Escapes of up to 32 tokens: bit i of @c ml and @c ll is set when that
+ *         nibble of token i saturates. */
+typedef struct {
+    uint32_t ml;
+    uint32_t ll;
+} zxc_spl_escapes_t;
+
+/** @brief Escapes of the @p n tokens at @p tokens, @p n in [1, 32]. */
+static ZXC_ALWAYS_INLINE zxc_spl_escapes_t zxc_spl_escapes(const uint8_t* tokens,
+                                                           const uint32_t n) {
+    uint8_t tail[32];
+    if (UNLIKELY(n < sizeof(tail))) {
+        ZXC_MEMSET(tail, 0, sizeof(tail));
+        ZXC_MEMCPY(tail, tokens, n);
+        tokens = tail;
+    }
+    zxc_spl_escapes_t esc;
+#if defined(ZXC_USE_AVX2)
+    const __m256i lo = _mm256_set1_epi8(0x0F);
+    const __m256i hi = _mm256_set1_epi8((char)0xF0);
+    const __m256i t = _mm256_loadu_si256((const __m256i*)(const void*)tokens);
+    esc.ml = (uint32_t)_mm256_movemask_epi8(_mm256_cmpeq_epi8(_mm256_and_si256(t, lo), lo));
+    esc.ll = (uint32_t)_mm256_movemask_epi8(_mm256_cmpeq_epi8(_mm256_and_si256(t, hi), hi));
+#elif defined(ZXC_USE_SSE2)
+    const __m128i lo = _mm_set1_epi8(0x0F);
+    const __m128i hi = _mm_set1_epi8((char)0xF0);
+    const __m128i t0 = _mm_loadu_si128((const __m128i*)(const void*)tokens);
+    const __m128i t1 = _mm_loadu_si128((const __m128i*)(const void*)(tokens + 16));
+    esc.ml = (uint32_t)_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_and_si128(t0, lo), lo)) |
+             ((uint32_t)_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_and_si128(t1, lo), lo)) << 16);
+    esc.ll = (uint32_t)_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_and_si128(t0, hi), hi)) |
+             ((uint32_t)_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_and_si128(t1, hi), hi)) << 16);
+#elif defined(ZXC_USE_NEON64)
+    // No byte movemask: one weight per lane, summed pairwise down to 8 bytes.
+    const uint8x16_t weight = vreinterpretq_u8_u64(vdupq_n_u64(0x8040201008040201ULL));
+    const uint8x16_t lo = vdupq_n_u8(0x0F);
+    const uint8x16_t hi = vdupq_n_u8(0xF0);
+    const uint8x16_t t0 = vld1q_u8(tokens);
+    const uint8x16_t t1 = vld1q_u8(tokens + 16);
+    const uint8x16_t ml = vpaddq_u8(vandq_u8(vceqq_u8(vandq_u8(t0, lo), lo), weight),
+                                    vandq_u8(vceqq_u8(vandq_u8(t1, lo), lo), weight));
+    const uint8x16_t ll =
+        vpaddq_u8(vandq_u8(vcgeq_u8(t0, hi), weight), vandq_u8(vcgeq_u8(t1, hi), weight));
+    const uint8x16_t sum = vpaddq_u8(ml, ll);
+    const uint64_t m = vgetq_lane_u64(vreinterpretq_u64_u8(vpaddq_u8(sum, sum)), 0);
+    esc.ml = (uint32_t)m;
+    esc.ll = (uint32_t)(m >> 32);
+#else
+    esc.ml = 0;
+    esc.ll = 0;
+    for (uint32_t i = 0; i < 32; i += sizeof(uint64_t)) {
+        // A nibble of 15 plus one carries into bit 4 of its byte; the multiply
+        // gathers those bits.
+        const uint64_t t = zxc_le64(tokens + i);
+        const uint64_t ml = (t & 0x0F0F0F0F0F0F0F0FULL) + 0x0101010101010101ULL;
+        const uint64_t ll = ((t >> 4) & 0x0F0F0F0F0F0F0F0FULL) + 0x0101010101010101ULL;
+        const uint64_t ml1 = (ml >> 4) & 0x0101010101010101ULL;
+        const uint64_t ll1 = (ll >> 4) & 0x0101010101010101ULL;
+        esc.ml |= (uint32_t)((ml1 * 0x0102040810204080ULL) >> 56) << i;
+        esc.ll |= (uint32_t)((ll1 * 0x0102040810204080ULL) >> 56) << i;
+    }
+#endif
+    return esc;
+}
+
+/** @brief Escape history a context keys on in a block of @p n_seq sequences, in bits. */
+static ZXC_ALWAYS_INLINE uint32_t zxc_spl_match_split_order(const uint32_t n_seq) {
+    uint32_t order = ZXC_SPL_MATCH_SPLIT_CTX_BITS;
+    while (order > 2 && (n_seq >> order) < 16) order--;
+    return order;
+}
+
+/**
+ * @brief Slides the escape window to the next 32 sequences, whose ML escapes are @p ml.
+ *
+ * The context of sequence k of the 32 is then `(window >> k)` on @p order bits:
+ * the escapes of the @p order sequences before it.
+ */
+static ZXC_ALWAYS_INLINE uint64_t zxc_spl_match_split_slide(const uint64_t window,
+                                                            const uint32_t ml,
+                                                            const uint32_t order) {
+    return (window >> 32) | ((uint64_t)ml << order);
+}
+
 /**
  * @brief Predictability of the block's ML-escape branch, for the split decision.
  *
- * Contexts are the last `order` escape bits; @p side records each sequence's.
+ * Contexts are the last `order` escape bits (zxc_spl_match_split_slide).
  * @p ctx_bad marks the contexts where an escape is the minority outcome: the
  * decoder's predictor guesses "no escape" and misses. Four rotating histogram
  * lanes keep an inline run off one store-forwarding chain.
@@ -339,31 +423,42 @@ static ZXC_ALWAYS_INLINE int zxc_spl_match_split_far(const uint16_t off) {
  */
 static int zxc_spl_match_split_analyze(const uint8_t* RESTRICT tokens, const uint32_t n_seq,
                                        zxc_spl_match_split_hist_t* RESTRICT hist_buf,
-                                       uint8_t* RESTRICT ctx_bad, uint8_t* RESTRICT side) {
-    uint32_t order = ZXC_SPL_MATCH_SPLIT_CTX_BITS;
-    while (order > 2 && (n_seq >> order) < 16) order--;
+                                       uint8_t* RESTRICT ctx_bad) {
+    const uint32_t order = zxc_spl_match_split_order(n_seq);
     const uint32_t hmask = (1U << order) - 1U;
-    uint32_t (*const ctx_hist)[2][1U << ZXC_SPL_MATCH_SPLIT_CTX_BITS] = *hist_buf;
-    for (uint32_t l = 0; l < 4; l++) {
-        ZXC_MEMSET(ctx_hist[l][0], 0, (hmask + 1) * sizeof(uint32_t));
-        ZXC_MEMSET(ctx_hist[l][1], 0, (hmask + 1) * sizeof(uint32_t));
-    }
-    uint32_t hist = 0, n_esc = 0;
-    for (uint32_t i = 0; i < n_seq; i++) {
-        const uint32_t esc = (tokens[i] & ZXC_TOKEN_ML_MASK) == ZXC_TOKEN_ML_MASK;
-        side[i] = (uint8_t)hist;
-        ctx_hist[i & 3][esc][hist]++;
-        hist = ((hist << 1) | esc) & hmask;
-        n_esc += esc;
+    uint32_t (*const seqs)[1U << ZXC_SPL_MATCH_SPLIT_CTX_BITS] = *hist_buf;
+    uint32_t* const escapes = seqs[4];
+    for (uint32_t l = 0; l < 5; l++) ZXC_MEMSET(seqs[l], 0, (hmask + 1) * sizeof(uint32_t));
+
+    uint64_t window = 0;
+    uint32_t n_esc = 0;
+    for (uint32_t i = 0; i < n_seq; i += 32) {
+        const uint32_t n = (n_seq - i < 32) ? n_seq - i : 32;
+        const uint32_t ml = zxc_spl_escapes(tokens + i, n).ml;
+        window = zxc_spl_match_split_slide(window, ml, order);
+        if (window == 0) {
+            seqs[0][0] += n;
+            continue;
+        }
+        uint32_t k = 0;
+        for (; k + 4 <= n; k += 4) {
+            const uint32_t w = (uint32_t)(window >> k);
+            seqs[0][w & hmask]++;
+            seqs[1][(w >> 1) & hmask]++;
+            seqs[2][(w >> 2) & hmask]++;
+            seqs[3][(w >> 3) & hmask]++;
+        }
+        for (; k < n; k++) seqs[0][(uint32_t)(window >> k) & hmask]++;
+        for (uint32_t m = ml; m != 0; m &= m - 1) {
+            escapes[(uint32_t)(window >> zxc_ctz32(m)) & hmask]++;
+            n_esc++;
+        }
     }
     // No conditional sum here: GCC 14.2 miscompiles it for AVX-512
     uint32_t errors = 0;
     for (uint32_t c = 0; c <= hmask; c++) {
-        uint32_t n0 = 0, n1 = 0;
-        for (uint32_t l = 0; l < 4; l++) {
-            n0 += ctx_hist[l][0][c];
-            n1 += ctx_hist[l][1][c];
-        }
+        const uint32_t n1 = escapes[c];
+        const uint32_t n0 = seqs[0][c] + seqs[1][c] + seqs[2][c] + seqs[3][c] - n1;
         ctx_bad[c] = (n1 < n0);  // escape a strict minority in its context
         errors += (n0 < n1) ? n0 : n1;
     }
@@ -436,9 +531,10 @@ static uint32_t zxc_spl_match_split_budget_cap(const uint8_t* RESTRICT tokens,
  * ZXC_SPL_MATCH_SPLIT_MIN_OFFSET splits up to the budget's cap
  * (zxc_spl_match_split_budget_cap), so the option never splits less.
  *
- * In place: pass 1 turns @p side from each sequence's context into its length
- * code to split (0 = keep) and compacts the kept extras forward; pass 2 expands
- * tokens and offsets backward, each write at or past its read. A piece
+ * In place: pass 1 visits the escaped sequences, records in @p side the length
+ * codes to split (0 = keep) and compacts the kept extras forward; pass 2 expands
+ * tokens and offsets backward, each write at or past its read. @p side runs
+ * backward too, last sequence first, so that pass 2 reads it forward. A piece
  * consumes at least ZXC_LZ_MIN_MATCH_LEN input bytes, so the count fits the
  * block's sequence buffers.
  *
@@ -470,31 +566,41 @@ static uint32_t zxc_spl_match_split_block(uint8_t* RESTRICT tokens, uint16_t* RE
     uint32_t all_cap = ZXC_SPL_INLINE_ML_CODE, gate_cap = ZXC_SPL_INLINE_ML_CODE;
     if (budget_pct)
         all_cap = zxc_spl_match_split_budget_cap(tokens, offsets, extras, *extras_sz, n_seq, lit_c,
-                                                 off_bytes, (*hist_buf)[0][0], budget_pct);
+                                                 off_bytes, (*hist_buf)[0], budget_pct);
     if (gate_max > ZXC_SPL_INLINE_ML_CODE &&
-        zxc_spl_match_split_analyze(tokens, n_seq, hist_buf, ctx_bad, side))
+        zxc_spl_match_split_analyze(tokens, n_seq, hist_buf, ctx_bad))
         gate_cap = gate_max;
     if (all_cap == ZXC_SPL_INLINE_ML_CODE && gate_cap == ZXC_SPL_INLINE_ML_CODE) return n_seq;
 
     // 1. Mark the matches to split and drop their varints; the other extras
     // move forward.
+    const uint32_t order = zxc_spl_match_split_order(n_seq);
+    const uint32_t hmask = (1U << order) - 1U;
+    uint64_t window = 0;
     size_t r = 0, w = 0;
     uint32_t extra = 0;
-    for (uint32_t i = 0; i < n_seq; i++) {
-        const uint8_t tok = tokens[i];
-        const int bad = gate_cap != ZXC_SPL_INLINE_ML_CODE && ctx_bad[side[i]];
-        side[i] = 0;
-        if ((tok >> ZXC_TOKEN_LIT_BITS) == ZXC_TOKEN_LL_MASK)
-            zxc_varint_keep(extras, &w, &r, extras_end);
-        if ((tok & ZXC_TOKEN_ML_MASK) != ZXC_TOKEN_ML_MASK) continue;
-        const uint8_t* p = extras + r;
-        const uint32_t code = zxc_read_varint(&p, extras_end) + ZXC_TOKEN_ML_MASK;
-        if ((code <= all_cap && zxc_spl_match_split_far(offsets[i])) || (bad && code <= gate_cap)) {
-            side[i] = (uint8_t)code;
-            extra += zxc_spl_match_split_pieces(code) - 1;
-            r = (size_t)(p - extras);
-        } else {
-            zxc_extras_move(extras, &w, &r, p);
+    ZXC_MEMSET(side, 0, n_seq);
+    for (uint32_t base = 0; base < n_seq; base += 32) {
+        const zxc_spl_escapes_t esc =
+            zxc_spl_escapes(tokens + base, (n_seq - base < 32) ? n_seq - base : 32);
+        window = zxc_spl_match_split_slide(window, esc.ml, order);
+        for (uint32_t m = esc.ml | esc.ll; m != 0; m &= m - 1) {
+            const uint32_t k = (uint32_t)zxc_ctz32(m);
+            const uint32_t i = base + k;
+            if ((esc.ll >> k) & 1U) zxc_varint_keep(extras, &w, &r, extras_end);
+            if (!((esc.ml >> k) & 1U)) continue;
+            const int bad =
+                gate_cap != ZXC_SPL_INLINE_ML_CODE && ctx_bad[(uint32_t)(window >> k) & hmask];
+            const uint8_t* p = extras + r;
+            const uint32_t code = zxc_read_varint(&p, extras_end) + ZXC_TOKEN_ML_MASK;
+            if ((code <= all_cap && zxc_spl_match_split_far(offsets[i])) ||
+                (bad && code <= gate_cap)) {
+                side[n_seq - 1 - i] = (uint8_t)code;
+                extra += zxc_spl_match_split_pieces(code) - 1;
+                r = (size_t)(p - extras);
+            } else {
+                zxc_extras_move(extras, &w, &r, p);
+            }
         }
     }
     *extras_sz = w;
@@ -503,16 +609,33 @@ static uint32_t zxc_spl_match_split_block(uint8_t* RESTRICT tokens, uint16_t* RE
     // 2. Expand backward. A marked sequence spans its pieces, written forward: the
     // first keeps the literal nibble and its escape, the last takes the remainder.
     uint32_t out = n_seq + extra;
-    for (uint32_t i = n_seq; i-- > 0;) {
+    uint32_t i = n_seq;
+    while (i > 0) {
+        const uint8_t* const codes = side + (n_seq - i);
+        // Copy 16 sequences, advance past the kept ones. 16 clear of the input,
+        // the copy lands on none that is still to read.
+        if (i >= 16 && out - i >= 16) {
+            zxc_copy16(tokens + out - 16, tokens + i - 16);
+            zxc_copy16(offsets + out - 8, offsets + i - 8);
+            zxc_copy16(offsets + out - 16, offsets + i - 16);
+            uint32_t kept = (uint32_t)zxc_ctz64(zxc_le64(codes)) >> 3;
+            if (kept == 8) kept += (uint32_t)zxc_ctz64(zxc_le64(codes + 8)) >> 3;
+            if (kept != 0) {
+                i -= kept;
+                out -= kept;
+                continue;
+            }
+        }
+        i--;
         const uint8_t tok = tokens[i];
         const uint16_t off = offsets[i];
-        if (side[i] == 0) {
+        uint32_t code = codes[0];
+        if (code == 0) {
             out--;
             tokens[out] = tok;
             offsets[out] = off;
             continue;
         }
-        uint32_t code = side[i];
         uint8_t ll_bits = tok & (uint8_t)(ZXC_TOKEN_LL_MASK << ZXC_TOKEN_LIT_BITS);
         out -= zxc_spl_match_split_pieces(code);
         uint32_t k = out;
