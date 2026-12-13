@@ -168,7 +168,7 @@ Blocks are encoded independently, so a small block (4 KB to 128 KB) has little h
 
 ## 7. Performance Analysis (Benchmarks)
 
-**Methodology.** lzbench 2.4.2 (by inikep), ZXC 1.1.0, built with `MOREFLAGS="-march=native"`, 512 KB blocks, checksums off, one thread, on [silesia.tar](https://github.com/DataCompression/corpus-collection/tree/main/Silesia-Corpus) (202 MB). The three Google Cloud instances run one thread per core (SMT disabled on the x86 C4D and C2D instances).
+**Methodology.** lzbench 2.4.2 (by inikep), ZXC 1.1.0, built with `MOREFLAGS="-march=native"`, 512 KB blocks, checksums off, one thread, on [silesia.tar](https://github.com/DataCompression/corpus-collection/tree/main/Silesia-Corpus) (202 MB). Each speed is the best of at least three runs. The three Google Cloud instances run one thread per core (SMT disabled on the x86 C4D and C2D instances).
 * **Client:** Apple M3, macOS 27, Clang 21
 * **Cloud:** Google Axion (Neoverse-V2), Google Cloud C4A, Linux, GCC 14
 * **Build:** AMD EPYC 9B45 (Zen 5, 2.1 GHz, SMT off), Google Cloud C4D, Linux, GCC 14
@@ -189,8 +189,8 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 
 | Compressor | Decompression Speed (Ratio vs LZ4) | Compressed Size (Index LZ4=100) (Lower is Better) |
 | :--- | :--- | :--- |
-| **zxc 1.1.0 -1** | **2.97x** | **130.51** |
-| **zxc 1.1.0 -2** | **2.52x** | **113.81** |
+| **zxc 1.1.0 -1** | **3.02x** | **130.51** |
+| **zxc 1.1.0 -2** | **2.56x** | **113.81** |
 | **zxc 1.1.0 -3** | **2.28x** | **97.64** |
 | **zxc 1.1.0 -4** | **2.06x** | **89.06** |
 | **zxc 1.1.0 -5** | **1.89x** | **84.52** |
@@ -200,9 +200,9 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 | lz4 1.11.0 (Ref) | 1.00x | 100.00 |
 | lz4hc 1.11.0 -9 | 0.94x | 77.65 |
 | lz4hc 1.11.0 -12 | 0.95x | 77.04 |
-| lzav 7.2 -1 | 0.86x | 82.90 |
+| lzav 7.2 -1 | 0.87x | 82.90 |
 | snappy 1.3.1 | 0.69x | 101.11 |
-| zstd 1.6.0 --fast --1 | 0.48x | 86.66 |
+| zstd 1.6.0 --fast --1 | 0.47x | 86.66 |
 | zstd 1.6.0 -1 | 0.36x | 72.98 |
 | zstd 1.6.0 -3 | 0.33x | 65.94 |
 | zlib 1.4 -1 | 0.09x | 77.03 |
@@ -212,50 +212,50 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 | Compressor              | Cycles/Byte | Performance vs memcpy (*) |
 | ----------------------- | ----------- | --------------------- |
 | memcpy                  | 0.094       | 1.00x (baseline)      |
-| **zxc 1.1.0 -1**       | **0.276**   | **2.9x**              |
-| **zxc 1.1.0 -2**       | **0.326**   | **3.5x**              |
-| **zxc 1.1.0 -3**       | **0.361**   | **3.8x**              |
-| **zxc 1.1.0 -4**       | **0.398**   | **4.2x**              |
-| **zxc 1.1.0 -5**       | **0.434**   | **4.6x**              |
-| **zxc 1.1.0 -6**       | **0.519**   | **5.5x**              |
-| **zxc 1.1.0 -7**       | **0.690**   | **7.3x**              |
+| **zxc 1.1.0 -1**       | **0.272**   | **2.9x**              |
+| **zxc 1.1.0 -2**       | **0.320**   | **3.4x**              |
+| **zxc 1.1.0 -3**       | **0.359**   | **3.8x**              |
+| **zxc 1.1.0 -4**       | **0.397**   | **4.2x**              |
+| **zxc 1.1.0 -5**       | **0.433**   | **4.6x**              |
+| **zxc 1.1.0 -6**       | **0.518**   | **5.5x**              |
+| **zxc 1.1.0 -7**       | **0.689**   | **7.3x**              |
 | lz4 1.11.0              | 0.820       | 8.7x                  |
 | lz4 1.11.0 --fast -17   | 0.649       | 6.9x                  |
-| lz4hc 1.11.0 -9         | 0.874       | 9.3x                  |
-| lz4hc 1.11.0 -12        | 0.862       | 9.2x                  |
-| lzav 7.2 -1             | 0.949       | 10.1x                 |
-| zstd 1.6.0 -1           | 2.260       | 24.0x                 |
-| zstd 1.6.0 --fast --1   | 1.718       | 18.2x                 |
-| zstd 1.6.0 -3           | 2.522       | 26.8x                 |
-| snappy 1.3.1            | 1.182       | 12.6x                 |
-| zlib 1.4 -1             | 9.020       | 95.8x                 |
+| lz4hc 1.11.0 -9         | 0.873       | 9.3x                  |
+| lz4hc 1.11.0 -12        | 0.862       | 9.1x                  |
+| lzav 7.2 -1             | 0.944       | 10.0x                 |
+| zstd 1.6.0 -1           | 2.256       | 23.9x                 |
+| zstd 1.6.0 --fast --1   | 1.727       | 18.3x                 |
+| zstd 1.6.0 -3           | 2.506       | 26.5x                 |
+| snappy 1.3.1            | 1.182       | 12.5x                 |
+| zlib 1.4 -1             | 9.020       | 95.5x                 |
 
 **Throughput over a link**
 
 | Link bandwidth | ZXC | LZ4 / LZ4HC | Zstandard |
 | :--- | ---: | ---: | ---: |
 | 125 MB/s (1 GbE) | 3.02x (`zxc -7`) | 2.74x (`lz4hc -12`) | **3.21x** (`zstd -3`) |
-| 1.25 GB/s (10 GbE) | **3.02x** (`zxc -7`) | 2.74x (`lz4hc -12`) | 1.89x (`zstd --fast --1`) |
-| 3 GB/s | **2.60x** (`zxc -6`) | 1.65x (`lz4`) | 0.79x (`zstd --fast --1`) |
-| 7 GB/s (NVMe) | **1.78x** (`zxc -2`) | 0.89x (`lz4 --fast -17`) | 0.34x (`zstd --fast --1`) |
+| 1.25 GB/s (10 GbE) | **3.02x** (`zxc -7`) | 2.74x (`lz4hc -12`) | 1.88x (`zstd --fast --1`) |
+| 3 GB/s | **2.61x** (`zxc -6`) | 1.65x (`lz4`) | 0.78x (`zstd --fast --1`) |
+| 7 GB/s (NVMe) | **1.81x** (`zxc -2`) | 0.89x (`lz4 --fast -17`) | 0.34x (`zstd --fast --1`) |
 
 
 ### 7.2 Cloud Server Summary (ARM64 / Google Axion Neoverse-V2)
 
 | Compressor | Decompression Speed (Ratio vs LZ4) | Compressed Size (Index LZ4=100) (Lower is Better) |
 | :--- | :--- | :--- |
-| **zxc 1.1.0 -1** | **2.19x** | **130.51** |
+| **zxc 1.1.0 -1** | **2.18x** | **130.51** |
 | **zxc 1.1.0 -2** | **1.81x** | **113.81** |
-| **zxc 1.1.0 -3** | **1.56x** | **97.64** |
-| **zxc 1.1.0 -4** | **1.40x** | **89.06** |
+| **zxc 1.1.0 -3** | **1.55x** | **97.64** |
+| **zxc 1.1.0 -4** | **1.39x** | **89.06** |
 | **zxc 1.1.0 -5** | **1.32x** | **84.52** |
-| **zxc 1.1.0 -6** | **1.14x** | **76.50** |
+| **zxc 1.1.0 -6** | **1.13x** | **76.50** |
 | **zxc 1.1.0 -7** | **0.85x** | **69.85** |
 | lz4 1.11.0 --fast -17 | 1.20x | 130.81 |
 | lz4 1.11.0 (Ref) | 1.00x | 100.00 |
 | lz4hc 1.11.0 -9 | 0.90x | 77.65 |
 | lz4hc 1.11.0 -12 | 0.92x | 77.04 |
-| lzav 7.2 -1 | 0.69x | 82.90 |
+| lzav 7.2 -1 | 0.68x | 82.90 |
 | snappy 1.3.1 | 0.53x | 101.11 |
 | zstd 1.6.0 --fast --1 | 0.54x | 86.66 |
 | zstd 1.6.0 -1 | 0.39x | 72.98 |
@@ -266,46 +266,46 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 
 | Compressor              | Cycles/Byte | Performance vs memcpy (*) |
 | ----------------------- | ----------- | --------------------- |
-| memcpy                  | 0.107       | 1.00x (baseline)      |
-| **zxc 1.1.0 -1**       | **0.275**   | **2.6x**              |
-| **zxc 1.1.0 -2**       | **0.333**   | **3.1x**              |
-| **zxc 1.1.0 -3**       | **0.388**   | **3.6x**              |
-| **zxc 1.1.0 -4**       | **0.432**   | **4.0x**              |
-| **zxc 1.1.0 -5**       | **0.456**   | **4.3x**              |
-| **zxc 1.1.0 -6**       | **0.529**   | **4.9x**              |
-| **zxc 1.1.0 -7**       | **0.708**   | **6.6x**              |
-| lz4 1.11.0              | 0.604       | 5.6x                  |
-| lz4 1.11.0 --fast -17   | 0.503       | 4.7x                  |
-| lz4hc 1.11.0 -9         | 0.668       | 6.2x                  |
-| lz4hc 1.11.0 -12        | 0.654       | 6.1x                  |
-| lzav 7.2 -1             | 0.881       | 8.2x                  |
-| zstd 1.6.0 -1           | 1.547       | 14.4x                 |
-| zstd 1.6.0 --fast --1   | 1.119       | 10.4x                 |
-| zstd 1.6.0 -3           | 1.681       | 15.7x                 |
-| snappy 1.3.1            | 1.134       | 10.6x                 |
-| zlib 1.4 -1             | 6.684       | 62.4x                 |
+| memcpy                  | 0.108       | 1.00x (baseline)      |
+| **zxc 1.1.0 -1**       | **0.277**   | **2.6x**              |
+| **zxc 1.1.0 -2**       | **0.335**   | **3.1x**              |
+| **zxc 1.1.0 -3**       | **0.391**   | **3.6x**              |
+| **zxc 1.1.0 -4**       | **0.434**   | **4.0x**              |
+| **zxc 1.1.0 -5**       | **0.457**   | **4.2x**              |
+| **zxc 1.1.0 -6**       | **0.533**   | **4.9x**              |
+| **zxc 1.1.0 -7**       | **0.712**   | **6.6x**              |
+| lz4 1.11.0              | 0.605       | 5.6x                  |
+| lz4 1.11.0 --fast -17   | 0.505       | 4.7x                  |
+| lz4hc 1.11.0 -9         | 0.671       | 6.2x                  |
+| lz4hc 1.11.0 -12        | 0.658       | 6.1x                  |
+| lzav 7.2 -1             | 0.894       | 8.3x                  |
+| zstd 1.6.0 -1           | 1.550       | 14.3x                 |
+| zstd 1.6.0 --fast --1   | 1.121       | 10.4x                 |
+| zstd 1.6.0 -3           | 1.687       | 15.6x                 |
+| snappy 1.3.1            | 1.133       | 10.5x                 |
+| zlib 1.4 -1             | 6.684       | 61.8x                 |
 
 **Throughput over a link**
 
 | Link bandwidth | ZXC | LZ4 / LZ4HC | Zstandard |
 | :--- | ---: | ---: | ---: |
 | 125 MB/s (1 GbE) | 3.02x (`zxc -7`) | 2.74x (`lz4hc -12`) | **3.21x** (`zstd -3`) |
-| 1.25 GB/s (10 GbE) | **2.94x** (`zxc -7`) | 2.74x (`lz4hc -12`) | 1.86x (`zstd --fast --1`) |
+| 1.25 GB/s (10 GbE) | **2.92x** (`zxc -7`) | 2.74x (`lz4hc -12`) | 1.86x (`zstd --fast --1`) |
 | 3 GB/s | **2.16x** (`zxc -3`) | 1.62x (`lz4 --fast -17`) | 0.77x (`zstd --fast --1`) |
-| 7 GB/s (NVMe) | **1.35x** (`zxc -1`) | 0.74x (`lz4 --fast -17`) | 0.33x (`zstd --fast --1`) |
+| 7 GB/s (NVMe) | **1.34x** (`zxc -1`) | 0.74x (`lz4 --fast -17`) | 0.33x (`zstd --fast --1`) |
 
 
 ### 7.3 Build Server Summary (x86_64 / AMD EPYC 9B45, Zen 5)
 
 | Compressor | Decompression Speed (Ratio vs LZ4) | Compressed Size (Index LZ4=100) (Lower is Better) |
 | :--- | :--- | :--- |
-| **zxc 1.1.0 -1** | **2.08x** | **130.51** |
-| **zxc 1.1.0 -2** | **1.84x** | **113.81** |
-| **zxc 1.1.0 -3** | **1.54x** | **97.64** |
-| **zxc 1.1.0 -4** | **1.38x** | **89.06** |
-| **zxc 1.1.0 -5** | **1.27x** | **84.52** |
-| **zxc 1.1.0 -6** | **1.09x** | **76.50** |
-| **zxc 1.1.0 -7** | **0.88x** | **69.85** |
+| **zxc 1.1.0 -1** | **2.06x** | **130.51** |
+| **zxc 1.1.0 -2** | **1.83x** | **113.81** |
+| **zxc 1.1.0 -3** | **1.53x** | **97.64** |
+| **zxc 1.1.0 -4** | **1.37x** | **89.06** |
+| **zxc 1.1.0 -5** | **1.26x** | **84.52** |
+| **zxc 1.1.0 -6** | **1.07x** | **76.50** |
+| **zxc 1.1.0 -7** | **0.87x** | **69.85** |
 | lz4 1.11.0 --fast -17 | 1.12x | 130.81 |
 | lz4 1.11.0 (Ref) | 1.00x | 100.00 |
 | lz4hc 1.11.0 -9 | 0.96x | 77.65 |
@@ -321,24 +321,24 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 
 | Compressor              | Cycles/Byte | Performance vs memcpy (*) |
 | ----------------------- | ----------- | --------------------- |
-| memcpy                  | 0.074       | 1.00x (baseline)      |
-| **zxc 1.1.0 -1**       | **0.185**   | **2.5x**              |
-| **zxc 1.1.0 -2**       | **0.209**   | **2.8x**              |
+| memcpy                  | 0.075       | 1.00x (baseline)      |
+| **zxc 1.1.0 -1**       | **0.186**   | **2.5x**              |
+| **zxc 1.1.0 -2**       | **0.210**   | **2.8x**              |
 | **zxc 1.1.0 -3**       | **0.251**   | **3.4x**              |
-| **zxc 1.1.0 -4**       | **0.280**   | **3.8x**              |
-| **zxc 1.1.0 -5**       | **0.303**   | **4.1x**              |
-| **zxc 1.1.0 -6**       | **0.355**   | **4.8x**              |
-| **zxc 1.1.0 -7**       | **0.440**   | **5.9x**              |
-| lz4 1.11.0              | 0.386       | 5.2x                  |
-| lz4 1.11.0 --fast -17   | 0.345       | 4.6x                  |
-| lz4hc 1.11.0 -9         | 0.400       | 5.4x                  |
-| lz4hc 1.11.0 -12        | 0.383       | 5.1x                  |
-| lzav 7.2 -1             | 0.574       | 7.7x                  |
-| zstd 1.6.0 -1           | 1.111       | 14.9x                 |
-| zstd 1.6.0 --fast --1   | 0.863       | 11.6x                 |
-| zstd 1.6.0 -3           | 1.222       | 16.4x                 |
-| snappy 1.3.1            | 0.861       | 11.6x                 |
-| zlib 1.4 -1             | 5.263       | 70.7x                 |
+| **zxc 1.1.0 -4**       | **0.281**   | **3.8x**              |
+| **zxc 1.1.0 -5**       | **0.304**   | **4.1x**              |
+| **zxc 1.1.0 -6**       | **0.358**   | **4.8x**              |
+| **zxc 1.1.0 -7**       | **0.442**   | **5.9x**              |
+| lz4 1.11.0              | 0.384       | 5.1x                  |
+| lz4 1.11.0 --fast -17   | 0.343       | 4.6x                  |
+| lz4hc 1.11.0 -9         | 0.398       | 5.3x                  |
+| lz4hc 1.11.0 -12        | 0.382       | 5.1x                  |
+| lzav 7.2 -1             | 0.572       | 7.6x                  |
+| zstd 1.6.0 -1           | 1.110       | 14.8x                 |
+| zstd 1.6.0 --fast --1   | 0.861       | 11.5x                 |
+| zstd 1.6.0 -3           | 1.217       | 16.3x                 |
+| snappy 1.3.1            | 0.861       | 11.5x                 |
+| zlib 1.4 -1             | 5.316       | 71.1x                 |
 
 **Throughput over a link**
 
@@ -347,18 +347,18 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 | 125 MB/s (1 GbE) | 3.02x (`zxc -7`) | 2.74x (`lz4hc -12`) | **3.21x** (`zstd -3`) |
 | 1.25 GB/s (10 GbE) | **3.02x** (`zxc -7`) | 2.74x (`lz4hc -12`) | 1.95x (`zstd --fast --1`) |
 | 3 GB/s | **2.37x** (`zxc -4`) | 1.83x (`lz4hc -12`) | 0.81x (`zstd --fast --1`) |
-| 7 GB/s (NVMe) | **1.62x** (`zxc -1`) | 0.87x (`lz4 --fast -17`) | 0.35x (`zstd --fast --1`) |
+| 7 GB/s (NVMe) | **1.61x** (`zxc -1`) | 0.87x (`lz4 --fast -17`) | 0.35x (`zstd --fast --1`) |
 
 
 ### 7.4 Production Server Summary (x86_64 / AMD EPYC 7B13, Zen 3)
 
 | Compressor | Decompression Speed (Ratio vs LZ4) | Compressed Size (Index LZ4=100) (Lower is Better) |
 | :--- | :--- | :--- |
-| **zxc 1.1.0 -1** | **1.94x** | **130.51** |
+| **zxc 1.1.0 -1** | **1.97x** | **130.51** |
 | **zxc 1.1.0 -2** | **1.62x** | **113.81** |
 | **zxc 1.1.0 -3** | **1.30x** | **97.64** |
-| **zxc 1.1.0 -4** | **1.19x** | **89.06** |
-| **zxc 1.1.0 -5** | **1.18x** | **84.52** |
+| **zxc 1.1.0 -4** | **1.18x** | **89.06** |
+| **zxc 1.1.0 -5** | **1.17x** | **84.52** |
 | **zxc 1.1.0 -6** | **1.04x** | **76.50** |
 | **zxc 1.1.0 -7** | **0.78x** | **69.85** |
 | lz4 1.11.0 --fast -17 | 1.21x | 130.81 |
@@ -376,24 +376,24 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 
 | Compressor              | Cycles/Byte | Performance vs memcpy (*) |
 | ----------------------- | ----------- | --------------------- |
-| memcpy                  | 0.091       | 1.00x (baseline)      |
-| **zxc 1.1.0 -1**       | **0.277**   | **3.1x**              |
-| **zxc 1.1.0 -2**       | **0.331**   | **3.6x**              |
-| **zxc 1.1.0 -3**       | **0.413**   | **4.5x**              |
-| **zxc 1.1.0 -4**       | **0.451**   | **5.0x**              |
-| **zxc 1.1.0 -5**       | **0.455**   | **5.0x**              |
-| **zxc 1.1.0 -6**       | **0.515**   | **5.7x**              |
-| **zxc 1.1.0 -7**       | **0.691**   | **7.6x**              |
-| lz4 1.11.0              | 0.536       | 5.9x                  |
-| lz4 1.11.0 --fast -17   | 0.443       | 4.9x                  |
-| lz4hc 1.11.0 -9         | 0.558       | 6.1x                  |
-| lz4hc 1.11.0 -12        | 0.540       | 5.9x                  |
-| lzav 7.2 -1             | 0.731       | 8.0x                  |
-| zstd 1.6.0 -1           | 1.605       | 17.7x                 |
-| zstd 1.6.0 --fast --1   | 1.188       | 13.1x                 |
-| zstd 1.6.0 -3           | 1.763       | 19.4x                 |
-| snappy 1.3.1            | 1.201       | 13.2x                 |
-| zlib 1.4 -1             | 6.197       | 68.3x                 |
+| memcpy                  | 0.090       | 1.00x (baseline)      |
+| **zxc 1.1.0 -1**       | **0.271**   | **3.0x**              |
+| **zxc 1.1.0 -2**       | **0.329**   | **3.6x**              |
+| **zxc 1.1.0 -3**       | **0.413**   | **4.6x**              |
+| **zxc 1.1.0 -4**       | **0.452**   | **5.0x**              |
+| **zxc 1.1.0 -5**       | **0.457**   | **5.1x**              |
+| **zxc 1.1.0 -6**       | **0.517**   | **5.7x**              |
+| **zxc 1.1.0 -7**       | **0.689**   | **7.6x**              |
+| lz4 1.11.0              | 0.535       | 5.9x                  |
+| lz4 1.11.0 --fast -17   | 0.442       | 4.9x                  |
+| lz4hc 1.11.0 -9         | 0.558       | 6.2x                  |
+| lz4hc 1.11.0 -12        | 0.539       | 6.0x                  |
+| lzav 7.2 -1             | 0.729       | 8.1x                  |
+| zstd 1.6.0 -1           | 1.600       | 17.7x                 |
+| zstd 1.6.0 --fast --1   | 1.187       | 13.1x                 |
+| zstd 1.6.0 -3           | 1.754       | 19.4x                 |
+| snappy 1.3.1            | 1.198       | 13.3x                 |
+| zlib 1.4 -1             | 6.197       | 68.6x                 |
 
 **Throughput over a link**
 
@@ -402,7 +402,7 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 | 125 MB/s (1 GbE) | 3.02x (`zxc -7`) | 2.74x (`lz4hc -12`) | **3.21x** (`zstd -3`) |
 | 1.25 GB/s (10 GbE) | **2.76x** (`zxc -6`) | 2.74x (`lz4hc -12`) | 1.48x (`zstd --fast --1`) |
 | 3 GB/s | **1.86x** (`zxc -2`) | 1.62x (`lz4 --fast -17`) | 0.62x (`zstd --fast --1`) |
-| 7 GB/s (NVMe) | **1.13x** (`zxc -1`) | 0.71x (`lz4 --fast -17`) | 0.26x (`zstd --fast --1`) |
+| 7 GB/s (NVMe) | **1.16x** (`zxc -1`) | 0.71x (`lz4 --fast -17`) | 0.26x (`zstd --fast --1`) |
 
 
 ### 7.5 Benchmarks Results
@@ -420,67 +420,67 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 
 | Compressor name         | Compression| Decompress.| Compr. size | Ratio | Filename |
 | ---------------         | -----------| -----------| ----------- | ----- | -------- |
-| memcpy                  | 43050 MB/s | 43025 MB/s |   211947520 |100.00 | 1 files|
-| **zxc 1.1.0 -1**           |  1035 MB/s | **14673 MB/s** |   130896288 | **61.76** | 1 files|
-| **zxc 1.1.0 -2**           |   682 MB/s | **12438 MB/s** |   114152506 | **53.86** | 1 files|
-| **zxc 1.1.0 -3**           |   372 MB/s | **11234 MB/s** |    97928142 | **46.20** | 1 files|
-| **zxc 1.1.0 -4**           |   308 MB/s | **10171 MB/s** |    89323709 | **42.14** | 1 files|
-| **zxc 1.1.0 -5**           |   193 MB/s |  **9330 MB/s** |    84774649 | **40.00** | 1 files|
-| **zxc 1.1.0 -6**           |  23.2 MB/s |  **7803 MB/s** |    76724295 | **36.20** | 1 files|
-| **zxc 1.1.0 -7**           |  17.4 MB/s |  **5871 MB/s** |    70060671 | **33.06** | 1 files|
-| zxc 1.1.0 -es -3        |   434 MB/s |  9580 MB/s |    97955871 | 46.22 | 1 files|
-| zxc 1.1.0 -es -4        |   363 MB/s |  8848 MB/s |    89065168 | 42.02 | 1 files|
-| zxc 1.1.0 -es -5        |   271 MB/s |  8468 MB/s |    84961579 | 40.09 | 1 files|
-| zxc 1.1.0 -es -6        |  34.2 MB/s |  7697 MB/s |    77189929 | 36.42 | 1 files|
-| zxc 1.1.0 -es -7        |  26.8 MB/s |  5813 MB/s |    70335357 | 33.19 | 1 files|
-| zxc 1.1.0 -ds -3        |   354 MB/s | 12461 MB/s |   100478269 | 47.41 | 1 files|
-| zxc 1.1.0 -ds -4        |   293 MB/s | 11596 MB/s |    92499277 | 43.64 | 1 files|
-| zxc 1.1.0 -ds -5        |   187 MB/s | 11128 MB/s |    88491284 | 41.75 | 1 files|
-| zxc 1.1.0 -ds -6        |  23.3 MB/s |  9637 MB/s |    81009981 | 38.22 | 1 files|
-| zxc 1.1.0 -ds -7        |  17.1 MB/s |  6685 MB/s |    73550371 | 34.70 | 1 files|
-| lz4 1.11.0              |   874 MB/s |  4938 MB/s |   100297438 | 47.32 | 1 files|
-| lz4 1.11.0 --fast -17   |  1473 MB/s |  6240 MB/s |   131194546 | 61.90 | 1 files|
-| lz4hc 1.11.0 -9         |  52.0 MB/s |  4632 MB/s |    77884448 | 36.75 | 1 files|
-| lz4hc 1.11.0 -12        |  18.2 MB/s |  4698 MB/s |    77265767 | 36.46 | 1 files|
-| lzav 7.2 -1             |   773 MB/s |  4269 MB/s |    83147688 | 39.23 | 1 files|
-| snappy 1.3.1            |   722 MB/s |  3425 MB/s |   101415443 | 47.85 | 1 files|
-| zstd 1.6.0 --fast --1   |   804 MB/s |  2358 MB/s |    86916294 | 41.01 | 1 files|
-| zstd 1.6.0 -1           |   716 MB/s |  1792 MB/s |    73193704 | 34.53 | 1 files|
-| zstd 1.6.0 -3           |   440 MB/s |  1606 MB/s |    66133500 | 31.20 | 1 files|
-| zlib 1.4 -1             |   165 MB/s |   449 MB/s |    77259029 | 36.45 | 1 files|
+| memcpy                  | 42943 MB/s | 42895 MB/s |   211947520 |100.00 | 1 files|
+| **zxc 1.1.0 -1**           |  1037 MB/s | **14916 MB/s** |   130896288 | **61.76** | 1 files|
+| **zxc 1.1.0 -2**           |   681 MB/s | **12643 MB/s** |   114152506 | **53.86** | 1 files|
+| **zxc 1.1.0 -3**           |   385 MB/s | **11281 MB/s** |    97928142 | **46.20** | 1 files|
+| **zxc 1.1.0 -4**           |   317 MB/s | **10195 MB/s** |    89323709 | **42.14** | 1 files|
+| **zxc 1.1.0 -5**           |   197 MB/s |  **9352 MB/s** |    84774649 | **40.00** | 1 files|
+| **zxc 1.1.0 -6**           |  23.6 MB/s |  **7826 MB/s** |    76724295 | **36.20** | 1 files|
+| **zxc 1.1.0 -7**           |  17.6 MB/s |  **5879 MB/s** |    70060671 | **33.06** | 1 files|
+| zxc 1.1.0 -es -3        |   436 MB/s |  9625 MB/s |    97955871 | 46.22 | 1 files|
+| zxc 1.1.0 -es -4        |   363 MB/s |  8896 MB/s |    89065168 | 42.02 | 1 files|
+| zxc 1.1.0 -es -5        |   272 MB/s |  8512 MB/s |    84961579 | 40.09 | 1 files|
+| zxc 1.1.0 -es -6        |  34.4 MB/s |  7741 MB/s |    77189929 | 36.42 | 1 files|
+| zxc 1.1.0 -es -7        |  26.8 MB/s |  5809 MB/s |    70335357 | 33.19 | 1 files|
+| zxc 1.1.0 -ds -3        |   369 MB/s | 12458 MB/s |   100478269 | 47.41 | 1 files|
+| zxc 1.1.0 -ds -4        |   304 MB/s | 11615 MB/s |    92499277 | 43.64 | 1 files|
+| zxc 1.1.0 -ds -5        |   191 MB/s | 11127 MB/s |    88491284 | 41.75 | 1 files|
+| zxc 1.1.0 -ds -6        |  23.3 MB/s |  9668 MB/s |    81009981 | 38.22 | 1 files|
+| zxc 1.1.0 -ds -7        |  17.7 MB/s |  6692 MB/s |    73550371 | 34.70 | 1 files|
+| lz4 1.11.0              |   875 MB/s |  4940 MB/s |   100297438 | 47.32 | 1 files|
+| lz4 1.11.0 --fast -17   |  1475 MB/s |  6242 MB/s |   131194546 | 61.90 | 1 files|
+| lz4hc 1.11.0 -9         |  50.7 MB/s |  4637 MB/s |    77884448 | 36.75 | 1 files|
+| lz4hc 1.11.0 -12        |  18.4 MB/s |  4696 MB/s |    77265767 | 36.46 | 1 files|
+| lzav 7.2 -1             |   774 MB/s |  4290 MB/s |    83147688 | 39.23 | 1 files|
+| snappy 1.3.1            |   723 MB/s |  3427 MB/s |   101415443 | 47.85 | 1 files|
+| zstd 1.6.0 --fast --1   |   805 MB/s |  2345 MB/s |    86916294 | 41.01 | 1 files|
+| zstd 1.6.0 -1           |   718 MB/s |  1795 MB/s |    73193704 | 34.53 | 1 files|
+| zstd 1.6.0 -3           |   440 MB/s |  1616 MB/s |    66133500 | 31.20 | 1 files|
+| zlib 1.4 -1             |   166 MB/s |   449 MB/s |    77259029 | 36.45 | 1 files|
 
 
 #### 7.5.2 ARM64 Architecture (Google Axion Neoverse-V2)
 
 | Compressor name         | Compression| Decompress.| Compr. size | Ratio | Filename |
 | ---------------         | -----------| -----------| ----------- | ----- | -------- |
-| memcpy                  | 25212 MB/s | 24267 MB/s |   211947520 |100.00 | 1 files|
-| **zxc 1.1.0 -1**           |   936 MB/s |  **9446 MB/s** |   130896288 | **61.76** | 1 files|
-| **zxc 1.1.0 -2**           |   625 MB/s |  **7810 MB/s** |   114152506 | **53.86** | 1 files|
-| **zxc 1.1.0 -3**           |   320 MB/s |  **6705 MB/s** |    97928142 | **46.20** | 1 files|
-| **zxc 1.1.0 -4**           |   242 MB/s |  **6024 MB/s** |    89323709 | **42.14** | 1 files|
-| **zxc 1.1.0 -5**           |   159 MB/s |  **5698 MB/s** |    84774649 | **40.00** | 1 files|
-| **zxc 1.1.0 -6**           |  19.0 MB/s |  **4918 MB/s** |    76724295 | **36.20** | 1 files|
-| **zxc 1.1.0 -7**           |  14.9 MB/s |  **3671 MB/s** |    70060671 | **33.06** | 1 files|
-| zxc 1.1.0 -es -3        |   376 MB/s |  6159 MB/s |    97955871 | 46.22 | 1 files|
-| zxc 1.1.0 -es -4        |   286 MB/s |  5606 MB/s |    89065168 | 42.02 | 1 files|
-| zxc 1.1.0 -es -5        |   216 MB/s |  5512 MB/s |    84961579 | 40.09 | 1 files|
-| zxc 1.1.0 -es -6        |  27.6 MB/s |  4867 MB/s |    77189929 | 36.42 | 1 files|
-| zxc 1.1.0 -es -7        |  22.0 MB/s |  3637 MB/s |    70335357 | 33.19 | 1 files|
-| zxc 1.1.0 -ds -3        |   306 MB/s |  6955 MB/s |   100478269 | 47.41 | 1 files|
-| zxc 1.1.0 -ds -4        |   233 MB/s |  6321 MB/s |    92499277 | 43.64 | 1 files|
-| zxc 1.1.0 -ds -5        |   155 MB/s |  6146 MB/s |    88491284 | 41.75 | 1 files|
-| zxc 1.1.0 -ds -6        |  19.2 MB/s |  5387 MB/s |    81009981 | 38.22 | 1 files|
-| zxc 1.1.0 -ds -7        |  14.8 MB/s |  3846 MB/s |    73550371 | 34.70 | 1 files|
-| lz4 1.11.0              |   749 MB/s |  4306 MB/s |   100297438 | 47.32 | 1 files|
-| lz4 1.11.0 --fast -17   |  1301 MB/s |  5173 MB/s |   131194546 | 61.90 | 1 files|
-| lz4hc 1.11.0 -9         |  42.7 MB/s |  3890 MB/s |    77884448 | 36.75 | 1 files|
-| lz4hc 1.11.0 -12        |  13.8 MB/s |  3973 MB/s |    77265767 | 36.46 | 1 files|
-| lzav 7.2 -1             |   646 MB/s |  2950 MB/s |    83147688 | 39.23 | 1 files|
-| snappy 1.3.1            |   567 MB/s |  2293 MB/s |   101415443 | 47.85 | 1 files|
-| zstd 1.6.0 --fast --1   |   629 MB/s |  2323 MB/s |    86916294 | 41.01 | 1 files|
-| zstd 1.6.0 -1           |   558 MB/s |  1681 MB/s |    73193704 | 34.53 | 1 files|
-| zstd 1.6.0 -3           |   343 MB/s |  1547 MB/s |    66133500 | 31.20 | 1 files|
+| memcpy                  | 24131 MB/s | 24029 MB/s |   211947520 |100.00 | 1 files|
+| **zxc 1.1.0 -1**           |   951 MB/s |  **9381 MB/s** |   130896288 | **61.76** | 1 files|
+| **zxc 1.1.0 -2**           |   625 MB/s |  **7763 MB/s** |   114152506 | **53.86** | 1 files|
+| **zxc 1.1.0 -3**           |   328 MB/s |  **6653 MB/s** |    97928142 | **46.20** | 1 files|
+| **zxc 1.1.0 -4**           |   246 MB/s |  **5990 MB/s** |    89323709 | **42.14** | 1 files|
+| **zxc 1.1.0 -5**           |   161 MB/s |  **5687 MB/s** |    84774649 | **40.00** | 1 files|
+| **zxc 1.1.0 -6**           |  19.1 MB/s |  **4880 MB/s** |    76724295 | **36.20** | 1 files|
+| **zxc 1.1.0 -7**           |  14.9 MB/s |  **3654 MB/s** |    70060671 | **33.06** | 1 files|
+| zxc 1.1.0 -es -3        |   375 MB/s |  6122 MB/s |    97955871 | 46.22 | 1 files|
+| zxc 1.1.0 -es -4        |   286 MB/s |  5570 MB/s |    89065168 | 42.02 | 1 files|
+| zxc 1.1.0 -es -5        |   216 MB/s |  5458 MB/s |    84961579 | 40.09 | 1 files|
+| zxc 1.1.0 -es -6        |  27.7 MB/s |  4835 MB/s |    77189929 | 36.42 | 1 files|
+| zxc 1.1.0 -es -7        |  22.0 MB/s |  3615 MB/s |    70335357 | 33.19 | 1 files|
+| zxc 1.1.0 -ds -3        |   315 MB/s |  6910 MB/s |   100478269 | 47.41 | 1 files|
+| zxc 1.1.0 -ds -4        |   238 MB/s |  6274 MB/s |    92499277 | 43.64 | 1 files|
+| zxc 1.1.0 -ds -5        |   157 MB/s |  6070 MB/s |    88491284 | 41.75 | 1 files|
+| zxc 1.1.0 -ds -6        |  19.3 MB/s |  5339 MB/s |    81009981 | 38.22 | 1 files|
+| zxc 1.1.0 -ds -7        |  14.8 MB/s |  3819 MB/s |    73550371 | 34.70 | 1 files|
+| lz4 1.11.0              |   749 MB/s |  4300 MB/s |   100297438 | 47.32 | 1 files|
+| lz4 1.11.0 --fast -17   |  1298 MB/s |  5151 MB/s |   131194546 | 61.90 | 1 files|
+| lz4hc 1.11.0 -9         |  42.7 MB/s |  3875 MB/s |    77884448 | 36.75 | 1 files|
+| lz4hc 1.11.0 -12        |  13.9 MB/s |  3952 MB/s |    77265767 | 36.46 | 1 files|
+| lzav 7.2 -1             |   642 MB/s |  2908 MB/s |    83147688 | 39.23 | 1 files|
+| snappy 1.3.1            |   568 MB/s |  2294 MB/s |   101415443 | 47.85 | 1 files|
+| zstd 1.6.0 --fast --1   |   630 MB/s |  2319 MB/s |    86916294 | 41.01 | 1 files|
+| zstd 1.6.0 -1           |   559 MB/s |  1677 MB/s |    73193704 | 34.53 | 1 files|
+| zstd 1.6.0 -3           |   334 MB/s |  1541 MB/s |    66133500 | 31.20 | 1 files|
 | zlib 1.4 -1             |   115 MB/s |   389 MB/s |    77259029 | 36.45 | 1 files|
 
 
@@ -488,67 +488,67 @@ Cycles per byte are `frequency / decompression speed`, at the base frequency (th
 
 | Compressor name         | Compression| Decompress.| Compr. size | Ratio | Filename |
 | ---------------         | -----------| -----------| ----------- | ----- | -------- |
-| memcpy                  | 28186 MB/s | 28215 MB/s |   211947520 |100.00 | 1 files|
-| **zxc 1.1.0 -1**           |   957 MB/s | **11331 MB/s** |   130896288 | **61.76** | 1 files|
-| **zxc 1.1.0 -2**           |   638 MB/s | **10024 MB/s** |   114152506 | **53.86** | 1 files|
-| **zxc 1.1.0 -3**           |   329 MB/s |  **8383 MB/s** |    97928142 | **46.20** | 1 files|
-| **zxc 1.1.0 -4**           |   256 MB/s |  **7512 MB/s** |    89323709 | **42.14** | 1 files|
-| **zxc 1.1.0 -5**           |   188 MB/s |  **6938 MB/s** |    84774649 | **40.00** | 1 files|
-| **zxc 1.1.0 -6**           |  20.3 MB/s |  **5913 MB/s** |    76724295 | **36.20** | 1 files|
-| **zxc 1.1.0 -7**           |  15.7 MB/s |  **4768 MB/s** |    70060671 | **33.06** | 1 files|
-| zxc 1.1.0 -es -3        |   382 MB/s |  7001 MB/s |    97955871 | 46.22 | 1 files|
-| zxc 1.1.0 -es -4        |   308 MB/s |  6438 MB/s |    89065168 | 42.02 | 1 files|
-| zxc 1.1.0 -es -5        |   229 MB/s |  6192 MB/s |    84961579 | 40.09 | 1 files|
-| zxc 1.1.0 -es -6        |  28.6 MB/s |  5833 MB/s |    77189929 | 36.42 | 1 files|
-| zxc 1.1.0 -es -7        |  22.9 MB/s |  4712 MB/s |    70335357 | 33.19 | 1 files|
-| zxc 1.1.0 -ds -3        |   315 MB/s |  9413 MB/s |   100478269 | 47.41 | 1 files|
-| zxc 1.1.0 -ds -4        |   247 MB/s |  8723 MB/s |    92499277 | 43.64 | 1 files|
-| zxc 1.1.0 -ds -5        |   182 MB/s |  8560 MB/s |    88491284 | 41.75 | 1 files|
-| zxc 1.1.0 -ds -6        |  20.2 MB/s |  7601 MB/s |    81009981 | 38.22 | 1 files|
-| zxc 1.1.0 -ds -7        |  15.7 MB/s |  5826 MB/s |    73550371 | 34.70 | 1 files|
-| lz4 1.11.0              |   805 MB/s |  5444 MB/s |   100297438 | 47.32 | 1 files|
-| lz4 1.11.0 --fast -17   |  1331 MB/s |  6085 MB/s |   131194546 | 61.90 | 1 files|
-| lz4hc 1.11.0 -9         |  42.8 MB/s |  5252 MB/s |    77884448 | 36.75 | 1 files|
-| lz4hc 1.11.0 -12        |  16.7 MB/s |  5482 MB/s |    77265767 | 36.46 | 1 files|
-| lzav 7.2 -1             |   722 MB/s |  3660 MB/s |    83147688 | 39.23 | 1 files|
-| snappy 1.3.1            |   574 MB/s |  2438 MB/s |   101512076 | 47.89 | 1 files|
-| zstd 1.6.0 --fast --1   |   669 MB/s |  2432 MB/s |    86916294 | 41.01 | 1 files|
-| zstd 1.6.0 -1           |   607 MB/s |  1890 MB/s |    73193704 | 34.53 | 1 files|
-| zstd 1.6.0 -3           |   370 MB/s |  1719 MB/s |    66133500 | 31.20 | 1 files|
-| zlib 1.4 -1             |   137 MB/s |   399 MB/s |    77259029 | 36.45 | 1 files|
+| memcpy                  | 28002 MB/s | 28079 MB/s |   211947520 |100.00 | 1 files|
+| **zxc 1.1.0 -1**           |   953 MB/s | **11267 MB/s** |   130896288 | **61.76** | 1 files|
+| **zxc 1.1.0 -2**           |   632 MB/s | **10011 MB/s** |   114152506 | **53.86** | 1 files|
+| **zxc 1.1.0 -3**           |   331 MB/s |  **8356 MB/s** |    97928142 | **46.20** | 1 files|
+| **zxc 1.1.0 -4**           |   262 MB/s |  **7480 MB/s** |    89323709 | **42.14** | 1 files|
+| **zxc 1.1.0 -5**           |   190 MB/s |  **6898 MB/s** |    84774649 | **40.00** | 1 files|
+| **zxc 1.1.0 -6**           |  19.9 MB/s |  **5861 MB/s** |    76724295 | **36.20** | 1 files|
+| **zxc 1.1.0 -7**           |  15.4 MB/s |  **4749 MB/s** |    70060671 | **33.06** | 1 files|
+| zxc 1.1.0 -es -3        |   386 MB/s |  6968 MB/s |    97955871 | 46.22 | 1 files|
+| zxc 1.1.0 -es -4        |   306 MB/s |  6382 MB/s |    89065168 | 42.02 | 1 files|
+| zxc 1.1.0 -es -5        |   230 MB/s |  6142 MB/s |    84961579 | 40.09 | 1 files|
+| zxc 1.1.0 -es -6        |  28.6 MB/s |  5760 MB/s |    77189929 | 36.42 | 1 files|
+| zxc 1.1.0 -es -7        |  22.8 MB/s |  4680 MB/s |    70335357 | 33.19 | 1 files|
+| zxc 1.1.0 -ds -3        |   318 MB/s |  9384 MB/s |   100478269 | 47.41 | 1 files|
+| zxc 1.1.0 -ds -4        |   252 MB/s |  8702 MB/s |    92499277 | 43.64 | 1 files|
+| zxc 1.1.0 -ds -5        |   185 MB/s |  8548 MB/s |    88491284 | 41.75 | 1 files|
+| zxc 1.1.0 -ds -6        |  20.1 MB/s |  7560 MB/s |    81009981 | 38.22 | 1 files|
+| zxc 1.1.0 -ds -7        |  15.7 MB/s |  5795 MB/s |    73550371 | 34.70 | 1 files|
+| lz4 1.11.0              |   803 MB/s |  5469 MB/s |   100297438 | 47.32 | 1 files|
+| lz4 1.11.0 --fast -17   |  1322 MB/s |  6120 MB/s |   131194546 | 61.90 | 1 files|
+| lz4hc 1.11.0 -9         |  42.8 MB/s |  5277 MB/s |    77884448 | 36.75 | 1 files|
+| lz4hc 1.11.0 -12        |  16.7 MB/s |  5503 MB/s |    77265767 | 36.46 | 1 files|
+| lzav 7.2 -1             |   716 MB/s |  3672 MB/s |    83147688 | 39.23 | 1 files|
+| snappy 1.3.1            |   568 MB/s |  2439 MB/s |   101512076 | 47.89 | 1 files|
+| zstd 1.6.0 --fast --1   |   670 MB/s |  2438 MB/s |    86916294 | 41.01 | 1 files|
+| zstd 1.6.0 -1           |   609 MB/s |  1892 MB/s |    73193704 | 34.53 | 1 files|
+| zstd 1.6.0 -3           |   372 MB/s |  1725 MB/s |    66133500 | 31.20 | 1 files|
+| zlib 1.4 -1             |   136 MB/s |   395 MB/s |    77259029 | 36.45 | 1 files|
 
 
 #### 7.5.4 x86_64 Architecture (AMD EPYC 7B13, Zen 3)
 
 | Compressor name         | Compression| Decompress.| Compr. size | Ratio | Filename |
 | ---------------         | -----------| -----------| ----------- | ----- | -------- |
-| memcpy                  | 24200 MB/s | 24235 MB/s |   211947520 |100.00 | 1 files|
-| **zxc 1.1.0 -1**           |   797 MB/s |  **7941 MB/s** |   130896288 | **61.76** | 1 files|
-| **zxc 1.1.0 -2**           |   534 MB/s |  **6656 MB/s** |   114152506 | **53.86** | 1 files|
-| **zxc 1.1.0 -3**           |   263 MB/s |  **5332 MB/s** |    97928142 | **46.20** | 1 files|
-| **zxc 1.1.0 -4**           |   207 MB/s |  **4877 MB/s** |    89323709 | **42.14** | 1 files|
-| **zxc 1.1.0 -5**           |   147 MB/s |  **4839 MB/s** |    84774649 | **40.00** | 1 files|
-| **zxc 1.1.0 -6**           |  13.5 MB/s |  **4271 MB/s** |    76724295 | **36.20** | 1 files|
-| **zxc 1.1.0 -7**           |  11.0 MB/s |  **3185 MB/s** |    70060671 | **33.06** | 1 files|
-| zxc 1.1.0 -es -3        |   313 MB/s |  4895 MB/s |    97955871 | 46.22 | 1 files|
-| zxc 1.1.0 -es -4        |   242 MB/s |  4537 MB/s |    89065168 | 42.02 | 1 files|
+| memcpy                  | 24405 MB/s | 24367 MB/s |   211947520 |100.00 | 1 files|
+| **zxc 1.1.0 -1**           |   801 MB/s |  **8104 MB/s** |   130896288 | **61.76** | 1 files|
+| **zxc 1.1.0 -2**           |   538 MB/s |  **6683 MB/s** |   114152506 | **53.86** | 1 files|
+| **zxc 1.1.0 -3**           |   279 MB/s |  **5329 MB/s** |    97928142 | **46.20** | 1 files|
+| **zxc 1.1.0 -4**           |   215 MB/s |  **4866 MB/s** |    89323709 | **42.14** | 1 files|
+| **zxc 1.1.0 -5**           |   152 MB/s |  **4817 MB/s** |    84774649 | **40.00** | 1 files|
+| **zxc 1.1.0 -6**           |  13.9 MB/s |  **4258 MB/s** |    76724295 | **36.20** | 1 files|
+| **zxc 1.1.0 -7**           |  11.2 MB/s |  **3192 MB/s** |    70060671 | **33.06** | 1 files|
+| zxc 1.1.0 -es -3        |   317 MB/s |  4897 MB/s |    97955871 | 46.22 | 1 files|
+| zxc 1.1.0 -es -4        |   244 MB/s |  4534 MB/s |    89065168 | 42.02 | 1 files|
 | zxc 1.1.0 -es -5        |   188 MB/s |  4545 MB/s |    84961579 | 40.09 | 1 files|
-| zxc 1.1.0 -es -6        |  18.9 MB/s |  4198 MB/s |    77189929 | 36.42 | 1 files|
-| zxc 1.1.0 -es -7        |  15.6 MB/s |  3162 MB/s |    70335357 | 33.19 | 1 files|
-| zxc 1.1.0 -ds -3        |   256 MB/s |  5458 MB/s |   100478269 | 47.41 | 1 files|
-| zxc 1.1.0 -ds -4        |   199 MB/s |  5026 MB/s |    92499277 | 43.64 | 1 files|
-| zxc 1.1.0 -ds -5        |   144 MB/s |  5115 MB/s |    88491284 | 41.75 | 1 files|
-| zxc 1.1.0 -ds -6        |  13.8 MB/s |  4641 MB/s |    81009981 | 38.22 | 1 files|
-| zxc 1.1.0 -ds -7        |  11.0 MB/s |  3351 MB/s |    73550371 | 34.70 | 1 files|
-| lz4 1.11.0              |   673 MB/s |  4102 MB/s |   100297438 | 47.32 | 1 files|
-| lz4 1.11.0 --fast -17   |  1148 MB/s |  4962 MB/s |   131194546 | 61.90 | 1 files|
-| lz4hc 1.11.0 -9         |  35.3 MB/s |  3941 MB/s |    77884448 | 36.75 | 1 files|
-| lz4hc 1.11.0 -12        |  12.4 MB/s |  4074 MB/s |    77265767 | 36.46 | 1 files|
-| lzav 7.2 -1             |   513 MB/s |  3011 MB/s |    83147688 | 39.23 | 1 files|
-| snappy 1.3.1            |   507 MB/s |  1832 MB/s |   101512076 | 47.89 | 1 files|
-| zstd 1.6.0 --fast --1   |   485 MB/s |  1852 MB/s |    86916294 | 41.01 | 1 files|
-| zstd 1.6.0 -1           |   445 MB/s |  1371 MB/s |    73193704 | 34.53 | 1 files|
-| zstd 1.6.0 -3           |   233 MB/s |  1248 MB/s |    66133500 | 31.20 | 1 files|
+| zxc 1.1.0 -es -6        |  19.5 MB/s |  4181 MB/s |    77189929 | 36.42 | 1 files|
+| zxc 1.1.0 -es -7        |  15.7 MB/s |  3154 MB/s |    70335357 | 33.19 | 1 files|
+| zxc 1.1.0 -ds -3        |   269 MB/s |  5451 MB/s |   100478269 | 47.41 | 1 files|
+| zxc 1.1.0 -ds -4        |   208 MB/s |  5024 MB/s |    92499277 | 43.64 | 1 files|
+| zxc 1.1.0 -ds -5        |   148 MB/s |  5109 MB/s |    88491284 | 41.75 | 1 files|
+| zxc 1.1.0 -ds -6        |  13.9 MB/s |  4636 MB/s |    81009981 | 38.22 | 1 files|
+| zxc 1.1.0 -ds -7        |  11.1 MB/s |  3352 MB/s |    73550371 | 34.70 | 1 files|
+| lz4 1.11.0              |   674 MB/s |  4113 MB/s |   100297438 | 47.32 | 1 files|
+| lz4 1.11.0 --fast -17   |  1153 MB/s |  4977 MB/s |   131194546 | 61.90 | 1 files|
+| lz4hc 1.11.0 -9         |  35.5 MB/s |  3946 MB/s |    77884448 | 36.75 | 1 files|
+| lz4hc 1.11.0 -12        |  12.6 MB/s |  4082 MB/s |    77265767 | 36.46 | 1 files|
+| lzav 7.2 -1             |   516 MB/s |  3018 MB/s |    83147688 | 39.23 | 1 files|
+| snappy 1.3.1            |   507 MB/s |  1837 MB/s |   101512076 | 47.89 | 1 files|
+| zstd 1.6.0 --fast --1   |   487 MB/s |  1854 MB/s |    86916294 | 41.01 | 1 files|
+| zstd 1.6.0 -1           |   445 MB/s |  1375 MB/s |    73193704 | 34.53 | 1 files|
+| zstd 1.6.0 -3           |   235 MB/s |  1254 MB/s |    66133500 | 31.20 | 1 files|
 | zlib 1.4 -1             |   106 MB/s |   355 MB/s |    77259029 | 36.45 | 1 files|
 
 
@@ -576,7 +576,7 @@ Peak decode memory drops from *compressed + decompressed* to *decompressed + abo
 
 *   **Interactive media and gaming (1 to 3)**: hard real-time budgets, texture streaming, asset loading; faster decode than LZ4.
 *   **Embedded and firmware (3 to 5)**: density on limited flash (kernel, initramfs) with instant-on boot.
-*   **Archival (5 and 6)**: a better ratio than LZ4 and far faster retrieval than Zstandard. Level 6 beats LZ4HC on both axes: 36.20 % on silesia against 36.46 % for `lz4hc -12`, and faster decode on every platform measured.
+*   **Archival (5 and 6)**: a better ratio than LZ4 and far faster retrieval than Zstandard. Level 6 beats LZ4HC on both axes: 36.20 % on silesia against 36.46 % for `lz4hc -12`, and faster decode on every platform measured. It also compresses 1.1x to 1.4x faster than `lz4hc -12`, but 2.1x to 2.6x slower than `lz4hc -9`.
 *   **Maximum density (7)**: deep parse (search depth 128), 11-bit codes and Huffman-coded tokens. 33.06 % on silesia, better than `zstd -1` (34.53 %), and faster to decode. It fills the gap between LZ4HC and Zstandard.
 *   **Encode-bound pipelines (3 to 7)**: `ZXC_C_FAVOR_ENCODE_SPEED` drops the match split at levels 3 to 5 and the lazy step at levels 3 and 4, gives level 5 the rows of level 4 and quarters the optimal parser's search at 6 and 7. It compresses faster for at most 0.6 % larger output on silesia; levels 3 to 5 decode more slowly.
 *   **Read-mostly data (3 to 7)**: `ZXC_C_FAVOR_DECODE_SPEED` re-emits escaped matches of up to 128 bytes as sequences the decoder's fast path handles, within a growth budget per block (25 % by default). It decodes faster for 3 % to 6 % larger output on silesia.

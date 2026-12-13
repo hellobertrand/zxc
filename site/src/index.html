@@ -95,7 +95,7 @@
   <figcaption>Figure 2. Compression ratio of <code>silesia.tar</code> against single-threaded decompression speed (logarithmic scale), on two ARM64 and two x86_64 processors; up and to the right is better. From the <a href="/docs/whitepaper/">whitepaper</a>.</figcaption>
 </figure>
 
-<p>The decoder's speed is paid for at compression time, and on this axis LZ4 and Zstandard are ahead. Levels 1 and 2 still compress at several hundred MB/s; levels 6 and 7 run at 11 to 23&nbsp;MB/s, slower than <code>lz4hc -9</code>, and are meant for data that is compressed once and read many times.</p>
+<p>The decoder's speed is paid for at compression time, and on this axis LZ4 and Zstandard are ahead. Levels 1 and 2 still compress at several hundred MB/s; levels 6 and 7 run at 11 to 24&nbsp;MB/s, close to <code>lz4hc -12</code> (13 to 18&nbsp;MB/s), and are meant for data that is compressed once and read many times.</p>
 
 <figure class="pareto">
   <a href="/assets/figures/bench-pareto-compression.svg"><img src="/assets/figures/bench-pareto-compression.svg" width="960" height="846" alt="Compression ratio against compression speed, on a logarithmic scale, for ZXC, LZ4, Zstandard, LZAV, Snappy and zlib, with the Pareto frontier, one panel per processor: Apple M3, Google Axion, AMD EPYC 9B45 and AMD EPYC 7B13." loading="lazy"></a>
