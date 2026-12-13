@@ -699,20 +699,21 @@ int test_encoder_match_at_source_end(void) {
     return ok;
 }
 
-#define NUDGE_BLOCK 4096 /* a context this small keeps its parser arrays under the workspace */
+#define NUDGE_BLOCK 4096 /* a context this small keeps its parser arrays below the candidates */
 #define NUDGE_MARK 0xA5
 
-/* One block of @p n bytes on a bare context whose nudge workspace is marked
- * first: 1 when zxc_huf_nudge_code_lengths() wrote there, 0 when it did not
- * run, negative when the block failed. */
+/* One block of @p n bytes on a bare context whose nudge candidates, the last
+ * member of its workspace, are marked first: 1 when zxc_huf_nudge_code_lengths()
+ * wrote there, 0 when it did not run, negative when the block failed. */
 static int nudge_ran(zxc_cctx_t* ctx, const uint8_t* data, const size_t n, uint8_t* dst,
                      const size_t cap) {
-    uint8_t* const ws = ctx->opt_scratch + ZXC_HUF_NUDGE_SCRATCH_OFF;
-    memset(ws, NUDGE_MARK, sizeof(zxc_huf_nudge_ws_t));
+    zxc_huf_nudge_ws_t* const nudge = (zxc_huf_nudge_ws_t*)(void*)ctx->opt_scratch;
+    uint8_t* const ws = nudge->cand[0];
+    memset(ws, NUDGE_MARK, sizeof(nudge->cand));
     const int r = zxc_compress_chunk_wrapper(ctx, data, n, dst, cap, 0);
     if (r < 0) return r;
     int ran = 0;
-    for (size_t i = 0; i < sizeof(zxc_huf_nudge_ws_t); i++) ran |= ws[i] != NUDGE_MARK;
+    for (size_t i = 0; i < sizeof(nudge->cand); i++) ran |= ws[i] != NUDGE_MARK;
     return ran;
 }
 

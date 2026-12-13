@@ -1093,25 +1093,6 @@ static inline int zxc_huf_enc_max_code_len(const int level) {
     return (level >= ZXC_LEVEL_ULTRA) ? ZXC_HUF_MAX_CODE_LEN_ULTRA : ZXC_HUF_MAX_CODE_LEN_DENSITY;
 }
 
-/**
- * @brief Boundary package-merge work item.
- *
- * Each level holds at most `2 * ZXC_HUF_NUM_SYMBOLS` of these; exposed so
- * callers can size pre-allocated scratch via ::ZXC_HUF_BUILD_SCRATCH_SIZE.
- */
-typedef struct {
-    uint32_t weight; /**< Accumulated weight (summed frequency) of the package. */
-    int16_t left;    /**< Left child index, or -1 for a leaf. */
-    int16_t right;   /**< Right child index, or -1 for a leaf. */
-    int16_t sym;     /**< Symbol index for a leaf, or -1 for an internal node. */
-} zxc_huf_pm_item_t;
-
-/** @brief Trace-back stack frame for the package-merge code-length recovery. */
-typedef struct {
-    int8_t lvl;  /**< Package-merge level being traced back. */
-    int16_t idx; /**< Item index within that level. */
-} zxc_huf_pm_frame_t;
-
 /** @brief A live symbol and its weight, the package-merge sort key. */
 typedef struct {
     uint32_t w;  /**< Frequency. */
@@ -1122,42 +1103,44 @@ typedef struct {
  *         previous level. */
 #define ZXC_HUF_PM_LEVEL_BOUND (2 * ZXC_HUF_NUM_SYMBOLS)
 
-/** @brief Worst-case scratch size (bytes) for ::zxc_huf_build_code_lengths.
- *         Carved by the function into items / counts / stack regions; sized
- *         for the worst-case alphabet (n = `ZXC_HUF_NUM_SYMBOLS`). Includes
- *         a small alignment slack between regions. */
-#define ZXC_HUF_BUILD_SCRATCH_SIZE                                         \
-    ((size_t)ZXC_HUF_MAX_CODE_LEN_ULTRA * (size_t)ZXC_HUF_PM_LEVEL_BOUND * \
-         sizeof(zxc_huf_pm_item_t) +                                       \
-     8U + (size_t)ZXC_HUF_MAX_CODE_LEN_ULTRA * sizeof(int) + 8U +          \
-     (size_t)ZXC_HUF_MAX_CODE_LEN_ULTRA * (size_t)ZXC_HUF_PM_LEVEL_BOUND * \
-         sizeof(zxc_huf_pm_frame_t))
+/** @brief Package-merge workspace: the leaf weights, two rolling levels of item
+ *         weights, and what the trace-back reads. */
+typedef struct {
+    uint32_t w[3][ZXC_HUF_PM_LEVEL_BOUND];
+    int count[ZXC_HUF_MAX_CODE_LEN_ULTRA]; /**< Items of each level. */
+    /** Packages among the first i items of each level. */
+    uint16_t packs[ZXC_HUF_MAX_CODE_LEN_ULTRA][ZXC_HUF_PM_LEVEL_BOUND];
+} zxc_huf_pm_ws_t;
+
+/** @brief Scratch size (bytes) for ::zxc_huf_build_code_lengths. */
+#define ZXC_HUF_BUILD_SCRATCH_SIZE sizeof(zxc_huf_pm_ws_t)
 
 /** @brief Slot-ledger DP bound, coarse symbols per plane axis; the nudge groups
  *         symbols to stay under it. */
 #define ZXC_HUF_NUDGE_DP_M 64
+/** @brief States of one DP level: symbols placed, by internal nodes open. */
+#define ZXC_HUF_NUDGE_DP_PLANE ((ZXC_HUF_NUDGE_DP_M + 1) * (ZXC_HUF_NUDGE_DP_M / 2 + 1))
 
 /** @brief Workspace of ::zxc_huf_nudge_code_lengths: tables and DP planes, once a
- *         10 KiB frame and a per-block allocation. Sits ::ZXC_HUF_NUDGE_SCRATCH_OFF
- *         into the scratch, past the rebuilds' region. */
+ *         10 KiB frame and a per-block allocation. */
 typedef struct {
+    zxc_huf_pm_ws_t pm;                        /**< Rebuilds at reduced caps. */
     uint64_t pf[ZXC_HUF_NUM_SYMBOLS + 1];      /**< Canonical-order prefix sums. */
     uint64_t pf_rank[ZXC_HUF_NUM_SYMBOLS + 1]; /**< Frequency-rank prefix sums. */
     uint64_t pfg[ZXC_HUF_NUDGE_DP_M + 1];      /**< Group-mass prefix sums. */
-    uint64_t jcur[(ZXC_HUF_NUDGE_DP_M + 1) * (ZXC_HUF_NUDGE_DP_M + 1)]; /**< DP plane. */
-    uint64_t jnxt[(ZXC_HUF_NUDGE_DP_M + 1) * (ZXC_HUF_NUDGE_DP_M + 1)]; /**< Next plane. */
+    uint64_t jcur[ZXC_HUF_NUDGE_DP_PLANE];     /**< DP plane. */
+    uint64_t jnxt[ZXC_HUF_NUDGE_DP_PLANE];     /**< Next plane. */
     /** Per-level arrival choice, c <= ZXC_HUF_NUDGE_DP_M. */
-    uint8_t arrive[(ZXC_HUF_MAX_CODE_LEN_ULTRA + 1) * (ZXC_HUF_NUDGE_DP_M + 1) *
-                   (ZXC_HUF_NUDGE_DP_M + 1)];
+    uint8_t arrive[ZXC_HUF_MAX_CODE_LEN_ULTRA * ZXC_HUF_NUDGE_DP_PLANE];
+    /** Last dyadic block of a run, by half the open slots and the run length. */
+    uint8_t last[ZXC_HUF_NUDGE_DP_M / 2 + 1][ZXC_HUF_NUDGE_DP_M + 1];
     zxc_huf_pm_leaf_t leaves[ZXC_HUF_NUM_SYMBOLS]; /**< Live symbols, sorted. */
     int16_t sym_order[ZXC_HUF_NUM_SYMBOLS];        /**< Symbols by descending frequency. */
     uint8_t cand[4][ZXC_HUF_NUM_SYMBOLS];          /**< Candidate code lengths. */
 } zxc_huf_nudge_ws_t;
 
-/** @brief Offset of the ::zxc_huf_nudge_ws_t inside a nudge scratch. */
-#define ZXC_HUF_NUDGE_SCRATCH_OFF ZXC_ALIGN_CL(ZXC_HUF_BUILD_SCRATCH_SIZE)
-/** @brief Scratch size (bytes) for ::zxc_huf_nudge_code_lengths: builder's, then workspace. */
-#define ZXC_HUF_NUDGE_SCRATCH_SIZE (ZXC_HUF_NUDGE_SCRATCH_OFF + sizeof(zxc_huf_nudge_ws_t))
+/** @brief Scratch size (bytes) for ::zxc_huf_nudge_code_lengths. */
+#define ZXC_HUF_NUDGE_SCRATCH_SIZE sizeof(zxc_huf_nudge_ws_t)
 
 /**
  * @brief The four DP partitions the optimal parser carves out of opt_scratch.
@@ -1962,9 +1945,9 @@ int zxc_huf_build_code_lengths(const uint32_t* RESTRICT freq, uint8_t* RESTRICT 
  *
  * @param[in]     freq         Frequency table of length `ZXC_HUF_NUM_SYMBOLS`.
  * @param[in,out] code_len     Lengths from ::zxc_huf_build_code_lengths.
- * @param[in]     scratch      Optional: the rebuilds' region, plus the workspace
- *                             when @p scratch_cap reaches ::ZXC_HUF_NUDGE_SCRATCH_SIZE
- *                             (else the workspace is allocated for the call).
+ * @param[in]     scratch      Optional, 8-byte aligned: the workspace, when
+ *                             @p scratch_cap reaches ::ZXC_HUF_NUDGE_SCRATCH_SIZE
+ *                             (else it is allocated for the call).
  * @param[in]     scratch_cap  Bytes at @p scratch.
  * @param[in]     max_code_len Cap the caller built with (level cap).
  * @return 1 if @p code_len was adjusted, 0 if kept.

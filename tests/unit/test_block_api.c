@@ -1735,3 +1735,278 @@ done:
     printf("PASS\n\n");
     return 1;
 }
+
+/* A sequence to forge: literal length, match length, real offset. */
+typedef struct {
+    uint32_t ll, ml, off;
+} forged_seq_t;
+
+/* Block flavours under test; the two SPL ones differ by their offset width. */
+enum { FORGE_PAK, FORGE_SPL16, FORGE_SPL8, FORGE_KINDS };
+static const char* const forge_name[FORGE_KINDS] = {"PAK", "SPL 16-bit", "SPL 8-bit"};
+
+#define FORGE_MAX_SEQ 16
+#define FORGE_CAP 16384
+
+static uint8_t* forge_varint(uint8_t* p, const uint32_t v) {
+    if (v < 0x80) {
+        *p++ = (uint8_t)v;
+    } else {
+        *p++ = (uint8_t)(0x80 | (v & 0x3F));
+        *p++ = (uint8_t)(v >> 6);
+    }
+    return p;
+}
+
+/* One block with RAW literals made of @p seq, then up to @p behind filler bytes
+ * on top of the least the format accepts after the literals. The payload stays
+ * within the block size that @p n decoded bytes select. Returns its size. */
+static size_t forge_sequences(uint8_t* dst, const int kind, const forged_seq_t* seq,
+                              const uint32_t n_seq, const uint32_t n_literals, const size_t behind,
+                              const size_t n) {
+    zxc_gnr_header_t gh;
+    memset(&gh, 0, sizeof(gh));
+    gh.n_sequences = n_seq;
+    gh.n_literals = n_literals;
+    gh.enc_off = kind == FORGE_SPL8;
+
+    memset(dst, 0xEE, FORGE_CAP);
+    uint8_t* p = dst + ZXC_BLOCK_HEADER_SIZE;
+    p += kind == FORGE_PAK ? zxc_write_pak_header(p, FORGE_CAP, &gh)
+                           : zxc_write_spl_header_and_desc(p, FORGE_CAP, &gh, 0, 0);
+    for (uint32_t i = 0; i < n_literals; i++) *p++ = (uint8_t)(i * 7 + (i >> 8));
+    const uint8_t* const lit_end = p;
+
+    const uint32_t ll_esc = kind == FORGE_PAK ? ZXC_SEQ_LL_MASK : ZXC_TOKEN_LL_MASK;
+    const uint32_t ml_esc = kind == FORGE_PAK ? ZXC_SEQ_ML_MASK : ZXC_TOKEN_ML_MASK;
+    uint8_t* offs = p + n_seq;
+    uint8_t* ext = p + n_seq * (kind == FORGE_PAK ? 4U : kind == FORGE_SPL16 ? 3U : 2U);
+    for (uint32_t i = 0; i < n_seq; i++) {
+        const uint32_t ml = seq[i].ml - ZXC_LZ_MIN_MATCH_LEN;
+        const uint32_t off = seq[i].off - ZXC_LZ_OFFSET_BIAS;
+        const uint32_t ll_code = seq[i].ll < ll_esc ? seq[i].ll : ll_esc;
+        const uint32_t ml_code = ml < ml_esc ? ml : ml_esc;
+        if (kind == FORGE_PAK) {
+            zxc_store_le32(p, ll_code << ZXC_SEQ_LL_SHIFT | ml_code << ZXC_SEQ_ML_SHIFT | off);
+            p += 4;
+        } else {
+            *p++ = (uint8_t)(ll_code << ZXC_TOKEN_LIT_BITS | ml_code);
+            *offs++ = (uint8_t)off;
+            if (kind == FORGE_SPL16) *offs++ = (uint8_t)(off >> 8);
+        }
+        if (ll_code == ll_esc) ext = forge_varint(ext, seq[i].ll - ll_esc);
+        if (ml_code == ml_esc) ext = forge_varint(ext, ml - ml_esc);
+    }
+    if (ext < lit_end + ZXC_BLOCK_LIT_SLACK) ext = dst + (lit_end - dst) + ZXC_BLOCK_LIT_SLACK;
+    const size_t used = (size_t)(ext - dst) - ZXC_BLOCK_HEADER_SIZE;
+    const size_t limit = zxc_block_size_ceil(n);
+    if (used < limit) ext += behind < limit - used ? behind : limit - used;
+
+    zxc_block_header_t bh;
+    memset(&bh, 0, sizeof(bh));
+    bh.block_type = kind == FORGE_PAK ? ZXC_BLOCK_PAK : ZXC_BLOCK_SPL;
+    bh.comp_size = (uint32_t)(ext - dst) - ZXC_BLOCK_HEADER_SIZE;
+    zxc_write_block_header(dst, FORGE_CAP, &bh);
+    return (size_t)(ext - dst);
+}
+
+/* What the block must decode to, one byte at a time. */
+static size_t forge_expected(uint8_t* out, const forged_seq_t* seq, const uint32_t n_seq,
+                             const uint32_t n_literals) {
+    size_t d = 0;
+    uint32_t l = 0;
+    for (uint32_t i = 0; i < n_seq; i++) {
+        for (uint32_t k = 0; k < seq[i].ll; k++, l++) out[d++] = (uint8_t)(l * 7 + (l >> 8));
+        for (uint32_t k = 0; k < seq[i].ml; k++, d++) out[d] = out[d - seq[i].off];
+    }
+    for (; l < n_literals; l++) out[d++] = (uint8_t)(l * 7 + (l >> 8));
+    return d;
+}
+
+/* Decodes from and to heap buffers of exactly the given sizes, so a sanitizer
+ * sees the first byte out of bounds. @p out receives the decoded bytes. */
+static int64_t forge_decode(zxc_dctx* dctx, const int strict, const uint8_t* blk, const size_t sz,
+                            const size_t cap, uint8_t* out) {
+    uint8_t* const src = (uint8_t*)malloc(sz);
+    uint8_t* const dst = (uint8_t*)malloc(cap);
+    int64_t r = ZXC_ERROR_MEMORY;
+    if (src && dst) {
+        memcpy(src, blk, sz);
+        r = strict ? zxc_decompress_block_safe(dctx, src, sz, dst, cap)
+                   : zxc_decompress_block(dctx, src, sz, dst, cap);
+        if (r > 0 && (size_t)r <= cap) memcpy(out, dst, (size_t)r);
+    }
+    free(src);
+    free(dst);
+    return r;
+}
+
+/* Valid block: both decoders restore it, the strict one into its exact size
+ * and not into one byte less. */
+static int forge_check_valid(zxc_dctx* dctx, const int kind, const forged_seq_t* seq,
+                             const uint32_t n_seq, const uint32_t n_lit, const size_t behind) {
+    static uint8_t blk[FORGE_CAP], want[FORGE_CAP], got[FORGE_CAP * 2];
+    const size_t n = forge_expected(want, seq, n_seq, n_lit);
+    const size_t sz = forge_sequences(blk, kind, seq, n_seq, n_lit, behind, n);
+    for (int strict = 0; strict < 2; strict++) {
+        const size_t cap = strict ? n : (size_t)zxc_decompress_block_bound(n);
+        const int64_t r = forge_decode(dctx, strict, blk, sz, cap, got);
+        if (r != (int64_t)n || memcmp(got, want, n) != 0) {
+            printf("  [FAIL] %s, strict=%d, %u sequences, %u literals, +%zu: got %lld, want %zu\n",
+                   forge_name[kind], strict, n_seq, n_lit, behind, (long long)r, n);
+            return 0;
+        }
+    }
+    const int64_t r = forge_decode(dctx, 1, blk, sz, n - 1, got);
+    if (r >= 0) {
+        printf("  [FAIL] %s: %zu bytes accepted in %zu (%lld)\n", forge_name[kind], n, n - 1,
+               (long long)r);
+        return 0;
+    }
+    return 1;
+}
+
+/* Corrupt block: both decoders refuse it with @p want; 0 stands for the two
+ * codes a lack of literals may give. */
+static int forge_check_refused(zxc_dctx* dctx, const int kind, const forged_seq_t* seq,
+                               const uint32_t n_seq, const uint32_t n_lit, const size_t behind,
+                               const size_t n, const int64_t want, const char* what) {
+    static uint8_t blk[FORGE_CAP], got[FORGE_CAP * 2];
+    const size_t sz = forge_sequences(blk, kind, seq, n_seq, n_lit, behind, n);
+    for (int strict = 0; strict < 2; strict++) {
+        const size_t cap = strict ? n : (size_t)zxc_decompress_block_bound(n);
+        const int64_t r = forge_decode(dctx, strict, blk, sz, cap, got);
+        if (want ? r != want : (r != ZXC_ERROR_OVERFLOW && r != ZXC_ERROR_CORRUPT_DATA)) {
+            printf("  [FAIL] %s, strict=%d, %u sequences, %u literals, +%zu, %s: got %lld\n",
+                   forge_name[kind], strict, n_seq, n_lit, behind, what, (long long)r);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/*
+ * The 4x loops may run past the end of RAW literals, up to the end of the
+ * payload, and a strict decode rolls a batch back when the output gets tight.
+ * Blocks forged around those limits: valid, short of literals, with an offset
+ * that reaches before the output, then with every byte altered.
+ */
+int test_block_api_sequence_bounds(void) {
+    printf("=== TEST: sequences at the edge of the literals and of the output ===\n");
+    static const uint32_t counts[] = {1, 3, 4, 5, 8, 13};
+    static const uint32_t tails[] = {0, 1, 57, 2200};
+    static const size_t behinds[] = {0, 24, 1100};
+    static uint8_t blk[FORGE_CAP], alt[FORGE_CAP], got[2][FORGE_CAP * 2];
+    unsigned n_valid = 0, n_refused = 0, n_altered = 0;
+    int ok = 0;
+    zxc_dctx* const dctx = zxc_create_dctx();
+    if (!dctx) {
+        printf("  [FAIL] allocation\n");
+        return 0;
+    }
+
+    for (int kind = 0; kind < FORGE_KINDS; kind++) {
+        // Longest inline lengths, hence the widest unchecked batch.
+        const uint32_t ll_in = kind == FORGE_PAK ? ZXC_SEQ_LL_MASK - 1 : ZXC_TOKEN_LL_MASK - 1;
+        const uint32_t ml_in = (kind == FORGE_PAK ? ZXC_SEQ_ML_MASK - 1 : ZXC_TOKEN_ML_MASK - 1) +
+                               ZXC_LZ_MIN_MATCH_LEN;
+        const uint32_t off_max = kind == FORGE_SPL8 ? 256 : 65536;
+        // The odd sequence of each block: inline, escaped literals, escaped
+        // match, a match long enough to roll its batch back, and more literals
+        // than the payload has behind them.
+        const forged_seq_t odd[] = {
+            {ll_in, ml_in, 0}, {ll_in + 1, ZXC_LZ_MIN_MATCH_LEN, 0}, {0, ml_in + 1, 0},
+            {1, 3000, 0},      {3000, ZXC_LZ_MIN_MATCH_LEN, 0},      {ll_in + 200, ml_in + 200, 0}};
+
+        for (size_t c = 0; c < sizeof(counts) / sizeof(counts[0]); c++) {
+            const uint32_t n_seq = counts[c];
+            for (uint32_t v = 0; v < 2 * n_seq * (sizeof(odd) / sizeof(odd[0])); v++) {
+                forged_seq_t seq[FORGE_MAX_SEQ];
+                const uint32_t pos = v / 2 % n_seq;
+                const int wide = v & 1;
+                uint32_t n_lit = 0;
+                uint32_t at[FORGE_MAX_SEQ];  // output position of each match
+                uint32_t d = 0;
+                for (uint32_t i = 0; i < n_seq; i++) {
+                    seq[i].ll = wide ? ll_in : 2;
+                    seq[i].ml = wide ? ml_in : ZXC_LZ_MIN_MATCH_LEN + 1;
+                    if (i == pos) seq[i] = odd[v / 2 / n_seq];
+                    if (i == 0 && seq[i].ll == 0) seq[i].ll = 1;
+                    d += seq[i].ll;
+                    n_lit += seq[i].ll;
+                    at[i] = d;
+                    seq[i].off = 1 + i * 37 % (d < off_max ? d : off_max);
+                    d += seq[i].ml;
+                }
+
+                for (size_t b = 0; b < sizeof(behinds) / sizeof(behinds[0]); b++) {
+                    const size_t behind = behinds[b];
+                    for (size_t t = 0; t < sizeof(tails) / sizeof(tails[0]); t++) {
+                        if (!forge_check_valid(dctx, kind, seq, n_seq, n_lit + tails[t], behind))
+                            goto done;
+                        n_valid++;
+                    }
+                    // Literals run out: by one byte, by a batch, entirely.
+                    const uint32_t cuts[] = {1, n_lit / 2 + 1, n_lit};
+                    for (size_t k = 0; k < sizeof(cuts) / sizeof(cuts[0]); k++) {
+                        if (!forge_check_refused(dctx, kind, seq, n_seq, n_lit - cuts[k], behind, d,
+                                                 0, "literals missing"))
+                            goto done;
+                        n_refused++;
+                    }
+                    for (uint32_t i = 0; i < n_seq; i++) {
+                        if (at[i] >= off_max) break;
+                        const uint32_t good = seq[i].off;
+                        seq[i].off = at[i] + 1;
+                        const int refused =
+                            forge_check_refused(dctx, kind, seq, n_seq, n_lit, behind, d,
+                                                ZXC_ERROR_BAD_OFFSET, "offset before the output");
+                        seq[i].off = good;
+                        if (!refused) goto done;
+                        n_refused++;
+                    }
+                }
+            }
+        }
+
+        // Altered blocks: the verdicts of the two decoders must agree.
+        for (int rolled = 0; rolled < 2; rolled++) {
+            forged_seq_t seq[9];
+            uint32_t n_lit = 0;
+            size_t n = 0;
+            for (uint32_t i = 0; i < 9; i++) {
+                const forged_seq_t s = {3 + i, rolled && i == 6 ? 3000 : 6 + i, 1 + i};
+                seq[i] = s;
+                n_lit += s.ll;
+                n += s.ll + s.ml;
+            }
+            const size_t sz = forge_sequences(blk, kind, seq, 9, n_lit, 8, n);
+            for (size_t at = ZXC_BLOCK_HEADER_SIZE; at < sz; at++) {
+                const uint8_t alts[] = {
+                    0x00, 0xFF, 0xF0, 0x0F, (uint8_t)(blk[at] ^ 0x01), (uint8_t)(blk[at] ^ 0x80)};
+                for (size_t a = 0; a < sizeof(alts); a++) {
+                    memcpy(alt, blk, sz);
+                    alt[at] = alts[a];
+                    const int64_t fast = forge_decode(
+                        dctx, 0, alt, sz, (size_t)zxc_decompress_block_bound(n), got[0]);
+                    const int64_t strict = forge_decode(dctx, 1, alt, sz, n, got[1]);
+                    const int fits = fast >= 0 && fast <= (int64_t)n;
+                    if (fits ? (strict != fast || memcmp(got[0], got[1], (size_t)fast) != 0)
+                             : strict >= 0) {
+                        printf("  [FAIL] %s, byte %zu = 0x%02X: fast %lld, strict %lld\n",
+                               forge_name[kind], at, alts[a], (long long)fast, (long long)strict);
+                        goto done;
+                    }
+                    n_altered++;
+                }
+            }
+        }
+        printf("  [PASS] %s\n", forge_name[kind]);
+    }
+    printf("  %u valid, %u refused, %u altered blocks\nPASS\n\n", n_valid, n_refused, n_altered);
+    ok = 1;
+
+done:
+    zxc_free_dctx(dctx);
+    return ok;
+}
