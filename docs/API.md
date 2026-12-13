@@ -1497,6 +1497,9 @@ dictionary, the progress callback). Its buffers are not
 used, the pipeline carves its own per worker, so the context may be freed or
 reused for a one-shot call right after. `NULL` means all defaults.
 
+A regular file is read in batches; from a pipe or socket, each block is
+compressed as soon as it is full.
+
 **Returns**: total compressed bytes written, or negative `zxc_error_t`.
 
 ### `zxc_stream_decompress`
@@ -1976,9 +1979,11 @@ ZXC_EXPORT int64_t zxc_seekable_decompress_range_mt(
 );
 ```
 
-Multi-threaded variant.  Each worker thread uses `pread()` (POSIX) or
+Multi-threaded variant.  The calling thread decodes too, and no more threads
+start than the range pays for (128 KiB of output each).  Each one uses `pread()` (POSIX) or
 `ReadFile()` (Windows) for lock-free concurrent I/O.  Falls back to
-single-threaded mode when `n_threads <= 1` or the range spans a single block.
+single-threaded mode when `n_threads <= 1`, or when the range is small or spans
+a single block.
 Unlike `zxc_seekable_decompress_range()`, it may run on one handle from
 several threads at once: a call that finds the handle's context in use decodes
 on one of its own.

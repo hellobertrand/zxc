@@ -260,6 +260,7 @@ int test_io_failures(void);
 int test_io_deferred_write_failure(void);
 int test_thread_params(void);
 int test_multithread_roundtrip(void);
+int test_stream_compress_batches(void);
 int test_stream_checksum_cross_paths(void);
 int test_stream_size_then_decompress(void);
 int test_stream_footer_looks_like_sek(void);
@@ -369,6 +370,7 @@ int test_seekable_mt_single_block(void);
 int test_seekable_mt_random_access(void);
 int test_seekable_mt_full_file(void);
 int test_seekable_mt_overlapping_calls(void);
+int test_seekable_mt_small_range(void);
 
 /* Format (on-disk) */
 int test_huffman_codec(void);

@@ -1623,8 +1623,7 @@ int test_seekable_range_reports_short_reads(void) {
         memset(out, 0xAB, sizeof(out));
         const int64_t shortr = zxc_seekable_decompress_range(sh, out, 2000, 0, 2000);
         uint8_t* wide = malloc(BLK + 2000);
-        const int64_t shortr_mt =
-            wide ? zxc_seekable_decompress_range_mt(sh, wide, BLK + 2000, 0, BLK + 2000, 4) : 0;
+        const int64_t shortr_mt = wide ? zxc_seek_range_mt(sh, wide, 0, BLK + 2000, 4, 1) : 0;
         free(wide);
         zxc_seekable_free(sh);
         if (!wide) break;
@@ -1697,7 +1696,7 @@ int test_seekable_invalid_varint_code(void) {
             zxc_seekable_decompress_range(s, out, SRC_SIZE, 0, SRC_SIZE), /* in place */
             zxc_seekable_decompress_range(s, out, BLK, 0, BLK),           /* aside */
             zxc_seekable_decompress_range(s, out, 100, 1, 100),           /* aside, skip */
-            zxc_seekable_decompress_range_mt(s, out, SRC_SIZE, 0, SRC_SIZE, 4),
+            zxc_seek_range_mt(s, out, 0, SRC_SIZE, 4, 1),
             zxc_seekable_decompress_range_mt(s, out, 100, 1, 100, 4),
         };
         zxc_seekable_free(s);
@@ -1750,7 +1749,7 @@ int test_seekable_swapped_blocks_caught(void) {
         const int moved = quiet == (int64_t)sizeof(out) && memcmp(out, src + BLK, sizeof(out)) == 0;
         zxc_seekable_set_checksum(s, 1);
         const int64_t st = zxc_seekable_decompress_range(s, out, sizeof(out), 0, sizeof(out));
-        const int64_t mt = zxc_seekable_decompress_range_mt(s, out, sizeof(out), BLK - 32, 64, 2);
+        const int64_t mt = zxc_seek_range_mt(s, out, BLK - 32, 64, 2, 1);
         zxc_seekable_free(s);
         const int64_t frame = test_decompress_verified(arc, (size_t)n, dec, sizeof(dec));
 
@@ -1890,7 +1889,7 @@ int test_seekable_corrupted_block_checksum(void) {
             break;
         }
         zxc_seekable_set_checksum(smt, 1);
-        const int64_t bad_mt = zxc_seekable_decompress_range_mt(smt, wide, span, 0, span, 4);
+        const int64_t bad_mt = zxc_seek_range_mt(smt, wide, 0, span, 4, 1);
         free(wide);
         zxc_seekable_free(smt);
         if (bad_mt != ZXC_ERROR_BAD_CHECKSUM) {
@@ -2278,8 +2277,7 @@ int test_seekable_beyond_old_cap(void) {
         const uint64_t hi = 1ULL << 32;
         for (int i = 0; i < 16; i++) want[i] = synth_payload(hi, SYNTH_BS - 16 + (uint32_t)i);
         for (int i = 0; i < 16; i++) want[16 + i] = synth_payload(hi + 1, (uint32_t)i);
-        if (zxc_seekable_decompress_range_mt(s, got, sizeof(got), (hi + 1) * SYNTH_BS - 16, 32,
-                                             2) != 32 ||
+        if (zxc_seek_range_mt(s, got, (hi + 1) * SYNTH_BS - 16, 32, 2, 1) != 32 ||
             memcmp(got, want, 32) != 0) {
             printf("  [FAIL] boundary read\n");
             break;
@@ -2341,7 +2339,7 @@ int test_seekable_mt_group_boundary(void) {
         }
         const uint64_t off = (uint64_t)(ZXC_SEEK_GROUP - 1) * BS;
         const int64_t st = zxc_seekable_decompress_range(s, st_out, 2 * BS, off, 2 * BS);
-        const int64_t mt = zxc_seekable_decompress_range_mt(s, mt_out, 2 * BS, off, 2 * BS, 2);
+        const int64_t mt = zxc_seek_range_mt(s, mt_out, off, 2 * BS, 2, 1);
         if (st != 2 * BS || mt != st || memcmp(st_out, mt_out, 2 * BS) != 0) {
             printf("  [FAIL] st %lld, mt %lld: the two paths must agree\n", (long long)st,
                    (long long)mt);
@@ -2501,7 +2499,7 @@ int test_seekable_forged_table_entry(void) {
             /* Two blocks of the same group, so the multi-threaded planner loads it. */
             const uint64_t mt_off =
                 (bad % ZXC_SEEK_GROUP == ZXC_SEEK_GROUP - 1) ? bad_off - BS : bad_off;
-            const int64_t mt = zxc_seekable_decompress_range_mt(s, out, cap, mt_off, BS + 16, 2);
+            const int64_t mt = zxc_seek_range_mt(s, out, mt_off, BS + 16, 2, 1);
             const int64_t good =
                 zxc_seekable_decompress_range(s, out, cap, (uint64_t)cases[k].good_blk * BS, 16);
             const int64_t near_st =

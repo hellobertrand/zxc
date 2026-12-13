@@ -234,9 +234,9 @@ typedef struct {
  * @var zxc_stream_ctx_t::in_alloc
  *     Positioned reads: size of each worker's input buffer.
  * @var zxc_stream_ctx_t::in_regular
- *     Decompression: the input is a regular file, whose small blocks are batched.
+ *     The input is a regular file, whose small blocks are batched.
  * @var zxc_stream_ctx_t::job_in_max
- *     Decompression: most bytes of blocks a job carries, set per frame.
+ *     Most input bytes a job carries; decompression: set per frame.
  * @var zxc_stream_ctx_t::job_out_max
  *     Decompression: most bytes a job's blocks may decode to, set per frame.
  * @var zxc_stream_ctx_t::ahead
@@ -514,6 +514,33 @@ static int zxc_stream_decode_job(const zxc_stream_ctx_t* ctx, zxc_cctx_t* cctx,
 }
 
 /**
+ * @brief Compresses a job's chunks one after the other into its output.
+ *
+ * @return Bytes written, or a negative @ref zxc_error_t.
+ */
+static int zxc_stream_encode_job(const zxc_stream_ctx_t* ctx, zxc_cctx_t* cctx,
+                                 const zxc_stream_job_t* job, uint8_t* dict_work) {
+    uint64_t block_index = job->block_index;
+    size_t op = 0;
+
+    for (size_t ip = 0; ip < job->in_sz; ip += ctx->chunk_size) {
+        const size_t rem = job->in_sz - ip;
+        size_t sz = rem < ctx->chunk_size ? rem : ctx->chunk_size;
+        const uint8_t* in = job->in_buf + ip;
+        if (dict_work) {
+            ZXC_MEMCPY(dict_work + ctx->dict_size, in, sz);
+            in = dict_work;
+            sz += ctx->dict_size;
+        }
+        const int res = zxc_stream_process(ctx, cctx, in, sz, job->out_buf + op, job->out_cap - op,
+                                           block_index++);
+        if (UNLIKELY(res < 0)) return res;
+        op += (size_t)res;
+    }
+    return (int)op;
+}
+
+/**
  * @brief Worker thread: pull a job, process it, hand it to the writer.
  *
  * Sleeps on @c cond_worker until @c worker_queue has a job, then runs
@@ -595,13 +622,8 @@ static void* zxc_stream_worker(void* arg) {
             cctx.dict_size = job->has_dict ? dsz : 0;
             cctx.dict_huf_tree_ok = job->has_dict ? dict_huf_tree_ok : 0;
             res = zxc_stream_decode_job(ctx, &cctx, job, in, dict_work);
-        } else if (dict_work) {
-            ZXC_MEMCPY(dict_work + dsz, in, job->in_sz);
-            res = zxc_stream_process(ctx, &cctx, dict_work, dsz + job->in_sz, job->out_buf,
-                                     job->out_cap, job->block_index);
         } else {
-            res = zxc_stream_process(ctx, &cctx, in, job->in_sz, job->out_buf, job->out_cap,
-                                     job->block_index);
+            res = zxc_stream_encode_job(ctx, &cctx, job, dict_work);
         }
 
         pthread_mutex_lock(&ctx->lock);
@@ -622,6 +644,42 @@ static void* zxc_stream_worker(void* arg) {
     ZXC_FREE(in_work);
     zxc_cctx_free(&cctx);
     return NULL;
+}
+
+/**
+ * @brief Folds a compressed job's block checksums into the archive digest and
+ *        records the block sizes for the seek table.
+ *
+ * @return @ref ZXC_OK, or a negative @ref zxc_error_t.
+ */
+static int zxc_stream_record_blocks(writer_args_t* args, const uint8_t* out, const size_t out_sz) {
+    const int checksum = args->ctx->checksum_enabled;
+    if (!checksum && !args->seek_comp) return ZXC_OK;
+
+    for (size_t pos = 0; pos < out_sz;) {
+        zxc_block_header_t bh;
+        const int rc = zxc_read_block_header(out + pos, out_sz - pos, &bh);
+        if (UNLIKELY(rc != ZXC_OK)) return rc;  // LCOV_EXCL_LINE
+        const size_t block_sz =
+            (size_t)ZXC_BLOCK_HEADER_SIZE + bh.comp_size + (checksum ? ZXC_BLOCK_CHECKSUM_SIZE : 0);
+        pos += block_sz;
+        if (checksum)
+            args->digest =
+                zxc_digest_combine(args->digest, zxc_le32(out + pos - ZXC_BLOCK_CHECKSUM_SIZE));
+        if (!args->seek_comp) continue;
+
+        if (UNLIKELY(args->seek_count >= args->seek_cap)) {
+            const uint64_t max_cap = SIZE_MAX / sizeof(uint32_t);
+            if (UNLIKELY(args->seek_cap >= max_cap)) return ZXC_ERROR_MEMORY;  // LCOV_EXCL_LINE
+            args->seek_cap = args->seek_cap < max_cap / 2 ? args->seek_cap * 2 : max_cap;
+            uint32_t* const nc =
+                (uint32_t*)ZXC_REALLOC(args->seek_comp, (size_t)args->seek_cap * sizeof(uint32_t));
+            if (UNLIKELY(!nc)) return ZXC_ERROR_MEMORY;  // LCOV_EXCL_LINE
+            args->seek_comp = nc;
+        }
+        args->seek_comp[args->seek_count++] = (uint32_t)block_sz;
+    }
+    return ZXC_OK;
 }
 
 /**
@@ -693,35 +751,19 @@ static void* zxc_async_writer(void* arg) {
             }
         }
         args->total_bytes += (int64_t)result_sz;
-        if (ctx->checksum_enabled && ctx->compression_mode == 1 &&
-            LIKELY(result_sz >= ZXC_BLOCK_CHECKSUM_SIZE))
-            args->digest = zxc_digest_combine(
-                args->digest, zxc_le32(job->out_buf + result_sz - ZXC_BLOCK_CHECKSUM_SIZE));
-
-        // Seekable: record compressed block size
-        if (args->seek_comp && ctx->compression_mode == 1) {
-            if (UNLIKELY(args->seek_count >= args->seek_cap)) {
-                const uint64_t max_cap = SIZE_MAX / sizeof(uint32_t);
-                uint32_t* nc = NULL;
-                if (LIKELY(args->seek_cap < max_cap)) {
-                    args->seek_cap = args->seek_cap < max_cap / 2 ? args->seek_cap * 2 : max_cap;
-                    nc = (uint32_t*)ZXC_REALLOC(args->seek_comp,
-                                                (size_t)args->seek_cap * sizeof(uint32_t));
-                }
-                // LCOV_EXCL_START
-                if (UNLIKELY(!nc)) {
-                    pthread_mutex_lock(&ctx->lock);
-                    if (!ctx->fail_code) ctx->fail_code = ZXC_ERROR_MEMORY;
-                    ctx->io_error = 1;
-                    job->status = JOB_STATUS_FREE;
-                    pthread_cond_signal(&ctx->cond_reader);
-                    pthread_mutex_unlock(&ctx->lock);
-                    break;
-                }
-                // LCOV_EXCL_STOP
-                args->seek_comp = nc;
-            }
-            args->seek_comp[args->seek_count++] = (uint32_t)result_sz;
+        const int rc = ctx->compression_mode
+                           ? zxc_stream_record_blocks(args, job->out_buf, result_sz)
+                           : ZXC_OK;
+        if (UNLIKELY(rc != ZXC_OK)) {
+            // LCOV_EXCL_START
+            pthread_mutex_lock(&ctx->lock);
+            if (!ctx->fail_code) ctx->fail_code = rc;
+            ctx->io_error = 1;
+            job->status = JOB_STATUS_FREE;
+            pthread_cond_signal(&ctx->cond_reader);
+            pthread_mutex_unlock(&ctx->lock);
+            break;
+            // LCOV_EXCL_STOP
         }
 
         if (ctx->progress_cb) {
@@ -778,7 +820,7 @@ static void zxc_stream_engine_stop(zxc_stream_engine_t* e, const int writer_star
     ZXC_ALIGNED_FREE(e->mem_block);
 }
 
-/** @brief Most blocks of @p chunk bytes a decompression job carries: one from a live stream. */
+/** @brief Most blocks of @p chunk bytes a job carries: one from a live stream. */
 static int zxc_stream_batch(const int regular, const size_t chunk) {
     return (regular && chunk < ZXC_MT_BATCH_BYTES) ? (int)(ZXC_MT_BATCH_BYTES / chunk) : 1;
 }
@@ -803,10 +845,10 @@ static size_t zxc_stream_slack(const int regular) { return regular ? ZXC_STREAM_
  * directly into `in_buf`, and the writer writes directly from `out_buf`,
  * minimizing memory copies.
  *
- * **Regular-file Input (decompression):**
- * Small blocks travel several to a job (@c ZXC_MT_BATCH_BYTES); with two
- * workers or more, larger ones are read by the workers. Pipes and memory
- * streams keep one block per job through `fread`.
+ * **Regular-file Input:**
+ * Small blocks travel several to a job (@c ZXC_MT_BATCH_BYTES); decompressing
+ * with two workers or more, larger ones are read by the workers. Pipes and
+ * memory streams keep one block per job through `fread`.
  *
  * The caller fills the run's fields of @c e->ctx (mode, level, block size,
  * checksums, dictionary, progress) and of @c e->w (output, seek table, counters).
@@ -828,11 +870,12 @@ static int zxc_stream_engine_start(zxc_stream_engine_t* e, FILE* f_in, const int
     if (num_threads > ZXC_MAX_THREADS) num_threads = ZXC_MAX_THREADS;
     // Positioned reads need two threads: a lone worker is faster fed by the reader.
     ctx->in_fd = -1;
-    const int in_fd = (mode == 0) ? zxc_stream_regular_fd(f_in) : -1;
+    const int in_fd = zxc_stream_regular_fd(f_in);
     ctx->in_regular = in_fd >= 0;
     const int batch = zxc_stream_batch(ctx->in_regular, chunk);
     const size_t slack = zxc_stream_slack(ctx->in_regular);
-    if (in_fd >= 0 && num_threads > 1 && chunk >= ZXC_STREAM_PREAD_MIN_BLOCK)
+    ctx->job_in_max = chunk * (size_t)batch;
+    if (mode == 0 && in_fd >= 0 && num_threads > 1 && chunk >= ZXC_STREAM_PREAD_MIN_BLOCK)
         zxc_stream_open_positioned(ctx, f_in, in_fd);
     // -T N is N workers; auto-detection leaves one processor to the reader and
     // writer unless the workers read themselves.
@@ -845,12 +888,13 @@ static int zxc_stream_engine_start(zxc_stream_engine_t* e, FILE* f_in, const int
 
     const uint64_t max_out = zxc_compress_bound(chunk);
     const size_t raw_alloc_in =
-        (size_t)((mode ? chunk : max_out * (uint64_t)batch + slack) + ZXC_PAD_SIZE);
+        (size_t)((mode ? ctx->job_in_max : max_out * (uint64_t)batch + slack) + ZXC_PAD_SIZE);
     const size_t alloc_in = (raw_alloc_in + ZXC_ALIGNMENT_MASK) & ~ZXC_ALIGNMENT_MASK;
     ctx->in_alloc = alloc_in;
 
     const size_t raw_alloc_out =
-        (size_t)((mode ? max_out : chunk * (size_t)batch + slack + ZXC_DECOMPRESS_TAIL_PAD) +
+        (size_t)((mode ? max_out * (uint64_t)batch
+                       : chunk * (size_t)batch + slack + ZXC_DECOMPRESS_TAIL_PAD) +
                  ZXC_PAD_SIZE);
     const size_t alloc_out = (raw_alloc_out + ZXC_ALIGNMENT_MASK) & ~ZXC_ALIGNMENT_MASK;
 
@@ -1044,12 +1088,13 @@ _failed:
     return 0;
 }
 
-/** @brief Fills a compression job with the next chunk of the source. */
-static size_t zxc_stream_read_chunk(zxc_stream_ctx_t* ctx, FILE* f_in, zxc_stream_job_t* job,
-                                    int* eof) {
-    const size_t got = fread(job->in_buf, 1, ctx->chunk_size, f_in);
+/** @brief Fills a compression job with the next chunks of the source. */
+static size_t zxc_stream_read_chunks(zxc_stream_ctx_t* ctx, FILE* f_in, zxc_stream_job_t* job,
+                                     int* n_blocks, int* eof) {
+    const size_t got = fread(job->in_buf, 1, ctx->job_in_max, f_in);
     ctx->src_total += got;
-    if (got < ctx->chunk_size) {
+    *n_blocks = (int)(got / ctx->chunk_size);  // Only the last job's may be partial
+    if (got < ctx->job_in_max) {
         *eof = 1;
         if (UNLIKELY(!feof(f_in))) {
             zxc_stream_reader_fail(ctx, ZXC_ERROR_IO);
@@ -1082,7 +1127,7 @@ static int zxc_stream_read_loop(zxc_stream_ctx_t* ctx, FILE* f_in, int read_idx,
 
         int n_blocks = 1;
         const size_t read_sz = ctx->compression_mode
-                                   ? zxc_stream_read_chunk(ctx, f_in, job, &read_eof)
+                                   ? zxc_stream_read_chunks(ctx, f_in, job, &n_blocks, &read_eof)
                                    : zxc_stream_read_blocks(ctx, f_in, job, &n_blocks, &read_eof);
         if (UNLIKELY(read_eof && read_sz == 0)) break;
 

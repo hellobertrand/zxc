@@ -224,12 +224,13 @@ ZXC_EXPORT int64_t zxc_seekable_decompress_range(zxc_seekable* s, void* dst,
 /**
  * @brief Multi-threaded variant of zxc_seekable_decompress_range().
  *
- * Decompresses blocks in parallel over a fork-join pool. Each worker owns its
+ * Decompresses blocks in parallel, the calling thread included, with no more
+ * threads than the range pays for (128 KiB each). Each worker owns its
  * decompression context and reads through @c pread() (POSIX) or @c ReadFile()
  * (Windows), so the I/O stays lock-free.
  *
- * Falls back to the single-threaded path when @p n_threads <= 1, the range fits
- * in one block, or it spans more than 2^32 blocks (16 TiB of @p dst). Same
+ * Falls back to the single-threaded path when @p n_threads <= 1, the range is
+ * small or fits in one block, or it spans more than 2^32 blocks (16 TiB of @p dst). Same
  * checksum rule as @ref zxc_seekable_decompress_range.
  *
  * Unlike zxc_seekable_decompress_range(), it may run on one handle from
@@ -241,7 +242,7 @@ ZXC_EXPORT int64_t zxc_seekable_decompress_range(zxc_seekable* s, void* dst,
  * @param[in]     dst_capacity Capacity of @p dst (must be >= @p len).
  * @param[in]     offset       Byte offset into the original uncompressed data.
  * @param[in]     len          Number of bytes to decompress.
- * @param[in]     n_threads    Number of worker threads (0 = auto-detect CPU cores).
+ * @param[in]     n_threads    Most threads to use (0 = auto-detect CPU cores).
  * @return Number of bytes written to @p dst (== @p len on success),
  *         or a negative @ref zxc_error_t code on failure.
  */

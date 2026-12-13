@@ -371,7 +371,7 @@ static inline int zxc_magic_prefix_ok(const uint8_t* p, const size_t n) {
  */
 #define ZXC_DECOMPRESS_TAIL_PAD (4 * ZXC_PAK_MAX_INLINE_OUT_PER_SEQ + ZXC_PAD_SIZE) /* 2084 */
 /**
- * @brief Output per multi-threaded decode job: smaller blocks travel several to
+ * @brief Decoded bytes per multi-threaded job: smaller blocks travel several to
  *        a job, paying the thread handoff once. Used by the FILE* engine
  *        (regular files only) and the seekable range reader.
  */
@@ -2724,6 +2724,23 @@ static ZXC_ALWAYS_INLINE int zxc_footer_dsize_plausible(const uint64_t dsize,
  * @return @ref ZXC_BLOCK_HEADER_SIZE, or a negative @ref zxc_error_t.
  */
 int zxc_seek_table_header(uint8_t* dst, size_t dst_capacity, uint64_t num_blocks);
+
+/**
+ * @brief Multi-threaded range read, one thread per @p thread_min decoded bytes at most.
+ *
+ * Body of zxc_seekable_decompress_range_mt(), which passes the threshold that pays;
+ * the tests pass 1 to reach the workers with small archives.
+ *
+ * @param[in,out] s          Seekable handle.
+ * @param[out]    dst        Destination, of @p len bytes or more.
+ * @param[in]     offset     Start of the range, which the caller has validated.
+ * @param[in]     len        Its length, not 0.
+ * @param[in]     n_threads  Threads at most, the calling one included; 0: one per core.
+ * @param[in]     thread_min Decoded bytes that pay for one thread, not 0.
+ * @return @p len, or a negative @ref zxc_error_t.
+ */
+int64_t zxc_seek_range_mt(zxc_seekable* s, void* dst, uint64_t offset, size_t len, int n_threads,
+                          uint64_t thread_min);
 
 /**
  * @brief Checks an EOF block header against its one valid form: type 255, every

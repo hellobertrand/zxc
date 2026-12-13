@@ -1020,7 +1020,7 @@ int test_dict_seekable_mt_roundtrip(void) {
 
     /* Full range MT decompress */
     uint8_t* decompressed = (uint8_t*)test_malloc(src_size);
-    int64_t dec_size = zxc_seekable_decompress_range_mt(s, decompressed, src_size, 0, src_size, 4);
+    int64_t dec_size = zxc_seek_range_mt(s, decompressed, 0, src_size, 4, 1);
     if (dec_size != (int64_t)src_size) {
         printf("  [FAIL] decompress_range_mt returned %lld (%s)\n", (long long)dec_size,
                dec_size < 0 ? zxc_error_name((int)dec_size) : "size mismatch");
@@ -1043,7 +1043,7 @@ int test_dict_seekable_mt_roundtrip(void) {
 
     /* Also test a sub-range across block boundaries */
     if (ok) {
-        int64_t sub = zxc_seekable_decompress_range_mt(s, decompressed, 8192, 4000, 8192, 4);
+        int64_t sub = zxc_seek_range_mt(s, decompressed, 4000, 8192, 4, 1);
         ok = (sub == 8192 && memcmp(src + 4000, decompressed, 8192) == 0);
         if (!ok) printf("  [FAIL] sub-range MT mismatch\n");
     }
@@ -2617,7 +2617,7 @@ int test_dict_checksum_cross_paths(void) {
             zxc_seekable_set_checksum(sk, 1) == ZXC_OK) {
             st = zxc_seekable_decompress_range(sk, out, N, 0, N);
             st_ok = st == N && memcmp(out, src, N) == 0;
-            mt = zxc_seekable_decompress_range_mt(sk, out, N, 0, N, 4);
+            mt = zxc_seek_range_mt(sk, out, 0, N, 4, 1);
             mt_ok = mt == N && memcmp(out, src, N) == 0;
         }
         zxc_seekable_free(sk);

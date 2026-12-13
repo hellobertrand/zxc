@@ -247,7 +247,7 @@ Blocks are encoded independently, so a small block (4 KB to 128 KB) has little m
 
 A producer-consumer pipeline keeps every core busy.
 
-**Compression**: the main thread slices the input into fixed-size chunks (a power of 2 from 4 KB to 2 MB, 512 KB by default) and submits them to a lock-free ring buffer. Workers compress chunks independently, each in its own `zxc_cctx_t`, into thread-local buffers. A writer thread restores the original order on output.
+**Compression**: the main thread slices the input into fixed-size chunks (a power of 2 from 4 KB to 2 MB, 512 KB by default) and submits them to a lock-free ring buffer, small ones from a regular file in batches. Workers compress chunks independently, each in its own `zxc_cctx_t`, into thread-local buffers. A writer thread restores the original order on output.
 
 **Decompression**: the main thread scans block headers for boundaries and sizes. On a regular file, workers read their own payloads with positioned reads and small blocks travel in batches; on a pipe, stdio feeds one block per job. Workers decode into pre-allocated buffers, using wild copies (16- and 32-byte SIMD stores) whenever the output margin allows, and blocks are committed in order.
 

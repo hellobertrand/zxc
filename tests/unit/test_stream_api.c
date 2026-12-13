@@ -1551,6 +1551,49 @@ int test_stream_oversized_dict(void) {
     return 1;
 }
 
+/* A regular file's small blocks are compressed several to a job: same archive as
+ * the one-shot API, whose blocks go one by one, around the 64 blocks of a job. */
+int test_stream_compress_batches(void) {
+    printf("=== TEST: Stream - batched blocks give the one-shot archive ===\n");
+    enum { BS = 4096, JOB = 64 * BS, MAX = 3 * JOB };
+    static const size_t sizes[] = {1, BS, BS + 1, JOB - 1, JOB, JOB + 1, 2 * JOB + BS, MAX};
+    static uint8_t src[MAX], want[2 * MAX], got[2 * MAX];
+    static const char dict[] = "Lorem ipsum dolor sit amet, consectetur adipiscing elit";
+    gen_lz_data(src, MAX);
+    gen_random_data(src + JOB / 2, JOB); /* RAW blocks among the others */
+    int ok = 1;
+    /* Bit 0: checksum, bit 1: seek table, bit 2: dictionary, bit 3: one worker. */
+    for (int v = 0; ok && v < 16; v++) {
+        zxc_cctx* const c = cctx_for(v & 8 ? 1 : 3, 3, v & 1);
+        if (!c || zxc_cctx_set_param(c, ZXC_C_BLOCK_SIZE, BS) != ZXC_OK ||
+            zxc_cctx_set_param(c, ZXC_C_SEEKABLE, (v >> 1) & 1) != ZXC_OK ||
+            (v & 4 && zxc_cctx_set_dict(c, dict, sizeof(dict) - 1, NULL) != ZXC_OK)) {
+            printf("  [FAIL] configuration %d\n", v);
+            ok = 0;
+        }
+        for (size_t i = 0; ok && i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+            const size_t n = sizes[i];
+            FILE* const f_in = test_tmpfile();
+            FILE* const f_out = test_tmpfile();
+            const int wrote = fwrite(src, 1, n, f_in) == n && fseek(f_in, 0, SEEK_SET) == 0;
+            const int64_t a = wrote ? zxc_stream_compress(f_in, f_out, c) : -1;
+            fseek(f_out, 0, SEEK_SET);
+            const size_t rd = fread(got, 1, sizeof(got), f_out);
+            fclose(f_in);
+            fclose(f_out);
+            const int64_t b = zxc_compress_cctx(c, src, n, want, sizeof(want));
+            if (a <= 0 || a != b || rd != (size_t)a || memcmp(got, want, rd) != 0) {
+                printf("  [FAIL] configuration %d, %zu bytes: stream %lld, one-shot %lld\n", v, n,
+                       (long long)a, (long long)b);
+                ok = 0;
+            }
+        }
+        zxc_free_cctx(c);
+    }
+    if (ok) printf("PASS\n\n");
+    return ok;
+}
+
 /* Checksums seeded by one path must verify through the others: a path alone
  * round-trips its own mistake. */
 int test_stream_checksum_cross_paths(void) {
@@ -1588,7 +1631,7 @@ int test_stream_checksum_cross_paths(void) {
         if (s) zxc_seekable_set_checksum(s, 1);
         const int64_t st = s ? zxc_seekable_decompress_range(s, out, N, 0, N) : -1;
         const int st_ok = st == N && memcmp(out, src, N) == 0;
-        const int64_t mt = s ? zxc_seekable_decompress_range_mt(s, out, N, 0, N, 4) : -1;
+        const int64_t mt = s ? zxc_seek_range_mt(s, out, 0, N, 4, 1) : -1;
         const int mt_ok = mt == N && memcmp(out, src, N) == 0;
         zxc_seekable_free(s);
 

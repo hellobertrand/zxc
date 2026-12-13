@@ -768,10 +768,13 @@ int64_t zxc_seekable_decompress_range(zxc_seekable* s, void* dst, const size_t d
 // Multi-Threaded Random-Access Decompression (Fork-Join)
 // =========================================================================
 
+/** @brief Decoded bytes that pay for one more thread: with less, starting it costs more. */
+#define ZXC_SEEK_MT_MIN_BYTES ((uint64_t)128 * 1024)
+
 /**
  * @brief Per-block job descriptor for multi-threaded decompression.
  *
- * Run by the worker that claims it (@ref zxc_seek_mt_job); the main thread
+ * Run by the worker that claims it (@ref zxc_seek_mt_job); the calling thread
  * reads @c result after join.
  */
 typedef struct {
@@ -783,7 +786,7 @@ typedef struct {
     uint32_t csz;       /* its on-disk size */
     uint32_t decomp_sz; /* what it decodes to */
     const zxc_seek_frame_t* frame;
-    int result; /* 0 = OK, < 0 = error; starts negative, see the launch loop */
+    int result; /* 0 = OK, < 0 = error; starts negative */
 } zxc_seek_mt_job_t;
 
 /**
@@ -847,7 +850,7 @@ static int zxc_seek_mt_job(const zxc_seek_mt_shared_t* sh, zxc_seek_mt_job_t* jo
 }
 
 /**
- * @brief Worker thread entry point for multi-threaded seekable decompression.
+ * @brief Body of one worker of a multi-threaded seekable decompression.
  *
  * Sets up its context, dictionary copy and read buffer once, then claims
  * batches in order (@ref zxc_seek_mt_job). The dict prefix survives across
@@ -897,28 +900,22 @@ static void* zxc_seek_mt_worker(void* arg) {
 }
 
 /**
- * @brief Multi-threaded variant of @ref zxc_seekable_decompress_range.
+ * @brief Multi-threaded range read; contract in @c zxc_internal.h.
  *
- * Public API; full contract in @c zxc_seekable.h. Plans one job per covered
- * block and runs them fork-join on up to @p n_threads workers, each with its
- * own context, claiming batches of consecutive blocks. Falls back to the
- * single-threaded path for trivial spans. @p n_threads == 0 auto-detects the
- * core count.
+ * Plans one job per covered block and runs them fork-join on up to @p n_threads
+ * workers, the calling thread among them, each with its own context, claiming
+ * batches of consecutive blocks.
  */
-int64_t zxc_seekable_decompress_range_mt(zxc_seekable* s, void* dst, const size_t dst_capacity,
-                                         const uint64_t offset, const size_t len, int n_threads) {
-    if (UNLIKELY(len == 0)) return 0;
-    if (UNLIKELY(!s || !dst)) return ZXC_ERROR_NULL_INPUT;
-    if (UNLIKELY(dst_capacity < len)) return ZXC_ERROR_DST_TOO_SMALL;
-    if (UNLIKELY(offset > s->total_decomp || len > s->total_decomp - offset))
-        return ZXC_ERROR_SRC_TOO_SMALL;
-
+int64_t zxc_seek_range_mt(zxc_seekable* s, void* dst, const uint64_t offset, const size_t len,
+                          int n_threads, const uint64_t thread_min) {
     const uint64_t blk_start = zxc_seek_block_of_offset(s, offset);
     const uint64_t blk_end = zxc_seek_block_of_offset(s, offset + len - 1);
     const uint64_t jobs_64 = blk_end - blk_start + 1;
 
     // Auto-detect thread count (0 = use all available cores)
     if (n_threads == 0) n_threads = zxc_num_procs();
+    const uint64_t worth = jobs_64 * s->max_block_size / thread_min;
+    if (n_threads > 0 && (uint64_t)n_threads > worth) n_threads = (int)worth;
 
     // Fallback to single-threaded path for trivial cases, and for a range holding
     // more blocks than one job table can index (4 G blocks is 16 TiB of dst).
@@ -999,8 +996,9 @@ int64_t zxc_seekable_decompress_range_mt(zxc_seekable* s, void* dst, const size_
         return plan_res;
     }
 
-    // Launch one persistent worker per thread
-    pthread_t* const threads = (pthread_t*)ZXC_MALLOC((size_t)n_threads * sizeof(pthread_t));
+    // One persistent worker per thread, this one included
+    const int n_extra = n_threads - 1;
+    pthread_t* const threads = (pthread_t*)ZXC_MALLOC((size_t)n_extra * sizeof(pthread_t));
     if (UNLIKELY(!threads)) {
         // LCOV_EXCL_START
         ZXC_FREE(jobs);
@@ -1020,12 +1018,14 @@ int64_t zxc_seekable_decompress_range_mt(zxc_seekable* s, void* dst, const size_
     pthread_mutex_init(&sh.lock, NULL);
 
     int launched = 0;
-    for (int t = 0; t < n_threads; t++) {
-        // A failed start leaves its jobs to the others; with none, all stay negative.
+    for (int t = 0; t < n_extra; t++) {
+        // A failed start leaves its jobs to the others.
         if (UNLIKELY(pthread_create(&threads[launched], NULL, zxc_seek_mt_worker, &sh) != 0))
             continue;  // LCOV_EXCL_LINE
         launched++;
     }
+
+    zxc_seek_mt_worker(&sh);
 
     // Join phase
     for (int t = 0; t < launched; t++) pthread_join(threads[t], NULL);
@@ -1044,6 +1044,22 @@ int64_t zxc_seekable_decompress_range_mt(zxc_seekable* s, void* dst, const size_
 
     ZXC_FREE(jobs);
     return result;
+}
+
+/**
+ * @brief Multi-threaded variant of @ref zxc_seekable_decompress_range.
+ *
+ * Public API; full contract in @c zxc_seekable.h. @ref zxc_seek_range_mt with as
+ * many threads as the range pays for.
+ */
+int64_t zxc_seekable_decompress_range_mt(zxc_seekable* s, void* dst, const size_t dst_capacity,
+                                         const uint64_t offset, const size_t len, int n_threads) {
+    if (UNLIKELY(len == 0)) return 0;
+    if (UNLIKELY(!s || !dst)) return ZXC_ERROR_NULL_INPUT;
+    if (UNLIKELY(dst_capacity < len)) return ZXC_ERROR_DST_TOO_SMALL;
+    if (UNLIKELY(offset > s->total_decomp || len > s->total_decomp - offset))
+        return ZXC_ERROR_SRC_TOO_SMALL;
+    return zxc_seek_range_mt(s, dst, offset, len, n_threads, ZXC_SEEK_MT_MIN_BYTES);
 }
 
 /**

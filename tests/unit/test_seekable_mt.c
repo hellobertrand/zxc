@@ -5,6 +5,7 @@
  * Copyright (c) Bertrand Lebonnois and contributors.
  */
 
+#include "../../src/lib/zxc_threads.h"
 #include "test_common.h"
 
 int test_seekable_mt_roundtrip(void) {
@@ -336,6 +337,70 @@ int test_seekable_mt_overlapping_calls(void) {
     free(src);
     free(dst);
     free(outer);
+    if (ok) printf("PASS\n\n");
+    return ok;
+}
+
+static _Thread_local int on_caller;
+
+/* Counts the reads made off the thread that set on_caller. */
+typedef struct {
+    const uint8_t* data;
+    uint64_t size;
+    pthread_mutex_t lock;
+    int elsewhere;
+} reader_thread_ctx_t;
+
+static int64_t reader_thread_read_at(void* ctx, void* dst, size_t len, uint64_t offset) {
+    reader_thread_ctx_t* const c = (reader_thread_ctx_t*)ctx;
+    if (offset > c->size || len > c->size - offset) return -1;
+    memcpy(dst, c->data + offset, len);
+    pthread_mutex_lock(&c->lock);
+    c->elsewhere += !on_caller;
+    pthread_mutex_unlock(&c->lock);
+    return (int64_t)len;
+}
+
+/* Starting a thread costs more than decoding a few small blocks: such a range
+ * stays on the calling thread, whatever the thread count asked for. */
+int test_seekable_mt_small_range(void) {
+    printf("=== TEST: Seekable MT - a small range starts no thread ===\n");
+    enum { BLK = 4096, SRC_SIZE = 1024 * 1024 };
+    const size_t cap = zxc_compress_bound(SRC_SIZE) + 4096;
+    uint8_t* const src = test_malloc(SRC_SIZE);
+    uint8_t* const arc = test_malloc(cap);
+    uint8_t* const out = test_malloc(SRC_SIZE);
+    fill_seek_data(src, SRC_SIZE, 23);
+    const int64_t csize = test_compress_cfg(src, SRC_SIZE, arc, cap, 3, BLK, 1, 1);
+    reader_thread_ctx_t c = {.data = arc, .size = csize > 0 ? (uint64_t)csize : 0};
+    pthread_mutex_init(&c.lock, NULL);
+    const zxc_reader_t r = {.read_at = reader_thread_read_at, .ctx = &c, .size = c.size};
+    zxc_seekable* const s = csize > 0 ? zxc_seekable_open_reader(&r) : NULL;
+    static const struct {
+        size_t off, len;
+    } cases[] = {{0, 2 * BLK}, {BLK - 1, 2}, {BLK / 2, 64 * 1024}, {0, SRC_SIZE}};
+    int ok = s != NULL;
+    on_caller = 1;
+    for (size_t i = 0; ok && i < sizeof(cases) / sizeof(cases[0]); i++) {
+        const size_t off = cases[i].off, len = cases[i].len;
+        c.elsewhere = 0;
+        const int64_t n = zxc_seekable_decompress_range_mt(s, out, len, off, len, 8);
+        /* The whole archive pays for threads, but this one may outrun them. */
+        // cppcheck-suppress knownConditionTrueFalse
+        const int strayed = len < SRC_SIZE && c.elsewhere != 0;
+        // cppcheck-suppress knownConditionTrueFalse
+        if (n != (int64_t)len || memcmp(out, src + off, len) != 0 || strayed) {
+            printf("  [FAIL] range %zu: %lld, %d reads on other threads\n", i, (long long)n,
+                   c.elsewhere);
+            ok = 0;
+        }
+    }
+    on_caller = 0;
+    zxc_seekable_free(s);
+    pthread_mutex_destroy(&c.lock);
+    free(src);
+    free(arc);
+    free(out);
     if (ok) printf("PASS\n\n");
     return ok;
 }

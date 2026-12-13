@@ -74,6 +74,9 @@ extern "C" {
  *       buffering would otherwise defer (e.g. disk full) is reported as
  *       @ref ZXC_ERROR_IO. @p f_out is left open: still check the result of
  *       your own @c fclose(), which can fail on its own (e.g. on NFS).
+ *
+ * @note A regular file is read in batches; from a pipe or socket, each block is
+ *       compressed as soon as it is full.
  */
 ZXC_EXPORT int64_t zxc_stream_compress(FILE* f_in, FILE* f_out, const zxc_cctx* cfg);
 

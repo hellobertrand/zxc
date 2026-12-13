@@ -23,6 +23,7 @@
 #include "../../include/zxc_buffer.h"
 #include "../../include/zxc_error.h"
 #include "../../include/zxc_seekable.h"
+#include "../../src/lib/zxc_internal.h"
 
 /* Bigger inputs grow the OSS-Fuzz corpus past what its pruning finishes. */
 #define FUZZ_SEEKABLE_MAX_INPUT (256 << 10) /* 256 KiB */
@@ -83,7 +84,7 @@ static void seekable_phases(const uint8_t* data, const size_t size, const int le
     /* ------------------------------------------------------------------ */
     int64_t dec_result;
     if (use_mt && size > 4096) {
-        dec_result = zxc_seekable_decompress_range_mt(s, decomp_buf, size, 0, size, 2);
+        dec_result = zxc_seek_range_mt(s, decomp_buf, 0, size, 2, 1);
     } else {
         dec_result = zxc_seekable_decompress_range(s, decomp_buf, size, 0, size);
     }
@@ -143,7 +144,7 @@ static void seekable_phases(const uint8_t* data, const size_t size, const int le
             }
             zxc_seekable* const sc = zxc_seekable_open(bad, (size_t)csize);
             if (sc) {
-                zxc_seekable_decompress_range_mt(sc, out, size, 0, size, 2 + ((flags >> 4) & 3));
+                zxc_seek_range_mt(sc, out, 0, size, 2 + ((flags >> 4) & 3), 1);
                 zxc_seekable_decompress_range(sc, out, size, 0, size);
                 zxc_seekable_free(sc);
             }
