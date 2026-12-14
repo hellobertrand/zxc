@@ -1,4 +1,4 @@
-[v1.1.0] - 2026-12-14
+[v1.1.0] - 2026-12-15
 api: Add ZXC_C_FAVOR_ENCODE_SPEED to trade size for compression speed (#693)
 api: Adds fixed-output block compression API (#669)
 api: Add dict-aware memory estimate (#665)
