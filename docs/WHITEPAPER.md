@@ -139,7 +139,7 @@ Each block may carry a 32-bit checksum of its **decompressed** bytes: it answers
 
 *   **Whole pipeline**: an encoder or decoder defect, a divergence between SIMD variants, a miscompilation or a wrong dictionary accepted through a `dict_id` collision leave the payload intact and the output wrong. Only a checksum over the output sees them.
 *   **Per block**: reading one block through the seek table verifies it, which a whole-file hash cannot do. The checksum is seeded with the block's position, so a moved block fails too.
-*   **Cost**: verification is opt-in, and hashing the output instead of the payload costs extra in proportion to how well the data compresses, nothing extra on incompressible data. zstd's closest equivalent, an XXH64 of the whole frame, is off by default in libzstd and cannot vouch for a partial read.
+*   **Cost**: verification is opt-in, and hashing the output instead of the payload costs extra in proportion to how well the data compresses, nothing extra on incompressible data.
 *   **Trade-off**: a corrupted block is no longer rejected before decoding. The decoder is fuzzed to stay safe on malformed input, and a checksum is forgeable, so it was never a security boundary.
 
 The algorithm field selects the hash; only rapidhash (`0`) is defined, its 64-bit result folded to 32 bits. rapidhash is based on wyhash and was developed by Nicolas De Carli.
