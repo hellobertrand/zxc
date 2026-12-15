@@ -2,15 +2,15 @@
 
 ## Supported Versions
 
-Only the latest minor release line receives bug fixes. The previous line may
-receive security fixes at the maintainers' discretion. Fixes reach older lines
-as patch releases from their `release/X.Y` branch (see
-[CONTRIBUTING.md](CONTRIBUTING.md#branches-and-releases)).
+Only the latest minor release line is maintained. It receives bug and security
+fixes as patch releases from its `release/X.Y` branch (see
+[CONTRIBUTING.md](CONTRIBUTING.md#branches-and-releases)). Support for a line ends
+when the next minor version is released: upgrade to get the fixes.
 
 | Version | Status |
 |---|---|
-| 1.0.x | Bug and security fixes |
-| < 1.0 | Not supported |
+| 1.1.x | Bug and security fixes |
+| < 1.1 | Not supported |
 
 This table is updated with each minor release.
 

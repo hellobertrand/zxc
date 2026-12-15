@@ -1,6 +1,6 @@
 # ZXC API & ABI Reference
 
-**Library version**: 1.0.0
+**Library version**: 1.1.0
 **SOVERSION**: 6  
 **License**: BSD-3-Clause
 
@@ -142,7 +142,7 @@ libzxc.so.{SOVERSION}                   # its soname, the name binaries load
 | Field | Description | Current |
 |-------|-------------|---------|
 | `SOVERSION` | Bumped on **ABI-breaking** changes (struct layout, removed symbols, changed signatures). | **6** |
-| `VERSION` | File version: `SOVERSION.MINOR.PATCH`, with MINOR and PATCH taken from the release number (1.0.0). | **6.0.0** |
+| `VERSION` | File version: `SOVERSION.MINOR.PATCH`, with MINOR and PATCH taken from the release number (1.1.0). | **6.1.0** |
 
 **Compatibility rule**: any binary compiled against SOVERSION N will load against
 any libzxc with the same SOVERSION, regardless of the `VERSION` triple.
@@ -151,8 +151,8 @@ any libzxc with the same SOVERSION, regardless of the `VERSION` triple.
 
 | Platform | Files |
 |----------|-------|
-| Linux | `libzxc.so` -> `libzxc.so.6` -> `libzxc.so.6.0.0` |
-| macOS | `libzxc.dylib` -> `libzxc.6.dylib` -> `libzxc.6.0.0.dylib` |
+| Linux | `libzxc.so` -> `libzxc.so.6` -> `libzxc.so.6.1.0` |
+| macOS | `libzxc.dylib` -> `libzxc.6.dylib` -> `libzxc.6.1.0.dylib` |
 | Windows | `libzxc.dll` + `zxc.lib` (MSVC import, built from the shipped `libzxc.def`) or `libzxc.dll.a` (MinGW import) |
 
 ---
@@ -178,10 +178,10 @@ Defined in `zxc_constants.h`:
 
 ```c
 #define ZXC_VERSION_MAJOR     1
-#define ZXC_VERSION_MINOR     0
+#define ZXC_VERSION_MINOR     1
 #define ZXC_VERSION_PATCH     0
-#define ZXC_VERSION_CODENAME  "Hydrogen"
-#define ZXC_LIB_VERSION_STR   "1.0.0"
+#define ZXC_VERSION_CODENAME  "Helium"
+#define ZXC_LIB_VERSION_STR   "1.1.0"
 #define ZXC_VERSION_NUMBER    (ZXC_VERSION_MAJOR * 10000 + ZXC_VERSION_MINOR * 100 + ZXC_VERSION_PATCH)
 ```
 
@@ -294,8 +294,8 @@ typedef enum {
 | `ZXC_C_THREADS` | Workers of `zxc_stream_compress()`; the reader and writer come on top. 0: online processors, capped at `ZXC_MAX_THREADS`, minus one; at least one, at most 511. The buffer, block and push APIs are single-threaded and ignore it. | 0 (auto-detect) | 0 to `ZXC_MAX_THREADS` (512) |
 | `ZXC_C_CHECKSUM` | 1 appends the per-block checksums and the archive digest. | 0 | 0 or 1 |
 | `ZXC_C_SEEKABLE` | 1 appends a seek table for random-access decompression. | 0 | 0 or 1 |
-| `ZXC_C_FAVOR_DECODE_SPEED` | Favors decode speed over size at levels 3 to 7: long matches go out as chains of short inline matches, which the decoder handles without its length escape; matches at offsets below 32 bytes stay whole, their one overlapping copy being cheaper than its pieces. Not a flag: the value is how much a block may grow for it, in percent of its size before entropy coding; `ZXC_FAVOR_DECODE_SPEED_DEFAULT` (25) is the knee beyond which decoding barely speeds up, and 1 barely changes anything. A few percent larger, up to 25 percent faster to decode, same format; no effect at levels 1 and 2. Exclusive with `ZXC_C_FAVOR_ENCODE_SPEED`: setting one while the other is non-zero is `ZXC_ERROR_BAD_PARAM`. | 0 (off) | 1 to `ZXC_FAVOR_DECODE_SPEED_MAX` (100) |
-| `ZXC_C_FAVOR_ENCODE_SPEED` | 1 favors encode speed over size at levels 3 to 7, same format: no match split at levels 3 to 5, no lazy step at levels 3 and 4 nor end probe at level 3, the rows of level 4 at level 5, and a quarter of the optimal parser's search at levels 6 and 7. On silesia (M3): 12 to 42 percent faster to encode, for at most 0.5 percent larger; decoding at levels 3 to 5 is 7 to 14 percent slower. No effect at levels 1 and 2. Exclusive with `ZXC_C_FAVOR_DECODE_SPEED`: setting one while the other is non-zero is `ZXC_ERROR_BAD_PARAM`. | 0 (off) | 0 or 1 |
+| `ZXC_C_FAVOR_DECODE_SPEED` | Favors decode speed over size at levels 3 to 7: long matches go out as chains of short inline matches, which the decoder handles without its length escape; matches at offsets below 32 bytes stay whole, their one overlapping copy being cheaper than its pieces. Not a flag: the value is how much a block may grow for it, in percent of its size before entropy coding; `ZXC_FAVOR_DECODE_SPEED_DEFAULT` (25) is the knee beyond which decoding barely speeds up, and 1 barely changes anything. Faster to decode, for 3 to 6 percent larger on silesia, same format; no effect at levels 1 and 2. Exclusive with `ZXC_C_FAVOR_ENCODE_SPEED`: setting one while the other is non-zero is `ZXC_ERROR_BAD_PARAM`. | 0 (off) | 1 to `ZXC_FAVOR_DECODE_SPEED_MAX` (100) |
+| `ZXC_C_FAVOR_ENCODE_SPEED` | 1 favors encode speed over size at levels 3 to 7, same format: no match split at levels 3 to 5, no lazy step at levels 3 and 4 nor end probe at level 3, the rows of level 4 at level 5, and a quarter of the optimal parser's search at levels 6 and 7. Faster to encode, for at most 0.6 percent larger on silesia; decoding is slower at levels 3 to 5. No effect at levels 1 and 2. Exclusive with `ZXC_C_FAVOR_DECODE_SPEED`: setting one while the other is non-zero is `ZXC_ERROR_BAD_PARAM`. | 0 (off) | 0 or 1 |
 
 **Decompression parameters** (`zxc_dparam_t`):
 
@@ -708,6 +708,11 @@ manages its own block indexing.
 Output format: `block_header (8 B)` + compressed payload + optional `checksum (4 B)`.
 The checksum covers the block's decompressed bytes, seeded with 0 (frames seed each block with
 its position), so it is verified after decoding.
+
+Blocks carry no format version. `zxc_compress_block()` and
+`zxc_compress_block_destsize()` write format version 9, and later releases will
+keep doing so by default: a newer format will have to be requested explicitly.
+Version 9 blocks stay readable by every later release ([FORMAT.md](FORMAT.md) §10.3).
 
 ### `zxc_compress_block_bound`
 
