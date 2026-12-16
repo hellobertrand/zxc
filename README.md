@@ -205,7 +205,7 @@ Apple M3 (ARM64)
 - **Runs everywhere.** x86_64, ARM64, ARMv7, ARMv6, RISC-V, POWER, s390x, i386, with hand-tuned SIMD (AVX2/AVX-512/NEON).
 - **Production-grade.** Continuously fuzzed by OSS-Fuzz, ASan/UBSan/Valgrind-clean, a [specified wire format](docs/FORMAT.md) with conformance vectors, signed releases, BSD-3-Clause.
 
-**Used in** [ClickHouse](https://clickhouse.com/docs/reference/statements/create/table/codec) (experimental column codec) · **Packaged in** Debian 14, Ubuntu 26.10, Homebrew, vcpkg, Conan, Winget · **Benchmarked in** lzbench & TurboBench
+**Used in** [ClickHouse](https://clickhouse.com/docs/reference/statements/create/table/codec) (beta column codec) · **Packaged in** Debian 14, Ubuntu 26.10, Homebrew, vcpkg, Conan, Winget, Scoop · **Benchmarked in** lzbench & TurboBench
 
 ## Compression Levels
 
@@ -309,6 +309,7 @@ ZXC is packaged in the major ecosystems:
 [![Homebrew](https://repology.org/badge/version-for-repo/homebrew/zxc.svg)](https://repology.org/project/zxc/versions)
 [![Debian 14](https://repology.org/badge/version-for-repo/debian_14/zxc.svg)](https://repology.org/project/zxc/versions)
 [![Ubuntu 26.10](https://repology.org/badge/version-for-repo/ubuntu_26_10/zxc.svg)](https://repology.org/project/zxc/versions)
+[![Scoop](https://repology.org/badge/version-for-repo/scoop/zxc.svg)](https://repology.org/project/zxc/versions)
 
 | Ecosystem | Install |
 | :--- | :--- |
@@ -316,8 +317,9 @@ ZXC is packaged in the major ecosystems:
 | [Conan](https://conan.io/) | `conan install -r conancenter --requires="zxc/[*]" --build=missing`, or `zxc/[*]` under `[requires]` in `conanfile.txt` |
 | [Homebrew](https://formulae.brew.sh/formula/zxc) | `brew install zxc` |
 | winget (Windows 10 1709+) | `winget install hellobertrand.zxc` |
+| [Scoop](https://scoop.sh/#/apps?q=zxc) | `scoop install zxc` |
 
-The vcpkg, Conan Center and winget recipes are community-maintained and can lag a release behind;
+The vcpkg, Conan Center, winget and Scoop recipes are community-maintained and can lag a release behind;
 if one does, open an issue on that registry's index repository. Rust, Python, Node.js, Go and WASM
 packages: [Language Bindings](#language-bindings).
 
