@@ -552,11 +552,9 @@ static ZXC_ALWAYS_INLINE void zxc_decode_copy_match_esc(uint8_t* RESTRICT d_ptr,
  * @brief Match copy for a length that cannot exceed 32 bytes.
  *
  * @ref zxc_decode_copy_match without its length ladder, which a bounded @p ml
- * makes unreachable. Below 32 a full-width copy would read destination bytes
- * not written yet, hence the overlap form.
- *
- * The 32 is the width of @ref zxc_copy32, not @ref ZXC_PAD_SIZE - they only
- * happen to share a value.
+ * makes unreachable. With @p off >= @p ml the match does not overlap itself: a
+ * full-width copy reads destination bytes not written yet, but only stores them
+ * past @p ml, so @ref zxc_copy32 (all loads before any store) is exact.
  *
  * @param[in,out] d_ptr Output cursor; match source is @c d_ptr-off. Needs
  *                      @ref ZXC_PAD_SIZE bytes of overshoot headroom.
@@ -566,7 +564,7 @@ static ZXC_ALWAYS_INLINE void zxc_decode_copy_match_esc(uint8_t* RESTRICT d_ptr,
 static ZXC_ALWAYS_INLINE void zxc_decode_copy_match_short(uint8_t* RESTRICT d_ptr,
                                                           const uint32_t off, const uint64_t ml) {
     const uint8_t* match_src = d_ptr - off;
-    if (LIKELY(off >= 32)) {
+    if (LIKELY(off >= ml)) {
         zxc_copy32(d_ptr, match_src);
     } else if (off == 1) {
         zxc_decode_fill_run(d_ptr, match_src[0], ml);
