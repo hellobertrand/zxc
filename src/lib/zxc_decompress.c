@@ -126,6 +126,66 @@ static const uint8_t zxc_overlap_strides32[32] = {32, 32, 32, 30, 32, 30, 30, 28
                                                   22, 24, 26, 28, 30, 32, 17, 18, 19, 20, 21,
                                                   22, 23, 24, 25, 26, 27, 28, 29, 30, 31};
 
+#if !defined(ZXC_USE_NEON64) && !defined(ZXC_USE_NEON32) && !defined(ZXC_USE_AVX2) && \
+    !defined(ZXC_USE_AVX512)
+/**
+ * @brief Overlap copy of period @p off (2..31) in 8-byte words, for tiers
+ *        without a byte shuffle. Writes @p n to `n + 7` bytes.
+ *
+ * @param[out] dst Output cursor; the run source is `dst - off`.
+ * @param[in]  off Back-reference distance, in [2, 31].
+ * @param[in]  n   Bytes to produce, >= 1.
+ */
+static ZXC_ALWAYS_INLINE void zxc_overlap_copy_words(uint8_t* dst, const uint32_t off,
+                                                     const size_t n) {
+    size_t i = 0;
+    if (off >= 8) {
+        do {
+            ZXC_MEMCPY(dst + i, dst + i - off, 8);
+            i += 8;
+        } while (i < n);
+    } else {
+        // (8 / off) * off, for off in [2, 7].
+        static const uint8_t strides8[8] = {8, 8, 8, 6, 8, 5, 6, 7};
+        uint64_t w = zxc_le64(dst - off) & ((1ULL << (8 * off)) - 1);
+        w |= w << (8 * off);
+        if (off < 4) w |= w << (16 * off);
+        const size_t stride = strides8[off];
+        do {
+            zxc_store_le64(dst + i, w);
+            i += stride;
+        } while (i < n);
+    }
+}
+
+/**
+ * @brief Run of period @p off (2..31) longer than 32 bytes, for tiers without
+ *        a byte shuffle. Overshoots up to 31 bytes past @p ml.
+ *
+ * The pattern stays in registers: reloading it from @p dst stalls on store
+ * forwarding. Out of line to keep the SPL loop compact.
+ *
+ * @param[out] dst Output cursor; the run source is `dst - off`.
+ * @param[in]  off Back-reference distance, in [2, 31].
+ * @param[in]  ml  Run length, > 32.
+ */
+static ZXC_NOINLINE void zxc_overlap_run_long(uint8_t* dst, const uint32_t off, const uint64_t ml) {
+    const size_t stride = zxc_overlap_strides32[off];
+    zxc_overlap_copy_words(dst, off, 32);
+    uint64_t p0, p1, p2, p3;
+    ZXC_MEMCPY(&p0, dst, 8);
+    ZXC_MEMCPY(&p1, dst + 8, 8);
+    ZXC_MEMCPY(&p2, dst + 16, 8);
+    ZXC_MEMCPY(&p3, dst + 24, 8);
+    for (size_t copied = stride; copied < ml; copied += stride) {
+        ZXC_MEMCPY(dst + copied, &p0, 8);
+        ZXC_MEMCPY(dst + copied + 8, &p1, 8);
+        ZXC_MEMCPY(dst + copied + 16, &p2, 8);
+        ZXC_MEMCPY(dst + copied + 24, &p3, 8);
+    }
+}
+#endif
+
 /**
  * @brief Copies an @p ml-byte run of period @p off (2..31) with 32-byte stores.
  *
@@ -218,20 +278,14 @@ static ZXC_ALWAYS_INLINE void zxc_decode_copy_overlap_run32(uint8_t* dst, const 
     } while (copied < ml);
 
 #else
-    // SSE2 (no PSHUFB) and non-SIMD tiers: build the 32-byte pattern with a
-    // wrap counter (no per-byte modulo), then store it as two 16-byte halves.
-    const uint8_t* src = dst - off;
-    uint8_t pat[32];
-    uint32_t k = 0;
-    for (size_t i = 0; i < 32; i++) {
-        pat[i] = src[k];
-        if (++k == off) k = 0;
+    // SSE2 (no PSHUFB) and non-SIMD tiers.
+    if (UNLIKELY(ml > 32)) {
+        zxc_overlap_run_long(dst, off, ml);
+        return;
     }
-    do {
-        zxc_copy16(dst + copied, pat);
-        zxc_copy16(dst + copied + 16, pat + 16);
-        copied += stride;
-    } while (copied < ml);
+    (void)stride;
+    (void)copied;
+    zxc_overlap_copy_words(dst, off, ml);
 #endif
 }
 
@@ -303,13 +357,7 @@ static ZXC_ALWAYS_INLINE void zxc_decode_copy_overlap_short(uint8_t* dst, const 
     }
 
 #else
-    const uint8_t* src = dst - off;
-    const size_t n = (ml > 16) ? 32 : 16;
-    uint32_t k = 0;
-    for (size_t i = 0; i < n; i++) {
-        dst[i] = src[k];
-        if (++k == off) k = 0;
-    }
+    zxc_overlap_copy_words(dst, off, (ml > 16) ? 32 : 16);
 #endif
 }
 
@@ -407,6 +455,28 @@ static ZXC_ALWAYS_INLINE void zxc_wild_copy32(uint8_t* dst, const uint8_t* src, 
 }
 
 /**
+ * @brief @ref zxc_wild_copy32 for an escaped SPL length: up to 64 bytes, two
+ *        32-byte moves, the second ending on @p len.
+ *
+ * Escaped lengths straddle 32, which made the ladder's first test
+ * unpredictable. Touches no byte the ladder would not.
+ *
+ * @param[out] dst Output cursor, with @ref ZXC_PAD_SIZE bytes of headroom.
+ * @param[in]  src Source, disjoint from @p dst or at least 32 bytes behind it.
+ * @param[in]  len Bytes to copy, >= 1.
+ */
+static ZXC_ALWAYS_INLINE void zxc_wild_copy_esc(uint8_t* dst, const uint8_t* src,
+                                                const size_t len) {
+    if (UNLIKELY(len > 64)) {
+        zxc_wild_copy32(dst, src, len);
+        return;
+    }
+    const size_t tail = (len > 32) ? len - 32 : 0;
+    zxc_copy32(dst, src);
+    zxc_copy32(dst + tail, src + tail);
+}
+
+/**
  * @brief Copies @p ll literal bytes from @p src to @p dst using 32-byte wild copies.
  *
  * Writes in 32-byte chunks -- the width of @ref zxc_copy32 -- and may
@@ -455,6 +525,22 @@ static ZXC_ALWAYS_INLINE void zxc_decode_copy_match(uint8_t* RESTRICT d_ptr, con
     const uint8_t* match_src = d_ptr - off;
     if (LIKELY(off >= 32)) {
         zxc_wild_copy32(d_ptr, match_src, ml);
+    } else if (off == 1) {
+        zxc_decode_fill_run(d_ptr, match_src[0], ml);
+    } else {
+        zxc_decode_copy_overlap_run32(d_ptr, off, ml);
+    }
+}
+
+/**
+ * @brief @ref zxc_decode_copy_match for an escaped SPL length, through
+ *        @ref zxc_wild_copy_esc.
+ */
+static ZXC_ALWAYS_INLINE void zxc_decode_copy_match_esc(uint8_t* RESTRICT d_ptr, const uint32_t off,
+                                                        const uint64_t ml) {
+    const uint8_t* match_src = d_ptr - off;
+    if (LIKELY(off >= 32)) {
+        zxc_wild_copy_esc(d_ptr, match_src, ml);
     } else if (off == 1) {
         zxc_decode_fill_run(d_ptr, match_src[0], ml);
     } else {
@@ -604,7 +690,7 @@ static ZXC_NOINLINE void zxc_decode_copy_match_exact(uint8_t* d_ptr, const uint8
                                  (N_REM) * ZXC_SPL_MAX_INLINE_OUT_PER_SEQ + ZXC_PAD_SIZE >      \
                              (size_t)(d_end - d_ptr)))                                          \
                 ON_FAIL;                                                                        \
-            zxc_decode_copy_literals(d_ptr, l_ptr, ll);                                         \
+            zxc_wild_copy_esc(d_ptr, l_ptr, ll);                                                \
         } else {                                                                                \
             /* ll <= 14 here, so one 16-byte store covers it. */                                \
             zxc_copy16(d_ptr, l_ptr);                                                           \
@@ -619,7 +705,7 @@ static ZXC_NOINLINE void zxc_decode_copy_match_exact(uint8_t* d_ptr, const uint8
                          (size_t)(d_end - d_ptr)))                                              \
                 ON_FAIL;                                                                        \
             ml += ZXC_LZ_MIN_MATCH_LEN;                                                         \
-            DECODE(ml, OFF, zxc_decode_copy_match);                                             \
+            DECODE(ml, OFF, zxc_decode_copy_match_esc);                                         \
         } else {                                                                                \
             /* Inline nibble: ml <= ZXC_SPL_MAX_INLINE_ML, so no length ladder. */              \
             ml += ZXC_LZ_MIN_MATCH_LEN;                                                         \
