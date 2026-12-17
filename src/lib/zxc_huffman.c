@@ -1580,10 +1580,10 @@ static ZXC_ALWAYS_INLINE void zxc_pivco_merge(uint8_t* RESTRICT out, const uint8
  * codes are packed LSB-first, D in [2, ZXC_HUF_MAX_CODE_LEN_ULTRA]; c2s maps
  * a packed path to its leaf symbol. SIMD paths cover D = 2..6 (in-register
  * unpack, then one table lookup over the subtree's 2^D entries); the scalar
- * paths handle every D. @p avail bytes from @p bits are readable.
+ * paths handle every D. @p bits_avail bytes from @p bits are readable.
  */
 static void zxc_pivco_unpack_flat(uint8_t* RESTRICT out, const size_t n, const int D,
-                                  const uint8_t* RESTRICT bits, const size_t avail,
+                                  const uint8_t* RESTRICT bits, const size_t bits_avail,
                                   const uint8_t* RESTRICT c2s) {
     size_t i = 0;
 #if defined(ZXC_USE_NEON64)
@@ -2055,7 +2055,7 @@ static void zxc_pivco_unpack_flat(uint8_t* RESTRICT out, const size_t n, const i
     // i is a multiple of 8: eight codes start on a byte and span D bytes.
     if (D <= 8) {
         const uint32_t m = (1U << D) - 1U;
-        while (i + 8 <= n && (i >> 3) * (size_t)D + 8 <= avail) {
+        while (i + 8 <= n && (i >> 3) * (size_t)D + 8 <= bits_avail) {
             const uint64_t w = zxc_le64(bits + (i >> 3) * (size_t)D);
             out[i] = c2s[w & m];
             out[i + 1] = c2s[(w >> D) & m];
