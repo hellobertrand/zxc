@@ -20,8 +20,8 @@
  *    (zxc_huf_calc_size returns SIZE_MAX for unencodable candidates);
  *  - PivCo section encode/decode: the code is classical canonical Huffman,
  *    only the bit LAYOUT differs -- bits are grouped by tree level into
- *    per-node branch runs (see the section banner below and FORMAT.md
- *    section 5.2.1), so decoding runs data-parallel list merges
+ *    per-node branch runs (see the section banner below and FORMAT.md,
+ *    Huffman Literal Section), so decoding runs data-parallel list merges
  *    (NEON TBL / SSSE3 pshufb / AVX-512-VBMI2 vpexpandb kernels, plus flat
  *    subtree unpacking and a leaf-pair fast path) instead of a serial
  *    bit chain.

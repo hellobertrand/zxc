@@ -117,7 +117,7 @@ void gen_lz_data(uint8_t* buf, size_t size);
  * sides of the 128-byte split cap), a few literals between. */
 void gen_split_data(uint8_t* buf, size_t size);
 
-/* --- File footer (FORMAT.md Sec 8) ------------------------------------- */
+/* --- File footer (FORMAT.md) ------------------------------------------- */
 
 /* Footer bytes of a single-frame archive, digest included; 0 if malformed. */
 static inline size_t test_footer_len(const uint8_t* arc, const size_t n) {

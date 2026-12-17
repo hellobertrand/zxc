@@ -62,7 +62,7 @@ func TestFixCctxStickyLevel(t *testing.T) {
 }
 
 // footerLen is the footer's length: the digest when the header announces
-// checksums, then the two sizes and their lengths byte (FORMAT.md 8).
+// checksums, then the two sizes and their lengths byte (FORMAT.md, File Footer).
 func footerLen(arc []byte) int {
 	lens := arc[len(arc)-1]
 	n := int(lens&7) + int(lens>>4) + 3

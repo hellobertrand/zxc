@@ -14,7 +14,7 @@ invalid_cases.h     Recipe for the 34 generated invalid ones; gen_invalid.c like
 ```
 
 Vectors are frozen **per format version** and never regenerated once that version ships.
-A decoder for version N must pass every corpus from `v9/` to `vN/` (`FORMAT.md` §10.3).
+A decoder for version N must pass every corpus from `v9/` to `vN/` ([FORMAT.md, Compatibility Rules](../../docs/FORMAT.md#compatibility-rules)).
 
 ## Validating a decoder
 
@@ -85,7 +85,7 @@ compression level, only the block type and the encodings it selects:
 All four literal encodings (`enc_lit` 0 to 3) and both token encodings
 (`enc_tok` 0 and 2) are exercised.
 
-40 invalid vectors, covering every row of the error table in `FORMAT.md` §11.1,
+40 invalid vectors, covering every row of the error table in [FORMAT.md, Error Classes](../../docs/FORMAT.md#error-classes),
 each a well-formed archive with exactly one defect (except the six
 malformed-preamble cases, which never reach version-dependent parsing).
 

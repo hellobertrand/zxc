@@ -632,7 +632,8 @@ async function build() {
   const v = (k) => (constants.match(new RegExp(`#define\\s+ZXC_VERSION_${k}\\s+(\\d+)`)) || [])[1];
   const version = [v("MAJOR"), v("MINOR"), v("PATCH")].join(".");
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Could not read version from include/zxc_constants.h");
-  const formatVersion = ((await readRepo("docs/FORMAT.md")).match(/\*\*Format Version\*\*:\s*(\d+)/) || [])[1] || "";
+  const formatVersion = ((await readRepo("src/lib/zxc_internal.h")).match(/#define\s+ZXC_FILE_FORMAT_VERSION\s+(\d+)/) || [])[1];
+  if (!formatVersion) throw new Error("Could not read ZXC_FILE_FORMAT_VERSION from src/lib/zxc_internal.h");
   const bench = JSON.parse(await readFile(path.join(SRC, "data/benchmarks.json"), "utf8"));
   const stars = await githubStars();
   META.stars = stars;

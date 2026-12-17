@@ -121,7 +121,7 @@ Regenerates [`CHANGELOG`](../../CHANGELOG) with [`git-cliff`](https://git-cliff.
 ### rfc-draft.yml - Build RFC Draft
 **Triggers:** Push to main (docs/FORMAT.md changes), pull requests, manual dispatch
 
-Renders the kramdown-rfc source at [`docs/FORMAT.md`](../../docs/FORMAT.md) into IETF-publishable `.xml`, `.txt`, `.html`, and `.pdf` outputs using [`kramdown-rfc`](https://github.com/cabo/kramdown-rfc) and [`xml2rfc`](https://github.com/ietf-tools/xml2rfc). Artifacts are uploaded as `draft-lebonnois-zxc-format-00.*` for 30 days. The canonical `.txt` is what gets submitted to the IETF Datatracker.
+[`docs/FORMAT.md`](../../docs/FORMAT.md) is written to read on GitHub; a `perl` step turns it back into kramdown-rfc source (it unwraps `<!--rfc ... -->`, drops lines ending in `<!--gh-->`, and turns `[text](#anchor)` and `[\[REF\]](url)` into `{{anchor}}` and `{{REF}}`). The workflow renders that source into IETF-publishable `.xml`, `.txt`, `.html`, and `.pdf` outputs using [`kramdown-rfc`](https://github.com/cabo/kramdown-rfc) and [`xml2rfc`](https://github.com/ietf-tools/xml2rfc). Artifacts are uploaded as `draft-lebonnois-zxc-format-00.*` for 30 days. The canonical `.txt` is what gets submitted to the IETF Datatracker.
 
 ## Language Bindings
 

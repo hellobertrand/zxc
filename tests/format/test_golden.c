@@ -9,18 +9,18 @@
  * Golden-file format conformance suite.
  *
  * Parses every byte-frozen golden/<name>.zxc and validates each field against
- * docs/FORMAT.md Sec 3-Sec 8:
+ * docs/FORMAT.md, from File Header to File Footer:
  *
  *   - File header: magic, version, chunk-size code, flags, reserved bytes,
- *     and the 16-bit header checksum (zxc_hash16, Sec 3 / Sec 7.1).
+ *     and the 16-bit header checksum (zxc_hash16, Header Checksums).
  *   - Generic block container: type, flags, reserved, comp_size bounds and the
- *     8-bit header checksum (zxc_hash8, Sec 4 / Sec 7.1).
- *   - Every block type in Sec 5: RAW, SPL and PAK (header + section descriptors,
+ *     8-bit header checksum (zxc_hash8, Header Checksums).
+ *   - Every block type: RAW, SPL and PAK (header + section descriptors,
  *     incl. the Huffman literal section), EOF (zero comp_size) and the optional
  *     SEK seek table. (Type 2 is reserved/removed.)
  *   - Optional per-block checksum over the block's decoded bytes, seeded with
- *     its position, recomputed from the regenerated input (Sec 7.2).
- *   - The file footer: the source size then, when checksummed, the archive digest (Sec 8).
+ *     its position, recomputed from the regenerated input (Per-Block Checksum).
+ *   - The file footer: the source size then, when checksummed, the archive digest.
  *
  * Each file is also round-tripped: decompressed and compared byte-for-byte
  * against its deterministically regenerated input (see golden_cases.h).
@@ -118,10 +118,10 @@ static void emit_hex(const char* label, const uint8_t* p, size_t n) {
 /* ------------------------------------------------------------------------- */
 
 /* ------------------------------------------------------------------------- */
-/* Per-payload sub-header validation (FORMAT.md Sec 5)                          */
+/* Per-payload sub-header validation (FORMAT.md)                                */
 /* ------------------------------------------------------------------------- */
 
-/* Shared validator for the SPL (Sec 5.2) and PAK (Sec 5.3) section model: a
+/* Shared validator for the SPL and PAK section model: a
  * 12-byte header, SPL's 0/4/8-byte section descriptors (PAK has none), then the
  * sections. Sizes absent from the table come from the header, and extras take
  * the residue - so the tiling check is an inequality, plus the
@@ -138,7 +138,7 @@ static int validate_lz_payload(const char* ctx, const uint8_t* p, uint32_t comp,
     uint8_t enc_off = p[11];
     CHECK(enc_lit <= 3, "enc_lit = %u out of range", enc_lit);
     /* SPL: offset stream width, 0 or 1. PAK has no offset stream and the encoder
-     * pins the field to 0 -- decoders must ignore it there (FORMAT.md 5.3). */
+     * pins the field to 0 -- decoders must ignore it there (FORMAT.md, PAK Header). */
     if (!is_spl)
         CHECK(enc_off == 0, "PAK enc_off = %u, expected 0", enc_off);
     else
@@ -189,7 +189,7 @@ static int validate_lz_payload(const char* ctx, const uint8_t* p, uint32_t comp,
     CHECK(fixed <= comp, "LZ sections overrun payload (%llu > %u)", (unsigned long long)fixed,
           comp);
 
-    /* Sec 5.2/5.3: what follows the literal section must cover the decoder's
+    /* Literal Section Slack: what follows the literal section must cover the decoder's
      * wild-copy overshoot. The padding's contents are unconstrained. */
     uint64_t behind_lit = (uint64_t)comp - hdr - table - lit_comp;
     CHECK(behind_lit >= ZXC_BLOCK_LIT_SLACK, "only %llu bytes behind the literal section",
@@ -205,7 +205,7 @@ static int validate_lz_payload(const char* ctx, const uint8_t* p, uint32_t comp,
 
 static int validate_structure(const char* ctx, const golden_case_t* gc, const uint8_t* buf,
                               size_t size, const uint8_t* input, size_t in_size) {
-    /* ---- File header (Sec 3) ---- */
+    /* ---- File header ---- */
     CHECK(size >= ZXC_FILE_HEADER_SIZE + ZXC_FILE_FOOTER_MIN_SIZE, "file too small (%zu)", size);
 
     CHECK(zxc_le32(buf) == ZXC_MAGIC_WORD, "bad magic 0x%08X", zxc_le32(buf));
@@ -241,7 +241,7 @@ static int validate_structure(const char* ctx, const golden_case_t* gc, const ui
         for (int i = 7; i <= 13; i++) CHECK(buf[i] == 0, "header reserved byte 0x%02X nonzero", i);
     }
 
-    /* Sec 7.1 file header checksum: zxc_hash16 over the 16 header bytes with 0x0E..0x0F zeroed. */
+    /* File Header Checksum: zxc_hash16 over the 16 header bytes with 0x0E..0x0F zeroed. */
     {
         uint8_t tmp[ZXC_FILE_HEADER_SIZE];
         memcpy(tmp, buf, ZXC_FILE_HEADER_SIZE);
@@ -255,7 +255,7 @@ static int validate_structure(const char* ctx, const golden_case_t* gc, const ui
         EMIT("header_checksum:  0x%04X\n", got);
     }
 
-    /* ---- Block stream (Sec 4, Sec 5) ---- */
+    /* ---- Block stream ---- */
     size_t off = ZXC_FILE_HEADER_SIZE;
     const size_t bs = (size_t)1U << code;
     int data_blocks = 0;
@@ -270,7 +270,7 @@ static int validate_structure(const char* ctx, const golden_case_t* gc, const ui
         uint8_t resv = bh[2];
         uint32_t comp = zxc_le32(bh + 3);
 
-        /* Sec 7.1 block header checksum: zxc_hash8 over the 8 header bytes with 0x07 zeroed. */
+        /* Block Header Checksum: zxc_hash8 over the 8 header bytes with 0x07 zeroed. */
         {
             uint8_t tmp[ZXC_BLOCK_HEADER_SIZE];
             memcpy(tmp, bh, ZXC_BLOCK_HEADER_SIZE);
@@ -307,7 +307,7 @@ static int validate_structure(const char* ctx, const golden_case_t* gc, const ui
                   gc->expect_data_type, off);
         CHECK(data_blocks < MAX_BLOCKS, "too many blocks");
 
-        /* Sec 4.1: every data block holds block_size input bytes, the last one
+        /* Decoded Block Sizes: every data block holds block_size input bytes, the last one
          * the remainder, so the walk alone says which bytes a block decodes to. */
         const size_t raw_off = (size_t)data_blocks * bs;
         CHECK(raw_off < in_size, "block %d past the %zu input bytes", data_blocks, in_size);
@@ -333,7 +333,7 @@ static int validate_structure(const char* ctx, const golden_case_t* gc, const ui
         off += phys;
 
         if (has_checksum) {
-            /* Sec 7.2: over the block's decoded bytes, seeded with its position. */
+            /* Per-Block Checksum: over the block's decoded bytes, seeded with its position. */
             CHECK(off + ZXC_BLOCK_CHECKSUM_SIZE <= size, "missing block checksum at %zu", off);
             const uint32_t stored = zxc_le32(buf + off);
             const uint32_t want = zxc_checksum(input + raw_off, raw_len, (uint64_t)data_blocks,
@@ -355,7 +355,7 @@ static int validate_structure(const char* ctx, const golden_case_t* gc, const ui
     CHECK((size_t)data_blocks == (in_size + bs - 1) / bs, "%d data blocks for %zu input bytes",
           data_blocks, in_size);
 
-    /* ---- Optional SEK block (Sec 5.5), located after EOF, before footer ----
+    /* ---- Optional SEK block, located after EOF, before footer ----
      * Announced by the header flag, never guessed from the byte after EOF,
      * which opens the footer otherwise and may be 0xFE. */
     if (has_seek) {
@@ -368,7 +368,7 @@ static int validate_structure(const char* ctx, const golden_case_t* gc, const ui
         memcpy(tmp, sh, ZXC_BLOCK_HEADER_SIZE);
         tmp[7] = 0;
         CHECK(sh[7] == zxc_hash8(tmp), "SEK header checksum mismatch at %zu", off);
-        /* Size field: the groups' bytes, high half folded onto the low one (Sec 5.5). */
+        /* Size field: the groups' bytes, high half folded onto the low one (SEK Layout). */
         const uint64_t table = zxc_seek_table_bytes((uint64_t)data_blocks);
         CHECK(comp == zxc_seek_size_field(table), "SEK comp_size %u != table bytes (%llu) folded",
               comp, (unsigned long long)table);
@@ -401,7 +401,7 @@ static int validate_structure(const char* ctx, const golden_case_t* gc, const ui
         off += ZXC_BLOCK_HEADER_SIZE + (size_t)table;
     }
 
-    /* ---- File footer (Sec 8): [digest][source size][compressed size][lengths] ----
+    /* ---- File footer: [digest][source size][compressed size][lengths] ----
      * Read back from the end, then checked against the one footer the frame
      * implies from the front: both readings must agree. */
     uint64_t src_size = 0, compressed_size = 0;

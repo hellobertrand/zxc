@@ -53,7 +53,7 @@ Classical Huffman decoding is a serial chain: a codeword's length must be known 
 
 *   **Same code, transposed bits**: the canonical code, the 128-byte code-length header and the compressed size (to within per-node byte padding) are those of classic Huffman. For every internal node of the tree, in BFS order, the section stores one branch bit per symbol routed through that node.
 *   **Decoding is a list merge**: each tree level is rebuilt bottom-up, a node's bitmap saying how to interleave its two children's symbol lists. The merge is a byte shuffle (`TBL` on NEON, `pshufb` on SSSE3/AVX2, `vpexpandb` on AVX-512-VBMI2), with no gather and no per-symbol dependency, so throughput scales with SIMD width.
-*   **Flat subtrees**: perfect subtrees whose leaves sit at the same relative depth `D ≥ 2` store packed `D`-bit residual codes (FORMAT.md § 5.2.1), decoded by table unpacking. They are common in the 8-bit-capped level-6 tables.
+*   **Flat subtrees**: perfect subtrees whose leaves sit at the same relative depth `D ≥ 2` store packed `D`-bit residual codes ([FORMAT.md, Huffman Literal Section](FORMAT.md#huffman-literal-section)), decoded by table unpacking. They are common in the 8-bit-capped level-6 tables.
 *   **Leaf pairs** decode by an XOR/blend on the bitmap (`out = sym0 ^ (delta & bitmask)`).
 *   **No sub-stream sizes**: the popcount of a node's bitmap is its right child's element count.
 
@@ -83,7 +83,7 @@ A varint encodes `LL - MASK` or `ML - MASK`, both bounded by `ZXC_BLOCK_SIZE_MAX
 
 ### 5.1 Two Block Layouts
 
-A data block is RAW (stored), SPL or PAK (FORMAT.md § 5). Levels 1 and 2 emit PAK, levels 3 to 7 SPL, and either falls back to RAW when the coded form would not shrink the data.
+A data block is RAW (stored), SPL or PAK ([FORMAT.md, Block Types](FORMAT.md#block-types)). Levels 1 and 2 emit PAK, levels 3 to 7 SPL, and either falls back to RAW when the coded form would not shrink the data.
 
 | Feature            | SPL (Split streams)             | PAK (Packed sequences)           |
 |--------------------|---------------------------------|----------------------------------|
@@ -101,13 +101,13 @@ PAK's packed word costs one aligned read per sequence: no pointer chasing betwee
 
 ### 5.2 Descriptor Economy
 
-A block writes a section size only when its header does not already imply it (FORMAT.md § 5.2); a PAK block writes none (§ 5.3). `N Literals` and `N Sequences` are on the wire anyway, so RAW literal and token sections need no descriptor, and the offset stream never does, its width being a header field. That leaves the two entropy-coded sizes, and the extras are the residue. The saving is 24 to 32 bytes per block against the earlier fixed table, about 2 % of a 4 KB block.
+A block writes a section size only when its header does not already imply it ([FORMAT.md, SPL Section Descriptors](FORMAT.md#spl-section-descriptors)); a PAK block writes none ([PAK Section Descriptors](FORMAT.md#pak-section-descriptors)). `N Literals` and `N Sequences` are on the wire anyway, so RAW literal and token sections need no descriptor, and the offset stream never does, its width being a header field. That leaves the two entropy-coded sizes, and the extras are the residue. The saving is 24 to 32 bytes per block against the earlier fixed table, about 2 % of a 4 KB block.
 
 A new encoding costs a new `enc_*` value, one more `u32` descriptor if its size is not implied, and a format version bump: the bump is the intended mechanism, not a pool of reserved bytes.
 
 ### 5.3 Footer
 
-A mandatory footer closes each frame (FORMAT.md § 8): an 8-byte archive digest when checksums are on, then the source size and the compressed frame size on the fewest bytes that hold them, and a last byte giving their two lengths. The sizes take 5 bytes for a small frame and 9 for a few hundred MB, against a fixed 16. A sequential decoder knows both values when it reaches the footer and checks the one valid encoding byte for byte. Read from the last byte, the compressed size locates the frame's header, which is what lets frames be concatenated (FORMAT.md § 2.1).
+A mandatory footer closes each frame ([FORMAT.md, File Footer](FORMAT.md#file-footer)): an 8-byte archive digest when checksums are on, then the source size and the compressed frame size on the fewest bytes that hold them, and a last byte giving their two lengths. The sizes take 5 bytes for a small frame and 9 for a few hundred MB, against a fixed 16. A sequential decoder knows both values when it reaches the footer and checks the one valid encoding byte for byte. Read from the last byte, the compressed size locates the frame's header, which is what lets frames be concatenated ([FORMAT.md, Concatenated Frames](FORMAT.md#concatenated-frames)).
 
 The digest folds every block's checksum in order: a whole-archive identity that a full decode and `zxc -t` verify, and that a seekable range read does not. Each block checksum is seeded with the block's position (§5.5), so a block out of place fails on its own; the digest adds a block replaced by a valid one at the same position.
 
@@ -129,7 +129,7 @@ Decoding:
 
 #### PAK (levels 1 and 2)
 
-Encoding: the same parser with lazy matching and step skipping, then one 32-bit word per sequence (literal length, match length minus 5, 16-bit offset), raw literals, and a varint in the extras for lengths of 255 or more. No descriptor is written (FORMAT.md § 5.3).
+Encoding: the same parser with lazy matching and step skipping, then one 32-bit word per sequence (literal length, match length minus 5, 16-bit offset), raw literals, and a varint in the extras for lengths of 255 or more. No descriptor is written ([FORMAT.md, PAK Block](FORMAT.md#pak-block-type-2)).
 
 Decoding: one aligned read per sequence. With enough output margin the loop handles 4 sequences per iteration, pre-read into registers and copied with 32-byte SIMD stores. Offsets are validated only until the output, dictionary included, exceeds 65536 bytes: past that point no 16-bit offset can reach below the buffer. Overlapping matches (offset below 32) take the same path as in SPL.
 
@@ -146,7 +146,7 @@ The algorithm field selects the hash; only rapidhash (`0`) is defined, its 64-bi
 
 ### 5.6 Seekable Archives
 
-An optional seek table (a `SEK` block before the footer, FORMAT.md § 5.5) gives O(1) random access. It holds groups of 64 blocks, each a `u64` anchor and one `u32` size per block, about 4.1 bytes per block. A block is found by one division (`block_index = offset / block_size`) and one bounded read from its group's anchor, with nothing of the table kept in memory. Groups are bounds-checked when loaded and each block header must agree with its entry, so a damaged entry costs only its group. The table is not authenticated: only the position-seeded block checksums bind a block to its index.
+An optional seek table (a `SEK` block before the footer, [FORMAT.md, SEK Block](FORMAT.md#sek-block-type-254)) gives O(1) random access. It holds groups of 64 blocks, each a `u64` anchor and one `u32` size per block, about 4.1 bytes per block. A block is found by one division (`block_index = offset / block_size`) and one bounded read from its group's anchor, with nothing of the table kept in memory. Groups are bounds-checked when loaded and each block header must agree with its entry, so a damaged entry costs only its group. The table is not authenticated: only the position-seeded block checksums bind a block to its index.
 
 ### 5.7 Pre-Trained Dictionaries
 
@@ -156,7 +156,7 @@ Blocks are encoded independently, so a small block (4 KB to 128 KB) has little h
 *   **External and content-addressed**: `.zxd` files are referenced from the file header by a 32-bit `dict_id`, trained once and reused across archives. A decoder rejects a missing dictionary (`ZXC_ERROR_DICT_REQUIRED`) or a mismatched id (`ZXC_ERROR_DICT_MISMATCH`); the block checksums of §5.5 catch what a collision lets through.
 *   **Shared literal table**: a dictionary also carries 128 bytes of Huffman code lengths trained on the corpus's post-LZ literals. Blocks that compress better with it use `enc_lit = 3` and skip the per-block header, which never pays off on small blocks. Ratio and decode speed improve on homogeneous corpora at small block sizes, tapering to neutral as blocks grow.
 *   **Binding**: a raw in-memory dictionary (library API, no table) gives `dict_id = checksum(content)` and never produces `enc_lit = 3`; a `.zxd` gives `dict_id = checksum(LE32(checksum(content)) || table)`. No flag is on the wire: the decoder computes the id for what it was given and compares.
-*   **File format**: FORMAT.md § 12.4. Files are identified by their magic word; the `.zxd` extension is cosmetic.
+*   **File format**: [FORMAT.md, Dictionary File Format](FORMAT.md#dictionary-file-format). Files are identified by their magic word; the `.zxd` extension is cosmetic.
 *   **Training**: `zxc_dict_train_content()` keeps the sample segments with the highest LZ77 match coverage and places the most matched at the end, where offsets are shortest. `zxc_dict_train_huf()` then compresses the samples with that dictionary and derives the table from the real post-LZ literals. Past an 8 MiB budget, 4 KB slices are strided across the corpus, so large corpora train in under a second. Unseen symbols get no code (covering all 256 at `L = 8` would force a uniform code); the per-block fallback handles them.
 *   **Naming**: training to a directory writes `dictionary_<dict_id>.zxd`, the id in lowercase hex. The name is a tooling convention and never reaches the wire.
 

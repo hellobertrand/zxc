@@ -49,10 +49,20 @@ jobs:
           python -m pip install --upgrade pip
           pip install 'xml2rfc[pdf]'
 
+      # FORMAT.md is written to read on GitHub: unwrap <!--rfc ...-->,
+      # drop lines ending in <!--gh-->, turn [text](#anchor) and
+      # [\[REF\]](url) back into kramdown-rfc {{anchor}} and {{REF}}.
       - name: Generate XML from kramdown-rfc source
         run: |
           mkdir -p build/rfc
-          kramdown-rfc docs/FORMAT.md > build/rfc/draft-lebonnois-zxc-format-00.xml
+          perl -0777 -pe '
+            s/^<!--rfc\n(.*?)^-->\n/$1/gms;
+            s/^<!--rfc (.*?) -->$/$1/gm;
+            s/^.*<!--gh-->\n//gm;
+            s/\[\\\[([\w-]+)\\\]\]\([^)]*\)/{{$1}}/g;
+            s/\[[^\]]*\]\(#([\w-]+)\)/{{$1}}/g;
+          ' docs/FORMAT.md > build/rfc/draft-lebonnois-zxc-format.md
+          kramdown-rfc build/rfc/draft-lebonnois-zxc-format.md > build/rfc/draft-lebonnois-zxc-format-00.xml
 
       - name: Render text, html, and pdf outputs
         run: |

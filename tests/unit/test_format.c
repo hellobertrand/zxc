@@ -446,7 +446,7 @@ int test_huffman_nudge(void) {
 
 /* Round-trip the shared-table (dictionary) Huffman section codec: encode with
  * external code lengths and NO 128-byte header, decode through a prebuilt
- * table -- the enc_lit == 3 wire path (FORMAT.md Sec 5.2.2). */
+ * table -- the enc_lit == 3 wire path (FORMAT.md, Shared-Table Huffman Literal Section). */
 static int huf_dict_roundtrip_case(const char* label, const uint8_t* literals, size_t n) {
     uint32_t freq[ZXC_HUF_NUM_SYMBOLS] = {0};
     for (size_t i = 0; i < n; i++) freq[literals[i]]++;
@@ -612,7 +612,7 @@ int test_huffman_codec_dict(void) {
 }
 
 /* Regression: a degenerate single-symbol table must carry code_len == 1
- * (FORMAT.md, decoder validation requirements). The v6 decoder rejected a
+ * (FORMAT.md, Decoder Validation Requirements). The v6 decoder rejected a
  * lone symbol with a longer length; the v7 rewrite briefly accepted it. */
 int test_huffman_single_symbol_validation(void) {
     printf("=== TEST: Unit - Huffman single-symbol table validation ===\n");
@@ -1071,7 +1071,7 @@ int test_seek_tail_rule(void) {
     return 1;
 }
 
-/* Only the SEK block belongs between the EOF block and the footer (Sec 5.5).
+/* Only the SEK block belongs between the EOF block and the footer (FORMAT.md, SEK Block).
  * Both frame decoders read the footer from the end, so inserted bytes used to
  * ride along and still report success: size and digest cover the decoded bytes,
  * not the gap. */
@@ -1173,9 +1173,10 @@ static int seek_flag_verdict(const uint8_t* arc, const size_t len, const size_t 
     return -1;
 }
 
-/* HAS_SEEK_TABLE announces the SEK block (Sec 3.1, 5.5), and every reader holds
- * the tail to it: a flag set over no table, or clear over one, is refused by the
- * four sequential readers and zxc_seekable_open alike. Writers set it for what
+/* HAS_SEEK_TABLE announces the SEK block (FORMAT.md, File Header and SEK
+ * Block), and every reader holds the tail to it: a flag set over no table, or
+ * clear over one, is refused by the four sequential readers and
+ * zxc_seekable_open alike. Writers set it for what
  * they write, the context API included. An empty seekable archive carries an
  * empty table and opens with 0 blocks. */
 int test_seek_flag_contract(void) {
@@ -1759,7 +1760,7 @@ int test_header_checksum_single_bit(void) {
 
 /*
  * An RLE literal section must end exactly where its runs fill n_literals
- * (FORMAT.md Sec 5.2.3). Forge one trailing byte into it - lit_comp and
+ * (FORMAT.md, RLE Literal Section). Forge one trailing byte into it - lit_comp and
  * comp_size grow by one, the header is re-signed - and the decoder, which
  * used to stop at n_literals and skip the rest, must reject the block.
  */
@@ -1876,7 +1877,8 @@ static size_t forge_spl_sections(uint8_t* dst, const size_t cap, const uint8_t e
 
 /*
  * An entropy-coded literal section is validated even when n_literals = 0
- * (FORMAT.md Sec 5.2.1 and 5.2.2); a valid table with no literal stays accepted.
+ * (FORMAT.md, Huffman Literal Section and its shared-table variant); a valid
+ * table with no literal stays accepted.
  */
 int test_huffman_section_no_literals(void) {
     printf("=== TEST: entropy-coded literal section with n_literals = 0 ===\n");
