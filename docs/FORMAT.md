@@ -1656,6 +1656,8 @@ following the procedures of [\[RFC6838\]](https://www.rfc-editor.org/rfc/rfc6838
 
 - **Fragment identifier considerations**: N/A
 
+<!--rfc ^ -->
+
 - **Additional information**:
 
   - **Deprecated alias names for this type**: N/A
@@ -1666,6 +1668,9 @@ following the procedures of [\[RFC6838\]](https://www.rfc-editor.org/rfc/rfc6838
   - **File extension(s)**: .zxc
 
   - **Macintosh file type code(s)**: N/A
+<!--rfc {: newline="true"} -->
+
+<!--rfc ^ -->
 
 - **Person & email address to contact for further information**: Bertrand Lebonnois \<zxc.codec@gmail.com\>
 
