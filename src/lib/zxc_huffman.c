@@ -86,79 +86,60 @@ typedef zxc_huf_pm_leaf_t pm_leaf_t;
 typedef zxc_huf_pm_ws_t pm_ws_t;
 
 /**
- * @brief Sort `pm_leaf_t` array by ascending weight, ties broken by ascending symbol.
+ * @brief Collects the live symbols of @p freq by ascending weight, ties by
+ *        ascending symbol.
  *
- * Bucket sort on `floor(log2(weight))` (32 buckets), with insertion sort
- * inside each bucket. Replaces a libc `qsort` call: the comparator's
- * indirect call dominated, and frequency distributions cluster naturally
- * across ~10-14 magnitude buckets, so intra-bucket lists stay short and
- * insertion sort is branch-friendly. Deterministic tie-break on `sym` is
- * applied inside the insertion sort.
+ * Stable LSD radix sort on the weight, in digits of at most
+ * ZXC_HUF_PM_RADIX_BITS split evenly: two passes at most for a block's weights.
+ * Symbols enter in order, so stability breaks the ties.
  *
- * Precondition: all weights are > 0 (zero-frequency symbols are filtered
- * by the caller before this runs).
- *
- * @param[in,out] leaves  Leaf array, sorted in place (ascending weight, then
- *                        ascending @c sym on ties).
- * @param[in]     n       Number of leaves; @c n < 2 is effectively a no-op.
+ * @param[in]  freq   Symbol frequencies.
+ * @param[out] leaves The live symbols, sorted.
+ * @param[out] ws     Holds the digit counters; ::pm_levels overwrites them.
+ * @return Number of live symbols.
  */
-static void pm_leaves_sort(pm_leaf_t* RESTRICT leaves, const int n) {
-    // One bucket per possible value of floor(log2(weight)) for a 32-bit
-    // weight, i.e. 32 buckets.
-    enum { NUM_BUCKETS = 32 };
-    int count[NUM_BUCKETS];
-    int offset[NUM_BUCKETS + 1]; /* +1 sentinel = n, avoids end-of-bucket branch. */
-    uint8_t bucket_of[ZXC_HUF_NUM_SYMBOLS];
+static int pm_leaves_collect(const uint32_t* RESTRICT freq, pm_leaf_t* RESTRICT leaves,
+                             pm_ws_t* RESTRICT ws) {
     pm_leaf_t tmp[ZXC_HUF_NUM_SYMBOLS];
+    uint16_t* const pos = ws->packs;
+    uint32_t wmax = 0;
+#if defined(_KERNEL_MODE) && defined(_MSC_VER) && !defined(__clang__)
+// Kernel images must carry no AVX.
+#pragma loop(no_vector)
+#endif
+    for (int i = 0; i < ZXC_HUF_NUM_SYMBOLS; i++) wmax |= freq[i];
+    const int bits = wmax ? (int)zxc_log2_u32(wmax) + 1 : 0;
+    const int passes = (bits + ZXC_HUF_PM_RADIX_BITS - 1) / ZXC_HUF_PM_RADIX_BITS;
 
-    ZXC_MEMSET(count, 0, sizeof(count));
-    for (int i = 0; i < n; i++) {
-        const unsigned b = zxc_log2_u32(leaves[i].w);
-        bucket_of[i] = (uint8_t)b;
-        count[b]++;
-    }
-
-    int acc = 0;
-    for (int b = 0; b < NUM_BUCKETS; b++) {
-        offset[b] = acc;
-        acc += count[b];
-    }
-    offset[NUM_BUCKETS] = n;
-
-    int pos[NUM_BUCKETS];
-    ZXC_MEMCPY(pos, offset, sizeof(pos));
-    for (int i = 0; i < n; i++) {
-        tmp[pos[bucket_of[i]]++] = leaves[i];
-    }
-
-    for (int b = 0; b < NUM_BUCKETS; b++) {
-        if (count[b] < 2) continue;
-        const int s = offset[b];
-        const int e = offset[b + 1];
-        for (int i = s + 1; i < e; i++) {
-            const pm_leaf_t key = tmp[i];
-            int j = i - 1;
-            while (j >= s && (tmp[j].w > key.w || (tmp[j].w == key.w && tmp[j].sym > key.sym))) {
-                tmp[j + 1] = tmp[j];
-                j--;
-            }
-            tmp[j + 1] = key;
-        }
-    }
-
-    ZXC_MEMCPY(leaves, tmp, (size_t)n * sizeof(pm_leaf_t));
-}
-
-/** @brief Collects the live symbols of @p freq, sorted (see ::pm_leaves_sort). */
-static int pm_leaves_collect(const uint32_t* RESTRICT freq, pm_leaf_t* RESTRICT leaves) {
+    // Start in whichever buffer makes the last pass land in leaves.
+    pm_leaf_t* src = (passes & 1) ? tmp : leaves;
+    pm_leaf_t* dst = (passes & 1) ? leaves : tmp;
     int n = 0;
     for (int i = 0; i < ZXC_HUF_NUM_SYMBOLS; i++) {
         if (freq[i] == 0) continue;
-        leaves[n].w = freq[i];
-        leaves[n].sym = (int16_t)i;
+        src[n].w = freq[i];
+        src[n].sym = (int16_t)i;
         n++;
     }
-    pm_leaves_sort(leaves, n);
+
+    int shift = 0;
+    for (int p = 0; p < passes; p++) {
+        const int d = (bits - shift + passes - p - 1) / (passes - p);
+        const uint32_t mask = ((uint32_t)1 << d) - 1;
+        ZXC_MEMSET(pos, 0, (mask + 1) * sizeof(*pos));
+        for (int i = 0; i < n; i++) pos[(src[i].w >> shift) & mask]++;
+        uint32_t acc = 0;
+        for (uint32_t k = 0; k <= mask; k++) {
+            const uint32_t c = pos[k];
+            pos[k] = (uint16_t)acc;
+            acc += c;
+        }
+        for (int i = 0; i < n; i++) dst[pos[(src[i].w >> shift) & mask]++] = src[i];
+        pm_leaf_t* const t = src;
+        src = dst;
+        dst = t;
+        shift += d;
+    }
     return n;
 }
 
@@ -180,13 +161,13 @@ static void pm_levels(pm_ws_t* RESTRICT ws, const pm_leaf_t* RESTRICT leaves, co
     uint32_t* cur = ws->w[2];
     for (int i = 0; i < n; i++) lw[i] = prev[i] = leaves[i].w;
     lw[n] = UINT32_MAX;
-    ZXC_MEMSET(ws->packs[0], 0, sizeof(ws->packs[0]));
+    ZXC_MEMSET(ws->packs, 0, ZXC_HUF_PM_LEVEL_BOUND * sizeof(*ws->packs));
     ws->count[0] = n;
 
     for (int k = 1; k < levels; k++) {
         const int n_packs = ws->count[k - 1] / 2;
         const int n_items = n + n_packs;
-        uint16_t* const packs = ws->packs[k];
+        uint16_t* const packs = ws->packs + k * ZXC_HUF_PM_LEVEL_BOUND;
         prev[2 * n_packs] = UINT32_MAX;
         prev[2 * n_packs + 1] = 0;
         int li = 0;
@@ -214,7 +195,7 @@ static void pm_lengths(const pm_ws_t* RESTRICT ws, const pm_leaf_t* RESTRICT lea
     int take = 2 * n - 2;
     if (take > ws->count[cap - 1]) take = ws->count[cap - 1];
     for (int k = cap - 1; k >= 0; k--) {
-        const int n_packs = ws->packs[k][take];
+        const int n_packs = ws->packs[k * ZXC_HUF_PM_LEVEL_BOUND + take];
         ends[take - n_packs]++;
         take = 2 * n_packs;
     }
@@ -236,23 +217,24 @@ static void pm_lengths(const pm_ws_t* RESTRICT ws, const pm_leaf_t* RESTRICT lea
  */
 int zxc_huf_build_code_lengths(const uint32_t* RESTRICT freq, uint8_t* RESTRICT code_len,
                                void* RESTRICT scratch, const int max_code_len) {
-    pm_leaf_t leaves[ZXC_HUF_NUM_SYMBOLS];
-    const int n = pm_leaves_collect(freq, leaves);
-    if (UNLIKELY(n == 0)) return ZXC_ERROR_CORRUPT_DATA;
-    if (n == 1) {
-        ZXC_MEMSET(code_len, 0, ZXC_HUF_NUM_SYMBOLS);
-        code_len[leaves[0].sym] = 1;
-        return ZXC_OK;
-    }
-
-    // Callers pass max_code_len >= 8, and n <= 256 <= 2^max_code_len, so the
-    // length limit is always feasible (a full 8-bit code covers all 256 symbols).
     pm_ws_t* const ws = scratch ? (pm_ws_t*)scratch : (pm_ws_t*)ZXC_MALLOC(sizeof(*ws));
     if (UNLIKELY(!ws)) return ZXC_ERROR_MEMORY;
-    pm_levels(ws, leaves, n, max_code_len);
-    pm_lengths(ws, leaves, n, max_code_len, code_len);
+    pm_leaf_t leaves[ZXC_HUF_NUM_SYMBOLS];
+    const int n = pm_leaves_collect(freq, leaves, ws);
+    int rc = ZXC_OK;
+    if (UNLIKELY(n == 0)) {
+        rc = ZXC_ERROR_CORRUPT_DATA;
+    } else if (n == 1) {
+        ZXC_MEMSET(code_len, 0, ZXC_HUF_NUM_SYMBOLS);
+        code_len[leaves[0].sym] = 1;
+    } else {
+        // Callers pass max_code_len >= 8, and n <= 256 <= 2^max_code_len, so the
+        // length limit is always feasible (a full 8-bit code covers all 256 symbols).
+        pm_levels(ws, leaves, n, max_code_len);
+        pm_lengths(ws, leaves, n, max_code_len, code_len);
+    }
     if (!scratch) ZXC_FREE(ws);
-    return ZXC_OK;
+    return rc;
 }
 
 // ===========================================================================
@@ -786,9 +768,9 @@ int zxc_huf_nudge_code_lengths(const uint32_t* RESTRICT freq, uint8_t* RESTRICT 
     zxc_huf_nudge_eval(blc0, pf, &c0);
 
     // Frequency-rank order shared by every candidate (rank 0 = most frequent;
-    // pm_leaves_sort is ascending, ties on symbol, so read it backwards).
+    // pm_leaves_collect is ascending, ties on symbol, so read it backwards).
     pm_leaf_t* const leaves = ws->leaves;
-    (void)pm_leaves_collect(freq, leaves);
+    (void)pm_leaves_collect(freq, leaves, &ws->pm);
     int16_t* const sym_order = ws->sym_order;
     uint64_t* const pf_rank = ws->pf_rank;
     pf_rank[0] = 0;
