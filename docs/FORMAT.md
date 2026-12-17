@@ -1474,6 +1474,14 @@ Version compatibility:
   payload layouts may change between versions, a decoder MUST NOT
   interpret an archive under the rules of another version.
 
+Frameless blocks:
+: A block stored without a File Header declares no Format Version,
+  so its block header identifies it. A frameless block whose Block
+  Flags and Reserved bytes are both 0 is a version 9 block, in every
+  later version. A later version MUST mark its frameless blocks with
+  a non-zero Reserved byte, which version 9 decoders reject
+  ({{block-header-semantics}}).
+
 Unknown block types:
 : A decoder MUST reject any block whose type is not defined for the
   archive's Format Version. The block-type set is fixed per version;
