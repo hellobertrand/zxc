@@ -1930,7 +1930,7 @@ static uint32_t zxc_lz_begin_block(zxc_cctx_t* RESTRICT ctx, const uint8_t* REST
         if (snap->dict_size == dict_sz && snap->offset_bits == ctx->offset_bits &&
             snap->use_hash5 == use_hash5 &&
             ((snap->input_gen != 0 && snap->dict_gen == snap->input_gen) ||
-             memcmp(snap->dict, src, dict_sz) == 0)) {
+             ZXC_MEMCMP(snap->dict, src, dict_sz) == 0)) {
             snap->dict_gen = snap->input_gen;
             restore = snap->valid;
             // Second block in a row with this dictionary: worth a snapshot.
