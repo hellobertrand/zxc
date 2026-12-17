@@ -2804,6 +2804,44 @@ static size_t zxc_spl_huf_floor_j(const uint32_t* RESTRICT freq, const uint8_t* 
 }
 
 /**
+ * @brief Finds the memo slot of a histogram: a hit, or the oldest slot, rekeyed.
+ *
+ * @param[in,out] ctx  Compression context holding the memo (level >= 6).
+ * @param[in]     freq Histogram of the section.
+ * @param[in]     cap  Code-length cap of the level.
+ * @param[out]    hit  1 when the slot already holds this candidate.
+ * @return The slot; on a miss only the key is set.
+ */
+static zxc_huf_memo_t* zxc_huf_memo_get(zxc_cctx_t* RESTRICT ctx, const uint32_t* RESTRICT freq,
+                                        const int cap, int* RESTRICT hit) {
+    uint64_t sum = 0;
+    uint64_t moment = 0;
+#if defined(_KERNEL_MODE) && defined(_MSC_VER) && !defined(__clang__)
+// Kernel images must carry no AVX.
+#pragma loop(no_vector)
+#endif
+    for (int k = 0; k < ZXC_HUF_NUM_SYMBOLS; k++) {
+        sum += freq[k];
+        moment += (uint64_t)freq[k] * (uint64_t)(2 * k + 1);
+    }
+    const uint64_t key = sum ^ (moment << 24);
+    for (int i = 0; i < ZXC_HUF_MEMO_N; i++) {
+        zxc_huf_memo_t* const e = &ctx->huf_memo[i];
+        if (e->cap == cap && e->key == key && ZXC_MEMCMP(e->freq, freq, sizeof(e->freq)) == 0) {
+            *hit = 1;
+            return e;
+        }
+    }
+    zxc_huf_memo_t* const e = &ctx->huf_memo[ctx->huf_memo_next++ % ZXC_HUF_MEMO_N];
+    ZXC_MEMCPY(e->freq, freq, sizeof(e->freq));
+    e->key = key;
+    e->cap = cap;
+    e->nudged = 0;
+    *hit = 0;
+    return e;
+}
+
+/**
  * @brief Encodes the first @p seq_c sequences and @p lit_c literals staged by
  *        zxc_spl_parse() as one SPL block. Leaves the staged streams intact;
  *        with a NULL @p dst, only sizes the block.
@@ -3033,12 +3071,23 @@ static int zxc_spl_emit(zxc_cctx_t* RESTRICT ctx, const uint32_t seq_c, const si
 
         // The nudge costs the same on any section length: skip it, and the
         // sizing, when the candidate cannot beat the running winner.
-        if (zxc_huf_build_code_lengths(freq, huf_code_len, ctx->opt_scratch,
-                                       zxc_huf_enc_max_code_len(level)) == ZXC_OK &&
-            zxc_spl_huf_floor_j(freq, huf_code_len, lit_c, level) < best_j) {
-            (void)zxc_huf_nudge_code_lengths(freq, huf_code_len, ctx->opt_scratch,
-                                             ctx->opt_scratch_cap, zxc_huf_enc_max_code_len(level));
-            huf_total_size = zxc_huf_calc_size(freq, huf_code_len, 1);
+        // Memoised: destsize probes often land on the same cut.
+        const int cap = zxc_huf_enc_max_code_len(level);
+        int hit;
+        zxc_huf_memo_t* const e = zxc_huf_memo_get(ctx, freq, cap, &hit);
+        if (!hit)
+            e->pm_ok = zxc_huf_build_code_lengths(freq, e->pm_len, ctx->opt_scratch, cap) == ZXC_OK;
+        if (e->pm_ok) ZXC_MEMCPY(huf_code_len, e->pm_len, ZXC_HUF_NUM_SYMBOLS);
+        if (e->pm_ok && zxc_spl_huf_floor_j(freq, huf_code_len, lit_c, level) < best_j) {
+            if (!e->nudged) {
+                ZXC_MEMCPY(e->len, e->pm_len, ZXC_HUF_NUM_SYMBOLS);
+                (void)zxc_huf_nudge_code_lengths(freq, e->len, ctx->opt_scratch,
+                                                 ctx->opt_scratch_cap, cap);
+                e->size = zxc_huf_calc_size(freq, e->len, 1);
+                e->nudged = 1;
+            }
+            ZXC_MEMCPY(huf_code_len, e->len, ZXC_HUF_NUM_SYMBOLS);
+            huf_total_size = e->size;
             // Space-speed: the entropy candidate must beat the current winner's
             // J, paying its own decode tax over the copy path.
             if (huf_total_size != SIZE_MAX) {
@@ -3090,12 +3139,23 @@ static int zxc_spl_emit(zxc_cctx_t* RESTRICT ctx, const uint32_t seq_c, const si
         ZXC_MEMSET(tfreq, 0, sizeof(tfreq)); /* only the ULTRA path reads tfreq */
         for (uint32_t i = 0; i < seq_c; i++) tfreq[buf_tokens[i]]++;
         // Same floor, against the RAW tokens.
-        if (zxc_huf_build_code_lengths(tfreq, tok_code_len, ctx->opt_scratch,
-                                       zxc_huf_enc_max_code_len(level)) == ZXC_OK &&
-            zxc_spl_huf_floor_j(tfreq, tok_code_len, seq_c, level) < (size_t)seq_c) {
-            (void)zxc_huf_nudge_code_lengths(tfreq, tok_code_len, ctx->opt_scratch,
-                                             ctx->opt_scratch_cap, zxc_huf_enc_max_code_len(level));
-            tok_huf_size = zxc_huf_calc_size(tfreq, tok_code_len, 1);
+        const int cap = zxc_huf_enc_max_code_len(level);
+        int hit;
+        zxc_huf_memo_t* const e = zxc_huf_memo_get(ctx, tfreq, cap, &hit);
+        if (!hit)
+            e->pm_ok =
+                zxc_huf_build_code_lengths(tfreq, e->pm_len, ctx->opt_scratch, cap) == ZXC_OK;
+        if (e->pm_ok) ZXC_MEMCPY(tok_code_len, e->pm_len, ZXC_HUF_NUM_SYMBOLS);
+        if (e->pm_ok && zxc_spl_huf_floor_j(tfreq, tok_code_len, seq_c, level) < (size_t)seq_c) {
+            if (!e->nudged) {
+                ZXC_MEMCPY(e->len, e->pm_len, ZXC_HUF_NUM_SYMBOLS);
+                (void)zxc_huf_nudge_code_lengths(tfreq, e->len, ctx->opt_scratch,
+                                                 ctx->opt_scratch_cap, cap);
+                e->size = zxc_huf_calc_size(tfreq, e->len, 1);
+                e->nudged = 1;
+            }
+            ZXC_MEMCPY(tok_code_len, e->len, ZXC_HUF_NUM_SYMBOLS);
+            tok_huf_size = e->size;
             // Space-speed J comparison (this path is ULTRA-only): the PivCo
             // token section pays the same decode tax as PivCo literals.
             if (tok_huf_size != SIZE_MAX &&
