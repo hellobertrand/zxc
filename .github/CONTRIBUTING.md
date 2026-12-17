@@ -149,7 +149,7 @@ ZXC follows [Semantic Versioning](https://semver.org/) for its public API and
 CLI. Format v9 is frozen as of 1.0.0, and a later format version is added alongside
 it, never in its place: a decoder that implements format version N reads every
 version from 9 to N, whatever its major version, and rejects any version above N
-([`FORMAT.md`](../docs/FORMAT.md) §10.3).
+([`FORMAT.md`, Compatibility Rules](../docs/FORMAT.md#compatibility-rules)).
 
 - **Patch** (`1.0.1`): bug fixes and security fixes only. No new API, no change
   to the compressed output that would affect existing readers.

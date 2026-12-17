@@ -342,7 +342,7 @@ static inline int zxc_magic_prefix_ok(const uint8_t* p, const size_t n) {
     return 1;
 }
 /** @brief Current on-disk file format version. A decoder for version N reads 9 to N
- *  (FORMAT.md Sec 10.3); others get ZXC_ERROR_BAD_VERSION. */
+ *  (FORMAT.md, Compatibility Rules); others get ZXC_ERROR_BAD_VERSION. */
 #define ZXC_FILE_FORMAT_VERSION 9
 
 /** @brief Safety padding appended to buffers to tolerate overruns. */
@@ -418,7 +418,7 @@ static_assert(((ZXC_FILE_FLAG_HAS_CHECKSUM | ZXC_FILE_FLAG_HAS_DICTIONARY |
 /** @brief Current dictionary file format version. A 128-byte packed Huffman
  *         code-lengths table (shared literal table) always follows the
  *         dictionary content. Version 2 re-signs the header with the
- *         multiplicative hash of FORMAT.md section 7.1, so version 1 fails on
+ *         multiplicative hash of FORMAT.md, Header Checksums, so version 1 fails on
  *         the version byte instead of on an unmatchable checksum. */
 #define ZXC_DICT_VERSION 2
 /** @brief K-gram length scanned by the dictionary trainer. Aligned on the LZ
@@ -841,7 +841,7 @@ static_assert(ZXC_OPT_LONG_MATCH_SKIP <=
 
 /** @name Hash multipliers
  *  @brief Odd constants that mix bits in the LZ match hash, the header checksums
- *  (Sec 7.1) and the archive digest (Sec 7.3). The header-hash and digest values
+ *  (FORMAT.md, Header Checksums) and the archive digest. The header-hash and digest values
  *  are fixed by the on-disk format; changing them is a version bump.
  *  @{ */
 /** @brief Golden-ratio prime: header hashes, digest spread, long LZ hashes. */
@@ -858,7 +858,7 @@ static_assert(ZXC_OPT_LONG_MATCH_SKIP <=
  *  @brief Length-limited canonical Huffman codec for SPL literal sections
  *         (level >= 6) and level-7 token sections, in the PivCo layout.
  *
- *  On-disk section payload layout (FORMAT.md section 5.2.1):
+ *  On-disk section payload layout (FORMAT.md, Huffman Literal Section):
  *  - @c ZXC_HUF_TABLE_SIZE bytes: @c ZXC_HUF_NUM_SYMBOLS code lengths
  *    packed two per byte (4 bits each). The same packed table is used as the
  *    per-block lengths header (enc_lit=2) and as the shared table carried by
@@ -1366,7 +1366,7 @@ typedef enum {
  * - `ZXC_SECTION_ENCODING_RAW`: Data is stored uncompressed.
  * - `ZXC_SECTION_ENCODING_RLE`: Run-Length Encoding.
  * - `ZXC_SECTION_ENCODING_HUFFMAN`: canonical Huffman in the PivCo layout
- *   (level-ordered branch runs, max 11-bit codes -- FORMAT.md section 5.2.1).
+ *   (level-ordered branch runs, max 11-bit codes -- FORMAT.md, Huffman Literal Section).
  *   Valid for the literal stream (`enc_lit`, level >= 6) and the token
  *   stream (`enc_tok`, level 7) of SPL blocks.
  * - `ZXC_SECTION_ENCODING_HUFFMAN_DICT`: same payload as HUFFMAN but the
@@ -1595,7 +1595,7 @@ static ZXC_ALWAYS_INLINE uint8_t zxc_hash8(const uint8_t* p) {
 }
 
 /**
- * @brief Block header integrity (FORMAT.md Sec 4.1, 7.1): checksum byte matches,
+ * @brief Block header integrity (FORMAT.md, Header Checksums): checksum byte matches,
  *        Block Flags and Reserved are 0.
  *
  * @param[in] p The 8 header bytes, checksum included.
@@ -2472,7 +2472,7 @@ static inline int zxc_short_input_verdict(const uint8_t* p, const size_t n) {
 
 // ---------------------------------------------------------------------------
 // Container scan: frames back to back, measured without decoding (FORMAT.md,
-// Sec 2.1).
+// Concatenated Frames).
 // ---------------------------------------------------------------------------
 
 /**
@@ -2585,7 +2585,8 @@ int zxc_read_block_header(const uint8_t* RESTRICT src, const size_t src_size,
 
 /**
  * @name File footer
- * @brief `[digest(8), with checksums] | original_size | compressed_size | L` (FORMAT.md Sec 8).
+ * @brief `[digest(8), with checksums] | original_size | compressed_size | L`
+ *        (FORMAT.md, File Footer).
  *
  * Sizes on the fewest little-endian bytes (1 to 8); L = (nd - 1) | (nf - 1) << 4
  * gives their lengths, so the footer parses back from the end without the

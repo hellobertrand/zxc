@@ -24,14 +24,14 @@ golden.sha256      Byte-stability manifest (sha256sum format)
 | `02_block_raw.zxc`         | RAW block                                             |
 | `03_block_pak.zxc`         | PAK block (level <= 2)                                |
 | `04_block_spl.zxc`         | SPL block (level >= 3)                                |
-| `05_block_spl_huffman.zxc` | Huffman literals, `enc_lit == 2` (§5.2.1)             |
-| `06_checksum_per_block.zxc`| Per-block checksum (§7.2)                             |
-| `07_multiple_blocks.zxc`   | Several blocks → position-seeded checksums (§7.2)     |
-| `08_seekable_table.zxc`    | SEK seek-table block (§5.5)                           |
+| `05_block_spl_huffman.zxc` | Huffman literals, `enc_lit == 2` (Huffman Literal Section)             |
+| `06_checksum_per_block.zxc`| Per-block checksum (Per-Block Checksum)                             |
+| `07_multiple_blocks.zxc`   | Several blocks → position-seeded checksums (Per-Block Checksum)     |
+| `08_seekable_table.zxc`    | SEK seek-table block (SEK Block)                           |
 | `09_block_dict.zxc`        | Raw in-memory dictionary, content-only `dict_id`      |
 | `10_spl_offset16.zxc`      | 16-bit offsets, `enc_off == 0`                        |
 | `11_spl_rle.zxc`           | RLE literals, `enc_lit == 1`                          |
-| `12_spl_huffman_dict.zxc`  | Shared-table Huffman literals, `enc_lit == 3` (§5.2.2)|
+| `12_spl_huffman_dict.zxc`  | Shared-table Huffman literals, `enc_lit == 3` (Shared-Table Huffman Literal Section)|
 | `13_spl_huffman_wide.zxc`  | Level 7 (ULTRA) Huffman literals                      |
 
 `test_golden.c` walks each file against `docs/FORMAT.md` — headers, block
