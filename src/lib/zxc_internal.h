@@ -172,6 +172,11 @@ extern "C" {
  */
 #define ZXC_MEMSET(dst, val, n) __builtin_memset(dst, val, n)
 
+/** @def ZXC_MEMCMP
+ * @brief Memory compare using compiler built-in.
+ */
+#define ZXC_MEMCMP(a, b, n) __builtin_memcmp(a, b, n)
+
 /** @def ZXC_ALIGN
  * @brief Specifies memory alignment for a variable or structure.
  * @param x Alignment boundary in bytes (must be a power of 2).
@@ -207,9 +212,10 @@ extern "C" {
 #define LIKELY(x) (x)
 #define UNLIKELY(x) (x)
 #define RESTRICT __restrict
-#pragma intrinsic(memcpy, memset)
+#pragma intrinsic(memcpy, memset, memcmp)
 #define ZXC_MEMCPY(dst, src, n) memcpy(dst, src, n)
 #define ZXC_MEMSET(dst, val, n) memset(dst, val, n)
+#define ZXC_MEMCMP(a, b, n) memcmp(a, b, n)
 
 /** @def ZXC_ALIGN
  * @brief Specifies memory alignment for a variable or structure (MSVC).
@@ -236,6 +242,7 @@ extern "C" {
 #define ZXC_PREFETCH_READ(ptr)
 #define ZXC_MEMCPY(dst, src, n) memcpy(dst, src, n)
 #define ZXC_MEMSET(dst, val, n) memset(dst, val, n)
+#define ZXC_MEMCMP(a, b, n) memcmp(a, b, n)
 
 /** @def ZXC_ALWAYS_INLINE
  * @brief Forces a function to be inlined (fallback for non-GCC/Clang/MSVC compilers).

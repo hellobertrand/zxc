@@ -796,7 +796,7 @@ int zxc_check_eof_header(const uint8_t* hdr) {
     uint8_t want[ZXC_BLOCK_HEADER_SIZE];
     if (UNLIKELY(zxc_write_block_header(want, sizeof(want), &eof) < 0))
         return ZXC_ERROR_BAD_HEADER;  // LCOV_EXCL_LINE
-    return memcmp(hdr, want, sizeof(want)) == 0 ? ZXC_OK : ZXC_ERROR_BAD_HEADER;
+    return ZXC_MEMCMP(hdr, want, sizeof(want)) == 0 ? ZXC_OK : ZXC_ERROR_BAD_HEADER;
 }
 
 int zxc_check_seek_header(const uint8_t* hdr, const size_t avail, const uint64_t total_out,
@@ -806,7 +806,7 @@ int zxc_check_seek_header(const uint8_t* hdr, const size_t avail, const uint64_t
     if (UNLIKELY(zxc_seek_table_header(want, sizeof(want), n) < 0))
         return ZXC_ERROR_CORRUPT_DATA;  // LCOV_EXCL_LINE
     const size_t m = avail < sizeof(want) ? avail : sizeof(want);
-    if (UNLIKELY(memcmp(hdr, want, m) != 0)) return ZXC_ERROR_CORRUPT_DATA;
+    if (UNLIKELY(ZXC_MEMCMP(hdr, want, m) != 0)) return ZXC_ERROR_CORRUPT_DATA;
     if (UNLIKELY(avail < sizeof(want))) return ZXC_ERROR_SRC_TOO_SMALL;
     if (sek_bytes) *sek_bytes = zxc_seek_table_bytes(n);
     return ZXC_OK;
@@ -894,7 +894,7 @@ int zxc_check_file_footer(const uint8_t* footer, const size_t avail, const zxc_f
     uint8_t want[ZXC_FOOTER_MAX_SIZE_WITH_DIGEST];
     zxc_encode_footer(want, l, src_size, 0);
     const size_t n = avail < l->len ? avail : l->len;
-    if (UNLIKELY(n > l->skip && memcmp(footer + l->skip, want + l->skip, n - l->skip) != 0))
+    if (UNLIKELY(n > l->skip && ZXC_MEMCMP(footer + l->skip, want + l->skip, n - l->skip) != 0))
         return ZXC_ERROR_CORRUPT_DATA;
     if (UNLIKELY(avail < l->len)) return ZXC_ERROR_SRC_TOO_SMALL;
     if (digest) *digest = l->skip ? zxc_le64(footer) : 0;

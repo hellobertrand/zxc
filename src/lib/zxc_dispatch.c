@@ -1148,7 +1148,7 @@ struct zxc_cctx_s {
 static int zxc_ctx_sync_dict_huf(zxc_cctx_t* RESTRICT inner, uint8_t* RESTRICT cache,
                                  int* RESTRICT cached, const uint8_t* RESTRICT dict_huf) {
     if (dict_huf) {
-        if (!*cached || memcmp(cache, dict_huf, ZXC_HUF_TABLE_SIZE) != 0) {
+        if (!*cached || ZXC_MEMCMP(cache, dict_huf, ZXC_HUF_TABLE_SIZE) != 0) {
             *cached = 0; /* a failed attach leaves inner without a tree */
             if (UNLIKELY(zxc_cctx_attach_dict_huf(inner, dict_huf) != ZXC_OK))
                 return ZXC_ERROR_CORRUPT_DATA;
