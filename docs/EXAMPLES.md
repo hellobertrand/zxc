@@ -731,3 +731,4 @@ Community-maintained:
 - **Go** (native, no cgo): https://github.com/chmike/zxc-go
 - **Nim**: https://github.com/openpeeps/zxc-nim
 - **Free Pascal**: https://github.com/Xelitan/Free-Pascal-port-of-ZXC-compressor-decompressor
+- **C++** (C++23, header-only): https://github.com/toge/zxcpp
