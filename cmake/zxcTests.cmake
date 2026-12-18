@@ -101,6 +101,33 @@ if(ZXC_BUILD_TESTS)
         set_tests_properties(${_name} PROPERTIES SKIP_RETURN_CODE 77)
     endforeach()
 
+    # --- SIMD kernels against their scalar definition -------------------------
+    # The kernels are static: the test compiles the codec sources into itself,
+    # so each ISA tier needs its own executable, built with that tier's flags.
+    macro(zxc_add_kernel_test name flags)
+        add_executable(${name} tests/unit/test_simd_kernels.c)
+        target_link_libraries(${name} PRIVATE ${ZXC_INTERNAL_LIB})
+        target_include_directories(${name} PRIVATE ${CMAKE_SOURCE_DIR}/include
+            ${CMAKE_SOURCE_DIR}/src/lib
+            ${RAPIDHASH_INCLUDE_DIR})
+        target_compile_options(${name} PRIVATE ${flags})
+        zxc_apply_common_flags(${name})
+        if(ZXC_ENABLE_COVERAGE)
+            target_link_options(${name} PRIVATE --coverage)
+        endif()
+    endmacro()
+    zxc_add_kernel_test(zxc_simd_kernel_test "")
+    add_test(NAME simd_kernels COMMAND zxc_simd_kernel_test)
+    # The x86 tiers, with their variant's flags; 77 when the CPU lacks one.
+    if(ZXC_TARGET_X86 AND NOT MSVC)
+        zxc_add_kernel_test(zxc_simd_kernel_test_avx2 "${ZXC_AVX2_FLAGS}")
+        add_test(NAME simd_kernels_avx2 COMMAND zxc_simd_kernel_test_avx2)
+        set_tests_properties(simd_kernels_avx2 PROPERTIES SKIP_RETURN_CODE 77)
+        zxc_add_kernel_test(zxc_simd_kernel_test_avx512 "${ZXC_AVX512_FLAGS}")
+        add_test(NAME simd_kernels_avx512 COMMAND zxc_simd_kernel_test_avx512)
+        set_tests_properties(simd_kernels_avx512 PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
+
     # --- Conformance suite ---------------------------------------------------
     add_executable(zxc_conformance_test tests/conformance/test_conformance.c)
     target_link_libraries(zxc_conformance_test PRIVATE ${ZXC_INTERNAL_LIB})
