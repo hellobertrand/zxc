@@ -305,6 +305,8 @@ static void huf_roundtrip(const char* name, const uint8_t* lits, const size_t n,
     KT_CHECK(zxc_huf_build_code_lengths(freq, code_len, NULL, max_len) == ZXC_OK, "%s: build",
              name);
     const size_t sz = zxc_huf_calc_size(freq, code_len, 1);
+    /* Lengths the builder accepted must be encodable. */
+    KT_CHECK(sz != SIZE_MAX, "%s: unencodable table, n=%zu max_len=%d", name, n, max_len);
     if (sz == SIZE_MAX) return;
     uint8_t* const enc = (uint8_t*)malloc(sz + 64);
     uint8_t* const dec = (uint8_t*)malloc(n + ZXC_PAD_SIZE);
@@ -510,7 +512,7 @@ int main(void) {
 
 int main(void) {
     printf("SIMD kernels: needs a GNU-compatible compiler, skipped.\n");
-    return 0;
+    return 77;
 }
 
 #endif

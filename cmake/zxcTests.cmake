@@ -118,6 +118,7 @@ if(ZXC_BUILD_TESTS)
     endmacro()
     zxc_add_kernel_test(zxc_simd_kernel_test "")
     add_test(NAME simd_kernels COMMAND zxc_simd_kernel_test)
+    set_tests_properties(simd_kernels PROPERTIES SKIP_RETURN_CODE 77)
     # The x86 tiers, with their variant's flags; 77 when the CPU lacks one.
     if(ZXC_TARGET_X86 AND NOT MSVC)
         zxc_add_kernel_test(zxc_simd_kernel_test_avx2 "${ZXC_AVX2_FLAGS}")
