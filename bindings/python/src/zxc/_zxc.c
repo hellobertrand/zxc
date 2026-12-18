@@ -80,13 +80,17 @@ static int grow_output(uint8_t** buf, size_t* cap, size_t out_len, size_t want) 
  * auto, as before); the setters refuse an out-of-range value instead of
  * clamping it, the level included. Returns ZXC_OK or the first setter error. */
 static int pyzxc_cctx_configure(zxc_cctx* c, int level, int64_t block_size, int n_threads,
-                                int checksum, int seekable, const void* dict, size_t dict_size,
+                                int checksum, int seekable, int favor_decode_speed,
+                                int favor_encode_speed, const void* dict, size_t dict_size,
                                 const void* dict_huf) {
     int rc = zxc_cctx_set_param(c, ZXC_C_LEVEL, level);
     if (rc == ZXC_OK) rc = zxc_cctx_set_param(c, ZXC_C_BLOCK_SIZE, block_size);
     if (rc == ZXC_OK) rc = zxc_cctx_set_param(c, ZXC_C_THREADS, n_threads > 0 ? n_threads : 0);
     if (rc == ZXC_OK) rc = zxc_cctx_set_param(c, ZXC_C_CHECKSUM, checksum ? 1 : 0);
     if (rc == ZXC_OK) rc = zxc_cctx_set_param(c, ZXC_C_SEEKABLE, seekable ? 1 : 0);
+    if (rc == ZXC_OK) rc = zxc_cctx_set_param(c, ZXC_C_FAVOR_DECODE_SPEED, favor_decode_speed);
+    if (rc == ZXC_OK)
+        rc = zxc_cctx_set_param(c, ZXC_C_FAVOR_ENCODE_SPEED, favor_encode_speed ? 1 : 0);
     if (rc == ZXC_OK) rc = zxc_cctx_set_dict(c, dict, dict_size, dict_huf);
     return rc;
 }
@@ -314,6 +318,8 @@ PyMODINIT_FUNC PyInit__zxc(void) {
     PyModule_AddIntConstant(m, "LEVEL_COMPACT", ZXC_LEVEL_COMPACT);
     PyModule_AddIntConstant(m, "LEVEL_DENSITY", ZXC_LEVEL_DENSITY);
     PyModule_AddIntConstant(m, "LEVEL_ULTRA", ZXC_LEVEL_ULTRA);
+    PyModule_AddIntConstant(m, "FAVOR_DECODE_SPEED_DEFAULT", ZXC_FAVOR_DECODE_SPEED_DEFAULT);
+    PyModule_AddIntConstant(m, "FAVOR_DECODE_SPEED_MAX", ZXC_FAVOR_DECODE_SPEED_MAX);
 
     /* Error Enums */
     PyModule_AddIntConstant(m, "ERROR_MEMORY", ZXC_ERROR_MEMORY);
@@ -350,6 +356,8 @@ static PyObject* pyzxc_compress(PyObject* self, PyObject* args, PyObject* kwargs
     int level = ZXC_LEVEL_DEFAULT;
     int checksum = 0;
     int seekable = 0;
+    int favor_decode_speed = 0;
+    int favor_encode_speed = 0;
     Py_buffer dict_view = {0};
     PyObject* dict_obj = NULL;
     int have_dict = 0;
@@ -357,10 +365,13 @@ static PyObject* pyzxc_compress(PyObject* self, PyObject* args, PyObject* kwargs
     uint8_t huf_local[ZXC_HUF_TABLE_SIZE];
     const void* dict_huf = NULL;
 
-    static char* kwlist[] = {"data", "level", "checksum", "dict", "dict_huf", "seekable", NULL};
+    static char* kwlist[] = {"data",     "level",    "checksum",           "dict",
+                             "dict_huf", "seekable", "favor_decode_speed", "favor_encode_speed",
+                             NULL};
 
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "y*|ipOOp", kwlist, &view, &level, &checksum,
-                                     &dict_obj, &dict_huf_obj, &seekable)) {
+    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "y*|ipOOpip", kwlist, &view, &level, &checksum,
+                                     &dict_obj, &dict_huf_obj, &seekable, &favor_decode_speed,
+                                     &favor_encode_speed)) {
         return NULL;
     }
 
@@ -418,8 +429,8 @@ static PyObject* pyzxc_compress(PyObject* self, PyObject* args, PyObject* kwargs
         if (have_dict) PyBuffer_Release(&dict_view);
         return PyErr_NoMemory();
     }
-    const int rc = pyzxc_cctx_configure(cctx, level, 0, 0, checksum, seekable,
-                                        have_dict ? dict_view.buf : NULL,
+    const int rc = pyzxc_cctx_configure(cctx, level, 0, 0, checksum, seekable, favor_decode_speed,
+                                        favor_encode_speed, have_dict ? dict_view.buf : NULL,
                                         have_dict ? (size_t)dict_view.len : 0, dict_huf);
     if (rc == ZXC_OK) {
         Py_BEGIN_ALLOW_THREADS nwritten = zxc_compress_cctx(cctx,      // Configured context
@@ -599,18 +610,30 @@ static PyObject* pyzxc_stream_compress(PyObject* self, PyObject* args, PyObject*
     int level = ZXC_LEVEL_DEFAULT;
     int checksum = 0;
     int seekable = 0;
+    int favor_decode_speed = 0;
+    int favor_encode_speed = 0;
     Py_buffer dict_view = {0};
     PyObject* dict_obj = NULL;
     int have_dict = 0;
 
-    static char* kwlist[] = {"src",      "dst",  "n_threads", "level", "checksum",
-                             "seekable", "dict", "dict_huf",  NULL};
+    static char* kwlist[] = {"src",
+                             "dst",
+                             "n_threads",
+                             "level",
+                             "checksum",
+                             "seekable",
+                             "dict",
+                             "dict_huf",
+                             "favor_decode_speed",
+                             "favor_encode_speed",
+                             NULL};
     PyObject* dict_huf_obj = NULL;
     uint8_t huf_local[ZXC_HUF_TABLE_SIZE];
     const void* dict_huf = NULL;
 
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "OO|iippOO", kwlist, &src, &dst, &nthreads,
-                                     &level, &checksum, &seekable, &dict_obj, &dict_huf_obj)) {
+    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "OO|iippOOip", kwlist, &src, &dst, &nthreads,
+                                     &level, &checksum, &seekable, &dict_obj, &dict_huf_obj,
+                                     &favor_decode_speed, &favor_encode_speed)) {
         return NULL;
     }
 
@@ -681,9 +704,9 @@ static PyObject* pyzxc_stream_compress(PyObject* self, PyObject* args, PyObject*
         if (have_dict) PyBuffer_Release(&dict_view);
         return PyErr_NoMemory();
     }
-    const int cfg_rc = pyzxc_cctx_configure(cfg, level, 0, nthreads, checksum, seekable,
-                                            have_dict ? dict_view.buf : NULL,
-                                            have_dict ? (size_t)dict_view.len : 0, dict_huf);
+    const int cfg_rc = pyzxc_cctx_configure(
+        cfg, level, 0, nthreads, checksum, seekable, favor_decode_speed, favor_encode_speed,
+        have_dict ? dict_view.buf : NULL, have_dict ? (size_t)dict_view.len : 0, dict_huf);
     if (cfg_rc != ZXC_OK) {
         zxc_free_cctx(cfg);
         fclose(fsrc);
@@ -1226,12 +1249,22 @@ static PyObject* pyzxc_cctx_create(PyObject* self, PyObject* args, PyObject* kwa
     int level = ZXC_LEVEL_DEFAULT;
     int checksum = 0;
     int seekable = 0;
+    int favor_decode_speed = 0;
+    int favor_encode_speed = 0;
     PyObject* dict_obj = NULL;
     PyObject* huf_obj = NULL;
 
-    static char* kwlist[] = {"level", "checksum", "dict", "dict_huf", "seekable", NULL};
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "|ipOOp", kwlist, &level, &checksum, &dict_obj,
-                                     &huf_obj, &seekable)) {
+    static char* kwlist[] = {"level",
+                             "checksum",
+                             "dict",
+                             "dict_huf",
+                             "seekable",
+                             "favor_decode_speed",
+                             "favor_encode_speed",
+                             NULL};
+    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "|ipOOpip", kwlist, &level, &checksum, &dict_obj,
+                                     &huf_obj, &seekable, &favor_decode_speed,
+                                     &favor_encode_speed)) {
         return NULL;
     }
 
@@ -1244,11 +1277,12 @@ static PyObject* pyzxc_cctx_create(PyObject* self, PyObject* args, PyObject* kwa
     }
     h->busy = 0;
     h->cctx = zxc_create_cctx();
-    const int rc = h->cctx ? pyzxc_cctx_configure(h->cctx, level, 0, 0, checksum, seekable,
-                                                  v.have_dict ? v.dict.buf : NULL,
-                                                  v.have_dict ? (size_t)v.dict.len : 0,
-                                                  v.have_huf ? v.huf.buf : NULL)
-                           : ZXC_ERROR_MEMORY;
+    const int rc =
+        h->cctx ? pyzxc_cctx_configure(h->cctx, level, 0, 0, checksum, seekable, favor_decode_speed,
+                                       favor_encode_speed, v.have_dict ? v.dict.buf : NULL,
+                                       v.have_dict ? (size_t)v.dict.len : 0,
+                                       v.have_huf ? v.huf.buf : NULL)
+                : ZXC_ERROR_MEMORY;
     pyzxc_dict_views_release(&v);
     PyObject* const cap =
         rc == ZXC_OK ? PyCapsule_New(h, ZXC_CCTX_CAPSULE, cctx_capsule_destructor) : NULL;
@@ -1505,10 +1539,13 @@ static PyObject* pyzxc_cstream_create(PyObject* self, PyObject* args, PyObject* 
     int level = ZXC_LEVEL_DEFAULT;
     int checksum = 0;
     Py_ssize_t block_size = 0;
+    int favor_decode_speed = 0;
+    int favor_encode_speed = 0;
 
-    static char* kwlist[] = {"level", "checksum", "block_size", NULL};
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "|ipn", kwlist, &level, &checksum,
-                                     &block_size)) {
+    static char* kwlist[] = {
+        "level", "checksum", "block_size", "favor_decode_speed", "favor_encode_speed", NULL};
+    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "|ipnip", kwlist, &level, &checksum, &block_size,
+                                     &favor_decode_speed, &favor_encode_speed)) {
         return NULL;
     }
     /* 0 = library default; otherwise must be a power of two in
@@ -1525,8 +1562,8 @@ static PyObject* pyzxc_cstream_create(PyObject* self, PyObject* args, PyObject* 
     /* The stream copies the parameters at creation; the context is configuration only. */
     zxc_cctx* cfg = zxc_create_cctx();
     if (!cfg) return PyErr_NoMemory();
-    const int rc =
-        pyzxc_cctx_configure(cfg, level, (int64_t)block_size, 0, checksum, 0, NULL, 0, NULL);
+    const int rc = pyzxc_cctx_configure(cfg, level, (int64_t)block_size, 0, checksum, 0,
+                                        favor_decode_speed, favor_encode_speed, NULL, 0, NULL);
     if (rc != ZXC_OK) {
         zxc_free_cctx(cfg);
         Py_Return_Err(PyExc_RuntimeError, zxc_error_name(rc));

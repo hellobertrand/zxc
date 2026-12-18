@@ -374,9 +374,14 @@ export default async function createZXC(moduleOverrides, factory) {
   const ZXC_C_LEVEL = 1;
   const ZXC_C_CHECKSUM = 4;
   const ZXC_C_SEEKABLE = 5;
+  const ZXC_C_FAVOR_DECODE_SPEED = 6;
+  const ZXC_C_FAVOR_ENCODE_SPEED = 7;
   const ZXC_D_CHECKSUM = 2;
+  const ZXC_FAVOR_DECODE_SPEED_DEFAULT = 25;
+  const ZXC_FAVOR_DECODE_SPEED_MAX = 100;
   const ZXC_ERROR_SRC_TOO_SMALL = -3;
   const ZXC_ERROR_BAD_LEVEL = -18;
+  const ZXC_ERROR_BAD_PARAM = -20;
 
   /** Throw a descriptive error when a context setter returns a code. */
   function _checkParam(r, what) {
@@ -464,12 +469,32 @@ export default async function createZXC(moduleOverrides, factory) {
     return level;
   }
 
+  function _readFavorDecodeSpeed(opts) {
+    const v = opts == null ? null : opts.favorDecodeSpeed;
+    if (v == null) return 0;
+    if (!Number.isInteger(v) || Math.abs(v) > 0x7fffffff) {
+      _checkParam(ZXC_ERROR_BAD_PARAM, "set_param");
+    }
+    return v;
+  }
+
+  function _readFavorEncodeSpeed(opts) {
+    const v = opts == null ? null : opts.favorEncodeSpeed;
+    if (v == null) return false;
+    if (typeof v !== "boolean") {
+      throw new TypeError("ZXC: favorEncodeSpeed must be a boolean");
+    }
+    return v;
+  }
+
   function _createCctx(opts) {
     // Validated before anything is allocated, so a rejected option leaks nothing.
     const split = _splitDictOption(opts);
     const level = _readLevel(opts);
     const checksum = _readChecksum(opts, false);
     const seekable = (opts && opts.seekable) || false;
+    const favorDecodeSpeed = _readFavorDecodeSpeed(opts);
+    const favorEncodeSpeed = _readFavorEncodeSpeed(opts);
 
     const cctx = _create_cctx();
     if (cctx === 0) {
@@ -484,6 +509,18 @@ export default async function createZXC(moduleOverrides, factory) {
       }
       if (seekable) {
         _checkParam(_cctx_set_param(cctx, ZXC_C_SEEKABLE, 1), "set_param");
+      }
+      if (favorDecodeSpeed) {
+        _checkParam(
+          _cctx_set_param(cctx, ZXC_C_FAVOR_DECODE_SPEED, favorDecodeSpeed),
+          "set_param",
+        );
+      }
+      if (favorEncodeSpeed) {
+        _checkParam(
+          _cctx_set_param(cctx, ZXC_C_FAVOR_ENCODE_SPEED, 1),
+          "set_param",
+        );
       }
       _attachDict(split, (d, n, h) => _cctx_set_dict(cctx, d, n, h));
     } catch (e) {
@@ -1898,6 +1935,10 @@ export default async function createZXC(moduleOverrides, factory) {
     maxLevel: _max_level(),
     /** Default compression level. */
     defaultLevel: _default_level(),
+    /** Default favorDecodeSpeed budget in percent (25). */
+    favorDecodeSpeedDefault: ZXC_FAVOR_DECODE_SPEED_DEFAULT,
+    /** Maximum favorDecodeSpeed budget in percent (100). */
+    favorDecodeSpeedMax: ZXC_FAVOR_DECODE_SPEED_MAX,
 
     /** Raw Emscripten Module (for advanced use). */
     _module: Module,

@@ -177,6 +177,15 @@ pub struct StreamCompressOptions {
     pub checksum: bool,
     /// Enable seek table for random-access decompression (default: `false`)
     pub seekable: bool,
+    /// Favor decode speed over size at levels 3 to 7 (default: `0`, off).
+    ///
+    /// When non-zero, gives the allowed block growth budget in percent
+    /// (`1..=ZXC_FAVOR_DECODE_SPEED_MAX`). Exclusive with `favor_encode_speed`.
+    pub favor_decode_speed: u8,
+    /// Favor encode speed over size at levels 3 to 7 (default: `false`).
+    ///
+    /// Exclusive with `favor_decode_speed`.
+    pub favor_encode_speed: bool,
 }
 
 impl Default for StreamCompressOptions {
@@ -186,6 +195,8 @@ impl Default for StreamCompressOptions {
             threads: None,
             checksum: false,
             seekable: false,
+            favor_decode_speed: 0,
+            favor_encode_speed: false,
         }
     }
 }
@@ -221,6 +232,19 @@ impl StreamCompressOptions {
     /// Enable seek table for random-access decompression.
     pub fn with_seekable(mut self) -> Self {
         self.seekable = true;
+        self
+    }
+
+    /// Favor decode speed over size at levels 3 to 7 with a block growth
+    /// budget in percent (`1..=ZXC_FAVOR_DECODE_SPEED_MAX`, `0` disables).
+    pub fn with_favor_decode_speed(mut self, budget: u8) -> Self {
+        self.favor_decode_speed = budget;
+        self
+    }
+
+    /// Favor encode speed over size at levels 3 to 7.
+    pub fn with_favor_encode_speed(mut self) -> Self {
+        self.favor_encode_speed = true;
         self
     }
 }
@@ -499,7 +523,7 @@ pub fn compress_file<P: AsRef<Path>>(
             level,
             threads,
             checksum: checksum.unwrap_or(false),
-            seekable: false,
+            ..Default::default()
         },
     )
 }
@@ -537,6 +561,8 @@ pub fn compress_file_with_options<P: AsRef<Path>>(
         opts.checksum,
         opts.seekable,
         thread_param(opts.threads),
+        opts.favor_decode_speed,
+        opts.favor_encode_speed,
     )?;
 
     let f_in = File::open(input)?;

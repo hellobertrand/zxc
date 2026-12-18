@@ -107,7 +107,14 @@ impl CStream {
         let cfg = match opts {
             Some(o) => {
                 let mut cfg = RawCctx::new()?;
-                cfg.set_params(o.level, o.checksum, false, 0)?;
+                cfg.set_params(
+                    o.level,
+                    o.checksum,
+                    false,
+                    0,
+                    o.favor_decode_speed,
+                    o.favor_encode_speed,
+                )?;
                 Some(cfg)
             }
             None => None,

@@ -59,9 +59,7 @@ pub fn compress(data: &[u8], level: Level, checksum: Option<bool>) -> Result<Vec
     let opts = CompressOptions {
         level,
         checksum: checksum.unwrap_or(false),
-        seekable: false,
-        dict: None,
-        dict_huf: None,
+        ..Default::default()
     };
     compress_with_options(data, &opts)
 }
@@ -104,7 +102,11 @@ unsafe fn impl_compress(
 ) -> Result<usize> {
     // A wrong table length is refused before anything is allocated.
     crate::dict_parts(options.dict.as_deref(), options.dict_huf.as_deref())?;
-    let simple = !options.checksum && !options.seekable && options.dict.is_none();
+    let simple = !options.checksum
+        && !options.seekable
+        && options.dict.is_none()
+        && options.favor_decode_speed == 0
+        && !options.favor_encode_speed;
     let written = if simple {
         // The simple form: one level, every other parameter at its default.
         unsafe {

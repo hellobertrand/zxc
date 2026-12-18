@@ -19,6 +19,10 @@ export const LEVEL_COMPACT: number;
 export const LEVEL_DENSITY: number;
 /** Maximum density: Huffman-coded literals and sequence tokens (level 7 / ULTRA). */
 export const LEVEL_ULTRA: number;
+/** Default favorDecodeSpeed budget in percent (25). */
+export const FAVOR_DECODE_SPEED_DEFAULT: number;
+/** Maximum favorDecodeSpeed budget in percent (100). */
+export const FAVOR_DECODE_SPEED_MAX: number;
 
 /** Memory allocation failure. */
 export const ERROR_MEMORY: number;
@@ -77,6 +81,12 @@ export interface CompressOptions {
    *  {@link dictHuf}). Ignored without `dict`, and ignored when `dict` is a
    *  {@link Dictionary} (which carries its own table). */
   dictHuf?: Buffer | Uint8Array;
+  /** Favor decode speed over size at levels 3-7: allowed block growth budget
+   *  in percent (1-100; 0 disables). Exclusive with `favorEncodeSpeed`. */
+  favorDecodeSpeed?: number;
+  /** Favor encode speed over size at levels 3-7. Exclusive with
+   *  `favorDecodeSpeed`. */
+  favorEncodeSpeed?: boolean;
 }
 
 export interface DecompressOptions {
@@ -264,6 +274,12 @@ export interface CStreamOptions {
   /** Block size in bytes (0 = default 512 KB). Power of 2, 4 KB – 2 MB;
    *  anything else throws with `code === ERROR_BAD_BLOCK_SIZE`. */
   blockSize?: number;
+  /** Favor decode speed over size at levels 3-7 (1-100; 0 disables).
+   *  Exclusive with `favorEncodeSpeed`. */
+  favorDecodeSpeed?: number;
+  /** Favor encode speed over size at levels 3-7. Exclusive with
+   *  `favorDecodeSpeed`. */
+  favorEncodeSpeed?: boolean;
 }
 
 export interface CctxOptions {
@@ -276,6 +292,12 @@ export interface CctxOptions {
   dict?: Dictionary | Buffer | Uint8Array;
   /** Shared literal table (128 bytes); a {@link Dictionary} carries its own. */
   dictHuf?: Buffer | Uint8Array;
+  /** Favor decode speed over size at levels 3-7 (1-100; 0 disables).
+   *  Exclusive with `favorEncodeSpeed`. */
+  favorDecodeSpeed?: number;
+  /** Favor encode speed over size at levels 3-7. Exclusive with
+   *  `favorDecodeSpeed`. */
+  favorEncodeSpeed?: boolean;
 }
 
 export interface DctxOptions {
