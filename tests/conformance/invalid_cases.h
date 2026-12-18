@@ -80,6 +80,11 @@ static const invalid_expect_t INVALID_EXPECT[] = {
     {"spl_output_overflow", ZXC_ERROR_OVERFLOW, .generated = 1},
     {"varint_too_long", ZXC_ERROR_OVERFLOW, .generated = 1, .block_api = 1},
     {"dict_id_mismatch", ZXC_ERROR_DICT_MISMATCH, "dict_http.zxd", 0, .generated = 1},
+    {"header_reserved_flag_set", ZXC_ERROR_BAD_HEADER, .generated = 1},
+    {"header_reserved_byte_set", ZXC_ERROR_BAD_HEADER, .generated = 1},
+    {"trailing_not_magic", ZXC_ERROR_CORRUPT_DATA, .generated = 1},
+    {"trailing_short", ZXC_ERROR_CORRUPT_DATA, .generated = 1},
+    {"block_spans_eof", ZXC_ERROR_CORRUPT_DATA, .generated = 1},
 };
 #define INVALID_EXPECT_COUNT (sizeof INVALID_EXPECT / sizeof INVALID_EXPECT[0])
 
@@ -272,7 +277,8 @@ static int build_invalid(invalid_bases_t* b, const char* name, uint8_t** out, si
         return 0;
     }
 
-    uint8_t* d = (uint8_t*)malloc(n);
+    /* 4 spare bytes: the trailing_* vectors append to the archive. */
+    uint8_t* d = (uint8_t*)malloc(n + 4);
     if (!d) return 0;
     memcpy(d, src, n);
     size_t len = n;
@@ -291,6 +297,12 @@ static int build_invalid(invalid_bases_t* b, const char* name, uint8_t** out, si
     } else if (!strcmp(name, "bad_header_checksum")) {
         zxc_file_header_sign(d);
         d[14] ^= 0xFFU; /* the checksum itself is the defect: corrupt it last */
+    } else if (!strcmp(name, "header_reserved_flag_set")) {
+        d[6] |= ZXC_FILE_FLAG_RESERVED; /* flag bit 4 */
+        zxc_file_header_sign(d);
+    } else if (!strcmp(name, "header_reserved_byte_set")) {
+        d[11] = 1; /* reserved with or without a dictionary */
+        zxc_file_header_sign(d);
     } else if (!strcmp(name, "dict_required")) {
         d[6] |= 0x40U; /* HAS_DICTIONARY with a non-zero id, but none supplied */
         d[7] = 0xEF;
@@ -435,6 +447,30 @@ static int build_invalid(invalid_bases_t* b, const char* name, uint8_t** out, si
             d[len - sizes] ^= 0xFFU; /* low byte of the declared source size */
         } else {
             d[len - sizes - ZXC_FILE_DIGEST_SIZE] ^= 0xFFU; /* checksummed base */
+        }
+    } else if (!strcmp(name, "trailing_not_magic") || !strcmp(name, "trailing_short")) {
+        /* After the footer, the next 4 bytes must be the magic word or nothing
+         * (FORMAT.md, Concatenated frames). A magic word off by one bit, then
+         * its first 3 bytes: a decoder that compares fewer bytes, or reads a
+         * short tail as the end, accepts one of them. */
+        zxc_store_le32(d + len, ZXC_MAGIC_WORD);
+        if (!strcmp(name, "trailing_not_magic")) {
+            d[len + 3] ^= 0x01U;
+            len += 4;
+        } else {
+            len += 3;
+        }
+    } else if (!strcmp(name, "block_spans_eof")) {
+        /* Block 0, the only data block, re-signed with a size that swallows
+         * the EOF block and the footer: the walk reaches the end of the input
+         * without an EOF block, so the decode is short and must fail. */
+        const size_t eof = find_eof_block(d, len, 0);
+        if (!eof || eof != PAY0 + zxc_le32(d + BLK0 + 3)) {
+            fprintf(stderr, "  block 0 is not the only data block - cannot span the EOF\n");
+            ok = 0;
+        } else {
+            zxc_store_le32(d + BLK0 + 3, (uint32_t)(len - PAY0));
+            resign_block_header(d + BLK0);
         }
     } else if (!strcmp(name, "spl_forged_offset")) {
         /* PAK has its own vector. The first sequence has only its literal run
