@@ -63,8 +63,9 @@ const DOCS = [
     blurb: "Every public function, type, constant and error code, with ABI rules." },
   { group: "Reference", slug: "cli", file: MANPAGE, title: "CLI manual",
     blurb: "The zxc(1) manual page: modes, options, exit codes." },
+  // RFC source: top-level sections are H1, so render each heading one level down.
   { group: "Reference", slug: "format", file: "docs/FORMAT.md", title: "Format specification",
-    blurb: "The on-disk wire format, precise enough to write an independent decoder." },
+    blurb: "The on-disk wire format, precise enough to write an independent decoder.", shiftHeadings: true },
   { group: "Project", slug: "changelog", file: CHANGELOG, title: "Changelog",
     blurb: "What changed in each release." },
 ];
@@ -244,6 +245,7 @@ function makeMarkdown(doc) {
         plain.image = () => "";
         const text = unesc(this.parser.parseInline(tokens, plain));
         if (depth === 1 && title === null) { title = text; return ""; }
+        if (doc.shiftHeadings) depth = Math.min(depth + 1, 6);
         const id = uniqueSlug(text);
         if (depth === 2 || (depth === 3 && doc.slug !== "changelog" && doc.slug !== "api")) {
           toc.push({ depth, id, text });

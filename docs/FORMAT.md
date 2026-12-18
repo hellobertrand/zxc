@@ -345,9 +345,10 @@ number of blocks follows from Source Size.
 
 A decoder MUST reject a block that decodes to more than the block size.
 It is not required to reject a short or empty block ahead of the last
-one when it reads the frame sequentially; with HAS_SEEK_TABLE = 1 such
-a frame fails the SEK block check, the table no longer matching the
-block count.
+one when it reads the frame sequentially, and the SEK block check does
+not catch every such frame: N derived from Source Size can still equal
+the block count. A decoder that reads a block through the seek table
+rejects it instead ([Backward Reading](#backward-reading), step 8).
 
 ## Physical Block Layout
 
@@ -868,7 +869,9 @@ use the following procedure:
    block if its header, payload and trailing checksum do not add up to
    the block's size entry. This catches an entry pointing into the
    middle of a block, but not one moved onto another block of the same
-   on-disk size.
+   on-disk size. It MUST also reject the block if it decodes to a size
+   other than the block size, or for the last block Source Size minus
+   (N - 1) times the block size ([Decoded Block Sizes](#decoded-block-sizes)).
 
 A block's size is always its own entry, never the gap to the next
 Anchor. In a well-formed archive each group's Anchor plus its sizes
@@ -1227,8 +1230,9 @@ set MUST:
    Dictionary ID in the File Header. If not, it MUST reject the
    archive (dictionary mismatch). The identifier binds both the
    dictionary content and its shared literal table ([Dictionary File Format](#dictionary-file-format)),
-   so a matching Dictionary ID guarantees the exact (content, table)
-   pair required to decode Literal Encoding = 3 literal sections
+   so a matching Dictionary ID identifies, short of a 32-bit collision
+   (see below), the (content, table) pair required to decode Literal
+   Encoding = 3 literal sections
    ([Shared-Table Huffman Literal Section](#shared-table-huffman-literal-section)).
 
 The identifier of a dictionary that carries a shared literal table
