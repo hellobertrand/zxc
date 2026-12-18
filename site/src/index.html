@@ -234,7 +234,7 @@ zxc_free_dctx(d);</code></pre>
   <li>AddressSanitizer, UndefinedBehaviorSanitizer and Valgrind in continuous integration; Cppcheck, the Clang Static Analyzer and CodeQL on every change; continuous security analysis of the code and its dependencies by Snyk.</li>
   <li>Enrolled in Anthropic's <a href="https://github.com/anthropics/oss-scanner">OSS Scanner</a>, an AI security scan of the main branch against a project <a href="https://github.com/anthropics/oss-scanner/blob/main/projects/zxc/threat_model.md">threat model</a>.</li>
   <li>Decoder conformance vectors and byte-exact tests of the encoder output, so that the wire format cannot change by accident.</li>
-  <li>Builds and tests across several operating systems, compilers and eight processor architectures.</li>
+  <li>Builds and tests across several operating systems, compilers and eight processor architectures, and on real hardware from the <a href="https://portal.cfarm.net/">GCC Compile Farm</a>.</li>
   <li>Pinned CI dependencies, tracked by the <a href="https://scorecard.dev/viewer/?uri=github.com/hellobertrand/zxc">OpenSSF Scorecard</a>.</li>
 </ul>
 

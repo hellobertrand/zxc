@@ -462,3 +462,4 @@ Licensed under the **BSD 3-Clause License**. See LICENSE for details; bundled th
 
 **Acknowledgements:**
 - **[PivCo-Huffman](https://github.com/MarcinZukowski/pivco-huffman)** (PIVoted COding) by [Marcin Żukowski](https://github.com/MarcinZukowski) - the level-ordered layout and merge-based decode of ZXC's Huffman sections follow its design; implemented independently here. Special thanks to [Dougall Johnson](https://github.com/dougallj), whose idea of jointly nudging flat and length codes is behind the level 6 / 7 decode speedups.
+- **[GCC Compile Farm](https://portal.cfarm.net/)** - for access to real machines across the architectures ZXC supports, used to build and test it beyond emulation.
