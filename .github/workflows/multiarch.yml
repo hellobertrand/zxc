@@ -265,9 +265,10 @@ jobs:
           CROSS_STRIP=/usr/bin/${{ matrix.cross_prefix }}-strip
           SYSROOT=/usr/${{ matrix.cross_prefix }}
 
-          RUN=(${{ matrix.qemu_binary }} -L "$SYSROOT")
+          # CTest prefixes every test with this list (one QEMU process per test).
+          EMULATOR="${{ matrix.qemu_binary }};-L;$SYSROOT"
           if [ -n "${{ matrix.qemu_cpu }}" ]; then
-              RUN+=(-cpu ${{ matrix.qemu_cpu }})
+              EMULATOR+=";-cpu;${{ matrix.qemu_cpu }}"
           fi
 
           for LIB_TYPE in "STATIC" "SHARED"; do
@@ -296,14 +297,19 @@ jobs:
                   -DCMAKE_SYSTEM_NAME=Linux \
                   -DCMAKE_SYSTEM_PROCESSOR=${{ matrix.cmake_processor }} \
                   -DZXC_NATIVE_ARCH=OFF \
+                  -DCMAKE_CROSSCOMPILING_EMULATOR="$EMULATOR" \
                   -DBUILD_SHARED_LIBS=$SHARED_FLAG
+
+              # Without the emulator, every test would fail with "Exec format error".
+              if ! grep -q '"${{ matrix.qemu_binary }}"' "$BUILD_DIR/CTestTestfile.cmake"; then
+                  echo "::error::CTest does not run the tests under QEMU"
+                  exit 1
+              fi
 
               cmake --build $BUILD_DIR --config Release --parallel
 
               echo "Running Tests for $LIB_TYPE via QEMU..."
-              "${RUN[@]}" ./$BUILD_DIR/zxc_test
-              "${RUN[@]}" ./$BUILD_DIR/zxc_conformance_test ./tests/conformance
-              "${RUN[@]}" ./$BUILD_DIR/zxc_format_golden_test ./tests/format/golden
+              ctest --test-dir "$BUILD_DIR" -C Release --output-on-failure -j"$(nproc)"
 
               echo ">>> Completed Build: $LIB_TYPE"
               echo ""
