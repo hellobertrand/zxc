@@ -8,7 +8,7 @@ Designed for *Write Once, Read Many* workloads like ML datasets, game assets, an
 - **Blazing fast decompression** - ZXC is specifically optimised for read-heavy workloads.
 - **Buffer API** - compress/decompress `[]byte` slices in a single call.
 - **Streaming API** - multi-threaded file compression/decompression.
-- **Functional options** - clean, composable configuration (`WithLevel`, `WithChecksum`, `WithThreads`).
+- **Functional options** - clean, composable configuration (`WithLevel`, `WithChecksum`, `WithThreads`, `WithFavorDecodeSpeed`, `WithFavorEncodeSpeed`).
 - **Typed errors** - sentinel error values for every ZXC error code.
 
 ## Installation
@@ -68,6 +68,8 @@ Pass `zxc.WithSeekable(true)` to append a seek table for random access via `zxc.
 `Decompress` allocates the size the archive's footer declares: on untrusted input, cap it with `zxc.WithMaxOutputSize(n)`.
 
 Compression writes no checksums unless `zxc.WithChecksum(true)`. Decompression verifies those an archive carries, on every path; `zxc.WithChecksum(false)` opts out (`SetChecksum(false)` on a `Seekable`). The block API is the exception: a bare block does not say whether it has a checksum, so it is off by default and `CompressBlock` and `DecompressBlock` must agree.
+
+At levels 3–7, pass `zxc.WithFavorDecodeSpeed(budget)` (`1..FavorDecodeSpeedMax`, knee at `FavorDecodeSpeedDefault = 25`) to trade block size for faster decoding, or `zxc.WithFavorEncodeSpeed(true)` to favor encode speed. The two options are mutually exclusive (`ErrBadParam` if both are enabled in one call). For block contexts, `(*Cctx).CompressBlockDestSize` compresses as much input as fits into a fixed destination slice, and `EstimateCctxMemory(srcSize, level, dictSize)` estimates peak `Cctx` memory.
 
 ## Streaming Files
 

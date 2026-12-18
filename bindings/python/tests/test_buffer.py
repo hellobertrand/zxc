@@ -5,6 +5,9 @@ ZXC - High-performance lossless compression
 Copyright (c) Bertrand Lebonnois and contributors.
 """
 
+import io
+import tempfile
+
 import pytest
 import zxc
 
@@ -126,3 +129,77 @@ def test_concatenated_archives():
     joined = zxc.compress(a) + zxc.compress(b, checksum=True)
     assert zxc.get_decompressed_size(joined) == len(a) + len(b)
     assert zxc.decompress(joined, len(a) + len(b)) == a + b
+
+
+def test_estimate_cctx_memory():
+    assert zxc.estimate_cctx_memory(0, zxc.LEVEL_DEFAULT, 0) == 0
+    assert zxc.estimate_cctx_memory(-1, zxc.LEVEL_DEFAULT, 0) == 0
+    assert zxc.estimate_cctx_memory(4096, zxc.LEVEL_DEFAULT, -1) == 0
+    assert zxc.estimate_cctx_memory(4096, zxc.LEVEL_DEFAULT, 1 << 16) == 0
+    assert zxc.estimate_cctx_memory(4096, 8, 0) == 0
+
+    # Non-zero src_size below 512 KiB is raised to the default block size.
+    small = zxc.estimate_cctx_memory(4096, zxc.LEVEL_DEFAULT, 0)
+    floor = zxc.estimate_cctx_memory(512 * 1024, zxc.LEVEL_DEFAULT, 0)
+    assert small > 0
+    assert small == floor
+
+    with_dict = zxc.estimate_cctx_memory(4096, zxc.LEVEL_DEFAULT, 16384)
+    assert with_dict > small + 16384
+
+
+def test_favor_speed_options():
+    data = b"repetitive payload for speed bias testing 1234567890 " * 320
+
+    c1 = zxc.compress(
+        data,
+        level=zxc.LEVEL_DEFAULT,
+        favor_decode_speed=zxc.FAVOR_DECODE_SPEED_DEFAULT,
+    )
+    assert zxc.decompress(c1) == data
+
+    c2 = zxc.compress(data, level=zxc.LEVEL_DEFAULT, favor_encode_speed=True)
+    assert zxc.decompress(c2) == data
+
+    with pytest.raises(RuntimeError, match="ZXC_ERROR_BAD_PARAM"):
+        zxc.compress(data, favor_decode_speed=25, favor_encode_speed=True)
+
+    with pytest.raises(RuntimeError, match="ZXC_ERROR_BAD_PARAM"):
+        zxc.compress(data, favor_decode_speed=zxc.FAVOR_DECODE_SPEED_MAX + 1)
+
+    with zxc.Cctx(level=zxc.LEVEL_DEFAULT, favor_decode_speed=25) as cctx:
+        assert zxc.decompress(cctx.compress(data)) == data
+
+    with pytest.raises(RuntimeError, match="ZXC_ERROR_BAD_PARAM"):
+        zxc.Cctx(
+            level=zxc.LEVEL_DEFAULT, favor_decode_speed=25, favor_encode_speed=True
+        )
+
+    with zxc.CStream(level=zxc.LEVEL_DEFAULT, favor_encode_speed=True) as cs:
+        out = cs.compress(data) + cs.end()
+        assert zxc.decompress(out) == data
+
+    with pytest.raises(RuntimeError, match="ZXC_ERROR_BAD_PARAM"):
+        zxc.CStream(
+            level=zxc.LEVEL_DEFAULT, favor_decode_speed=25, favor_encode_speed=True
+        )
+
+    with pytest.raises(RuntimeError, match="ZXC_ERROR_BAD_PARAM"):
+        zxc.ZxcWriter(
+            io.BytesIO(),
+            level=zxc.LEVEL_DEFAULT,
+            favor_decode_speed=25,
+            favor_encode_speed=True,
+        )
+
+    with tempfile.TemporaryFile() as src, tempfile.TemporaryFile() as dst:
+        src.write(data)
+        src.seek(0)
+        with pytest.raises(RuntimeError, match="ZXC_ERROR_BAD_PARAM"):
+            zxc.stream_compress(
+                src,
+                dst,
+                level=zxc.LEVEL_DEFAULT,
+                favor_decode_speed=25,
+                favor_encode_speed=True,
+            )

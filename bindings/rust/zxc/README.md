@@ -126,6 +126,20 @@ fn main() -> Result<(), zxc::Error> {
 }
 ```
 
+### Speed-Bias Options, Fixed-Output Blocks, and Memory Estimation
+
+At levels 3–7, `CompressOptions` and `StreamCompressOptions` accept two mutually
+exclusive speed-bias controls (setting both returns `Error::BadParam`):
+
+- `with_favor_decode_speed(budget)` (`1..=ZXC_FAVOR_DECODE_SPEED_MAX`, knee at
+  `ZXC_FAVOR_DECODE_SPEED_DEFAULT = 25`): trades up to `budget`% block growth for
+  faster decoding.
+- `with_favor_encode_speed()`: reduces match-search work for faster encoding.
+
+For reusable block contexts, `Cctx::compress_block_destsize` compresses as much
+input as fits into a fixed-size destination buffer, and `estimate_cctx_memory`
+estimates peak `Cctx` memory for a given block size, level, and dictionary size.
+
 ## License
 
 BSD-3-Clause - see [LICENSE](https://github.com/hellobertrand/zxc/blob/main/LICENSE) for details.

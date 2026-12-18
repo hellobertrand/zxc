@@ -77,10 +77,12 @@ type Cctx struct {
 
 	// Creation-time settings, used as the fallback for CompressBlock calls
 	// that do not override them explicitly.
-	level    Level
-	checksum bool
-	dict     []byte
-	dictHuf  []byte
+	level            Level
+	checksum         bool
+	favorDecodeSpeed int
+	favorEncodeSpeed bool
+	dict             []byte
+	dictHuf          []byte
 	// The native context holds a per-call dictionary instead of the
 	// creation-time one, which the next call without one puts back.
 	overridden bool
@@ -88,10 +90,11 @@ type Cctx struct {
 
 // NewCctx creates a new compression context.
 //
-// [WithLevel], [WithChecksum], [WithDict] and [WithDictHuf] become the defaults
-// for every [Cctx.CompressBlock] call that does not override them. The level
-// and the table length are validated here; the context carves for a
-// dictionary on first use.
+// [WithLevel], [WithChecksum], [WithFavorDecodeSpeed], [WithFavorEncodeSpeed],
+// [WithDict] and [WithDictHuf] become the defaults for every
+// [Cctx.CompressBlock] / [Cctx.CompressBlockDestSize] call that does not
+// override them. The level, speed parameters and table length are validated
+// here; the context carves for a dictionary on first use.
 func NewCctx(opts ...Option) (*Cctx, error) {
 	o := applyOptions(opts)
 	if len(o.dictHuf) > 0 && len(o.dictHuf) != HufTableSize {
@@ -101,9 +104,13 @@ func NewCctx(opts ...Option) (*Cctx, error) {
 	if ptr == nil {
 		return nil, ErrMemory
 	}
-	// The level is refused here rather than on the first call. Block size is
-	// left at the library default. The context copies the dictionary.
+	// The level and speed bias are refused here rather than on the first call.
+	// Block size is left at the library default. The context copies the dictionary.
 	if err := setCParam(ptr, C.ZXC_C_LEVEL, int64(o.level)); err != nil {
+		C.zxc_free_cctx(ptr)
+		return nil, err
+	}
+	if err := setSpeedParams(ptr, o.favorDecodeSpeed, o.favorEncodeSpeed); err != nil {
 		C.zxc_free_cctx(ptr)
 		return nil, err
 	}
@@ -111,7 +118,15 @@ func NewCctx(opts ...Option) (*Cctx, error) {
 		C.zxc_free_cctx(ptr)
 		return nil, err
 	}
-	c := &Cctx{ptr: ptr, level: o.level, checksum: o.checksum, dict: o.dict, dictHuf: o.dictHuf}
+	c := &Cctx{
+		ptr:              ptr,
+		level:            o.level,
+		checksum:         o.checksum,
+		favorDecodeSpeed: o.favorDecodeSpeed,
+		favorEncodeSpeed: o.favorEncodeSpeed,
+		dict:             o.dict,
+		dictHuf:          o.dictHuf,
+	}
 	runtime.SetFinalizer(c, (*Cctx).Close)
 	return c, nil
 }
@@ -128,12 +143,50 @@ func (c *Cctx) Close() error {
 	return nil
 }
 
+func (c *Cctx) prepareBlock(opts []Option) error {
+	// Merge per-call options over the creation-time settings, then set the
+	// result on the native context for this call.
+	o := applyOptions(opts)
+	if !o.levelSet {
+		o.level = c.level
+	}
+	if !o.checksumSet {
+		o.checksum = c.checksum
+	}
+	if !o.favorDecodeSpeedSet && !(o.favorEncodeSpeedSet && o.favorEncodeSpeed) {
+		o.favorDecodeSpeed = c.favorDecodeSpeed
+	}
+	if !o.favorEncodeSpeedSet && !(o.favorDecodeSpeedSet && o.favorDecodeSpeed != 0) {
+		o.favorEncodeSpeed = c.favorEncodeSpeed
+	}
+	o.inheritDict(c.dict, c.dictHuf)
+	if err := setCParam(c.ptr, C.ZXC_C_LEVEL, int64(o.level)); err != nil {
+		return err
+	}
+	if err := setCParam(c.ptr, C.ZXC_C_CHECKSUM, boolParam(o.checksum)); err != nil {
+		return err
+	}
+	if err := setSpeedParams(c.ptr, o.favorDecodeSpeed, o.favorEncodeSpeed); err != nil {
+		return err
+	}
+	if override := o.dictSet || o.dictHufSet; override || c.overridden {
+		if err := attachCompressDict(c.ptr, o); err != nil {
+			return err
+		}
+		c.overridden = override
+	}
+	return nil
+}
+
 // CompressBlock compresses a single block using the context. Output format
 // is [block_header(8B) + payload (+ optional checksum 4B)]. Use
 // [CompressBlockBound] to size dst.
 //
-// Per-call [WithLevel] / [WithChecksum] override the values given to
-// [NewCctx]; when omitted, the creation-time settings apply.
+// Per-call [WithLevel] / [WithChecksum] / [WithFavorDecodeSpeed] /
+// [WithFavorEncodeSpeed] override the values given to [NewCctx]; when omitted,
+// the creation-time settings apply. Enabling one speed-bias option per call
+// clears an inherited opposite speed-bias option, while enabling both in the
+// same call returns [ErrBadParam].
 // [WithDict]/[WithDictHuf] fall back to [NewCctx]'s, except that a per-call
 // [WithDict] takes only the table given with it. A block carries no
 // dictionary id, so pass the same pair to [Dctx.DecompressBlock]. Nor does it say
@@ -150,27 +203,8 @@ func (c *Cctx) CompressBlock(src, dst []byte, opts ...Option) (int, error) {
 		return 0, ErrDstTooSmall
 	}
 
-	// Merge per-call options over the creation-time settings, then set the
-	// result on the native context for this call.
-	o := applyOptions(opts)
-	if !o.levelSet {
-		o.level = c.level
-	}
-	if !o.checksumSet {
-		o.checksum = c.checksum
-	}
-	o.inheritDict(c.dict, c.dictHuf)
-	if err := setCParam(c.ptr, C.ZXC_C_LEVEL, int64(o.level)); err != nil {
+	if err := c.prepareBlock(opts); err != nil {
 		return 0, err
-	}
-	if err := setCParam(c.ptr, C.ZXC_C_CHECKSUM, boolParam(o.checksum)); err != nil {
-		return 0, err
-	}
-	if override := o.dictSet || o.dictHufSet; override || c.overridden {
-		if err := attachCompressDict(c.ptr, o); err != nil {
-			return 0, err
-		}
-		c.overridden = override
 	}
 
 	n := C.zxc_compress_block(
@@ -185,6 +219,43 @@ func (c *Cctx) CompressBlock(src, dst []byte, opts ...Option) (int, error) {
 		return 0, errorFromCode(n)
 	}
 	return int(n), nil
+}
+
+// CompressBlockDestSize compresses as much of src as fits in dst into a single
+// block (fixed-output compression).
+//
+// It returns written (compressed block size, <= len(dst)) and consumed (number
+// of input bytes held by the block, <= len(src)). Decode with
+// [Dctx.DecompressBlock] or [Dctx.DecompressBlockSafe], using consumed as the
+// decompressed size.
+func (c *Cctx) CompressBlockDestSize(src, dst []byte, opts ...Option) (written, consumed int, err error) {
+	if c == nil || c.ptr == nil {
+		return 0, 0, ErrNullInput
+	}
+	if len(src) == 0 {
+		return 0, 0, ErrSrcTooSmall
+	}
+	if len(dst) == 0 {
+		return 0, 0, ErrDstTooSmall
+	}
+
+	if err := c.prepareBlock(opts); err != nil {
+		return 0, 0, err
+	}
+
+	srcSize := C.size_t(len(src))
+	n := C.zxc_compress_block_destsize(
+		c.ptr,
+		unsafe.Pointer(&src[0]),
+		&srcSize,
+		unsafe.Pointer(&dst[0]),
+		C.size_t(len(dst)),
+	)
+	runtime.KeepAlive(c)
+	if n < 0 {
+		return 0, 0, errorFromCode(n)
+	}
+	return int(n), int(srcSize), nil
 }
 
 // Dctx is a reusable decompression context for the Block API. Always defer a

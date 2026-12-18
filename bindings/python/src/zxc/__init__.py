@@ -20,6 +20,7 @@ from ._zxc import (
     pyzxc_stream_decompress,
     pyzxc_get_decompressed_size,
     pyzxc_get_frame_info,
+    pyzxc_estimate_cctx_memory,
     pyzxc_min_level,
     pyzxc_max_level,
     pyzxc_default_level,
@@ -72,6 +73,8 @@ from ._zxc import (
     LEVEL_COMPACT,
     LEVEL_DENSITY,
     LEVEL_ULTRA,
+    FAVOR_DECODE_SPEED_DEFAULT,
+    FAVOR_DECODE_SPEED_MAX,
     ERROR_MEMORY,
     ERROR_DST_TOO_SMALL,
     ERROR_SRC_TOO_SMALL,
@@ -108,6 +111,7 @@ __all__ = [
     "get_decompressed_size",
     "get_frame_info",
     "FrameInfo",
+    "estimate_cctx_memory",
     # Reusable contexts
     "Cctx",
     "Dctx",
@@ -147,6 +151,8 @@ __all__ = [
     "LEVEL_COMPACT",
     "LEVEL_DENSITY",
     "LEVEL_ULTRA",
+    "FAVOR_DECODE_SPEED_DEFAULT",
+    "FAVOR_DECODE_SPEED_MAX",
     # Error Constants
     "ERROR_MEMORY",
     "ERROR_DST_TOO_SMALL",
@@ -196,6 +202,19 @@ def library_codename() -> str:
     """Return the release code name reported by the linked native libzxc
     (e.g. ``"Hydrogen"``). Informational only."""
     return pyzxc_version_codename()
+
+
+def estimate_cctx_memory(
+    src_size: int, level: int = LEVEL_DEFAULT, dict_size: int = 0
+) -> int:
+    """Estimate peak memory of a :class:`Cctx` compressing blocks of up to
+    *src_size* bytes at *level* with a dictionary of *dict_size* bytes (0 for none).
+
+    Non-zero *src_size* is raised to the 512 KiB default block size carved by
+    :class:`Cctx`. Returns 0 if *src_size* is not positive or too large, *level*
+    is outside ``1..7``, or *dict_size* is negative or too large.
+    """
+    return pyzxc_estimate_cctx_memory(src_size, level, dict_size)
 
 
 def train_dict(samples, max_size: int = 65535) -> bytes:
@@ -346,6 +365,8 @@ def compress(
     dict=None,
     dict_huf=None,
     seekable=False,
+    favor_decode_speed=0,
+    favor_encode_speed=False,
 ) -> bytes:
     """Compress a bytes object.
 
@@ -362,6 +383,11 @@ def compress(
             part of the archive's dictionary binding.
         seekable: If True, append a seek table for random-access decompression
             with `Seekable`.
+        favor_decode_speed: Block growth budget in percent
+            (1..FAVOR_DECODE_SPEED_MAX; 0 disables) to favor decode speed over
+            size at levels 3..7. Exclusive with `favor_encode_speed`.
+        favor_encode_speed: If True, favor encode speed over size at levels
+            3..7. Exclusive with `favor_decode_speed`.
 
     Returns:
         Compressed bytes.
@@ -370,7 +396,16 @@ def compress(
         This function operates entirely in-memory. For streaming files, use `stream_compress`.
     """
     dict, dict_huf = _split_dict_arg(dict, dict_huf)
-    return pyzxc_compress(data, level, checksum, dict, dict_huf, seekable)
+    return pyzxc_compress(
+        data,
+        level,
+        checksum,
+        dict,
+        dict_huf,
+        seekable,
+        favor_decode_speed,
+        favor_encode_speed,
+    )
 
 
 def get_decompressed_size(data: bytes) -> int:
@@ -497,6 +532,8 @@ def stream_compress(
     seekable=False,
     dict=None,
     dict_huf=None,
+    favor_decode_speed=0,
+    favor_encode_speed=False,
 ) -> int:
     """Compress data from src to dst (file-like objects).
 
@@ -512,6 +549,11 @@ def stream_compress(
         dict_huf: Optional shared literal Huffman table (128 bytes) trained
             alongside the dictionary; ignored without `dict`. The dictionary
             ID binds the (dict, table) pair.
+        favor_decode_speed: Block growth budget in percent
+            (1..FAVOR_DECODE_SPEED_MAX; 0 disables) to favor decode speed over
+            size at levels 3..7. Exclusive with `favor_encode_speed`.
+        favor_encode_speed: If True, favor encode speed over size at levels
+            3..7. Exclusive with `favor_decode_speed`.
 
     Returns:
         Number of bytes written to `dst`.
@@ -527,7 +569,16 @@ def stream_compress(
     dict, dict_huf = _split_dict_arg(dict, dict_huf)
     try:
         return pyzxc_stream_compress(
-            src, dst, n_threads, level, checksum, seekable, dict, dict_huf
+            src,
+            dst,
+            n_threads,
+            level,
+            checksum,
+            seekable,
+            dict,
+            dict_huf,
+            favor_decode_speed,
+            favor_encode_speed,
         )
     finally:
         if resync:
@@ -719,9 +770,19 @@ class Cctx:
         dict=None,
         dict_huf=None,
         seekable: bool = False,
+        favor_decode_speed: int = 0,
+        favor_encode_speed: bool = False,
     ):
         dict, dict_huf = _split_dict_arg(dict, dict_huf)
-        self._handle = pyzxc_cctx_create(level, checksum, dict, dict_huf, seekable)
+        self._handle = pyzxc_cctx_create(
+            level,
+            checksum,
+            dict,
+            dict_huf,
+            seekable,
+            favor_decode_speed,
+            favor_encode_speed,
+        )
 
     def compress(self, data) -> bytes:
         """Compress *data* into a complete archive."""
@@ -825,9 +886,16 @@ class CStream:
     __slots__ = ("_handle",)
 
     def __init__(
-        self, level: int = LEVEL_DEFAULT, checksum: bool = False, block_size: int = 0
+        self,
+        level: int = LEVEL_DEFAULT,
+        checksum: bool = False,
+        block_size: int = 0,
+        favor_decode_speed: int = 0,
+        favor_encode_speed: bool = False,
     ):
-        self._handle = pyzxc_cstream_create(level, checksum, block_size)
+        self._handle = pyzxc_cstream_create(
+            level, checksum, block_size, favor_decode_speed, favor_encode_speed
+        )
 
     def compress(self, data) -> bytes:
         """Push *data* into the stream and return any compressed bytes
@@ -1087,12 +1155,25 @@ class ZxcWriter(_io.RawIOBase):
     The wrapped writer is **not** closed by :meth:`close`.
     """
 
-    def __init__(self, fileobj, *, level: int = LEVEL_DEFAULT, checksum: bool = False):
+    def __init__(
+        self,
+        fileobj,
+        *,
+        level: int = LEVEL_DEFAULT,
+        checksum: bool = False,
+        favor_decode_speed: int = 0,
+        favor_encode_speed: bool = False,
+    ):
         super().__init__()
         if not hasattr(fileobj, "write"):
             raise TypeError("fileobj must have a .write() method")
         self._dst = fileobj
-        self._cs = CStream(level=level, checksum=checksum)
+        self._cs = CStream(
+            level=level,
+            checksum=checksum,
+            favor_decode_speed=favor_decode_speed,
+            favor_encode_speed=favor_encode_speed,
+        )
         self._finalized = False
         self._pending = b""  # compressed bytes the sink has not taken yet
 

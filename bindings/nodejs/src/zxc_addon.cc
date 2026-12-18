@@ -73,6 +73,33 @@ static bool ReadChecksum(Napi::Env env, Napi::Value v, int* checksum) {
     return true;
 }
 
+// An absent (undefined or null) `favorDecodeSpeed` keeps *out; anything but an
+// integer is refused as ERROR_BAD_PARAM rather than coerced.
+static bool ReadFavorDecodeSpeed(Napi::Env env, Napi::Value v, int64_t* out) {
+    if (v.IsUndefined() || v.IsNull()) return true;
+    const double d = v.IsNumber() ? v.As<Napi::Number>().DoubleValue()
+                                  : std::numeric_limits<double>::quiet_NaN();
+    if (!(std::trunc(d) == d && std::fabs(d) <= std::numeric_limits<int32_t>::max())) {
+        ThrowZxcError(env, ZXC_ERROR_BAD_PARAM);
+        return false;
+    }
+    *out = static_cast<int64_t>(d);
+    return true;
+}
+
+// An absent (undefined or null) `favorEncodeSpeed` keeps *out; anything but a
+// boolean is refused rather than coerced.
+static bool ReadFavorEncodeSpeed(Napi::Env env, Napi::Value v, int* out) {
+    if (v.IsUndefined() || v.IsNull()) return true;
+    if (!v.IsBoolean()) {
+        Napi::TypeError::New(env, "favorEncodeSpeed must be a boolean")
+            .ThrowAsJavaScriptException();
+        return false;
+    }
+    *out = v.As<Napi::Boolean>().Value() ? 1 : 0;
+    return true;
+}
+
 static bool SetDParam(Napi::Env env, zxc_dctx* d, zxc_dparam_t param, int64_t value) {
     const int r = zxc_dctx_set_param(d, param, value);
     if (r != ZXC_OK) {
@@ -135,6 +162,48 @@ static Napi::Value CompressBound(const Napi::CallbackInfo& info) {
 }
 
 // =============================================================================
+// estimateCctxMemory(srcSize: number, level?: number, dictSize?: number): number
+// =============================================================================
+static Napi::Value EstimateCctxMemory(const Napi::CallbackInfo& info) {
+    Napi::Env env = info.Env();
+
+    if (info.Length() < 1 || !info[0].IsNumber()) {
+        Napi::TypeError::New(env, "Expected a number (srcSize)").ThrowAsJavaScriptException();
+        return env.Undefined();
+    }
+
+    const int64_t src_size = info[0].As<Napi::Number>().Int64Value();
+    int level = ZXC_LEVEL_DEFAULT;
+    if (info.Length() >= 2 && !info[1].IsUndefined()) {
+        if (!info[1].IsNumber()) {
+            Napi::TypeError::New(env, "Expected a number (level)").ThrowAsJavaScriptException();
+            return env.Undefined();
+        }
+        level = info[1].As<Napi::Number>().Int32Value();
+    }
+    int64_t dict_size = 0;
+    if (info.Length() >= 3 && !info[2].IsUndefined()) {
+        if (!info[2].IsNumber()) {
+            Napi::TypeError::New(env, "Expected a number (dictSize)").ThrowAsJavaScriptException();
+            return env.Undefined();
+        }
+        dict_size = info[2].As<Napi::Number>().Int64Value();
+    }
+
+    if (src_size <= 0 || dict_size < 0) {
+        return Napi::Number::New(env, 0);
+    }
+
+    size_t sz = static_cast<size_t>(src_size);
+    if (sz < ZXC_BLOCK_SIZE_DEFAULT) {
+        sz = ZXC_BLOCK_SIZE_DEFAULT;
+    }
+
+    const size_t est = zxc_estimate_cctx_memory(sz, level, static_cast<size_t>(dict_size));
+    return Napi::Number::New(env, static_cast<double>(est));
+}
+
+// =============================================================================
 // compress(buffer: Buffer, level?: number, checksum?: boolean, seekable?: boolean,
 //          dict?: Buffer): Buffer
 // =============================================================================
@@ -185,6 +254,16 @@ static Napi::Value Compress(const Napi::CallbackInfo& info) {
         dict_huf = huf_buf.Data();
     }
 
+    int64_t favor_decode_speed = 0;
+    if (info.Length() >= 7 && !ReadFavorDecodeSpeed(env, info[6], &favor_decode_speed)) {
+        return env.Undefined();
+    }
+
+    int favor_encode_speed = 0;
+    if (info.Length() >= 8 && !ReadFavorEncodeSpeed(env, info[7], &favor_encode_speed)) {
+        return env.Undefined();
+    }
+
     uint64_t bound = zxc_compress_bound(src_size);
     // Uninitialised native scratch instead of a bound-size JS Buffer: the
     // bound is >= src_size, and a JS allocation of that size would be
@@ -205,6 +284,8 @@ static Napi::Value Compress(const Napi::CallbackInfo& info) {
     if (!SetCParam(env, cctx.get(), ZXC_C_LEVEL, level) ||
         !SetCParam(env, cctx.get(), ZXC_C_CHECKSUM, checksum) ||
         !SetCParam(env, cctx.get(), ZXC_C_SEEKABLE, seekable) ||
+        !SetCParam(env, cctx.get(), ZXC_C_FAVOR_DECODE_SPEED, favor_decode_speed) ||
+        !SetCParam(env, cctx.get(), ZXC_C_FAVOR_ENCODE_SPEED, favor_encode_speed) ||
         !SetCDict(env, cctx.get(), dict, dict_size, dict_huf)) {
         return env.Undefined();
     }
@@ -660,11 +741,20 @@ static bool GrowOutput(Napi::Env env, std::vector<uint8_t>& out, size_t out_len,
 // untouched (0) when absent, which the setter reads as the default.
 static bool ReadCtxOptions(Napi::Env env, const Napi::CallbackInfo& info, int64_t* level,
                            int* checksum, const uint8_t** dict, size_t* dict_size,
-                           const uint8_t** huf) {
+                           const uint8_t** huf, int64_t* favor_decode_speed = nullptr,
+                           int* favor_encode_speed = nullptr) {
     if (info.Length() < 1 || !info[0].IsObject()) return true;
     Napi::Object o = info[0].As<Napi::Object>();
     if (level && o.Has("level") && !ReadLevel(env, o.Get("level"), level)) return false;
     if (!ReadChecksum(env, o.Get("checksum"), checksum)) return false;
+    if (favor_decode_speed && o.Has("favorDecodeSpeed") &&
+        !ReadFavorDecodeSpeed(env, o.Get("favorDecodeSpeed"), favor_decode_speed)) {
+        return false;
+    }
+    if (favor_encode_speed && o.Has("favorEncodeSpeed") &&
+        !ReadFavorEncodeSpeed(env, o.Get("favorEncodeSpeed"), favor_encode_speed)) {
+        return false;
+    }
     if (o.Has("dict") && o.Get("dict").IsBuffer()) {
         Napi::Buffer<uint8_t> b = o.Get("dict").As<Napi::Buffer<uint8_t>>();
         *dict = b.Data();
@@ -696,10 +786,15 @@ class CctxWrap : public Napi::ObjectWrap<CctxWrap> {
         Napi::Env env = info.Env();
         int64_t level = 0;
         int checksum = 0;
+        int64_t favor_decode_speed = 0;
+        int favor_encode_speed = 0;
         const uint8_t* dict = nullptr;
         size_t dict_size = 0;
         const uint8_t* huf = nullptr;
-        if (!ReadCtxOptions(env, info, &level, &checksum, &dict, &dict_size, &huf)) return;
+        if (!ReadCtxOptions(env, info, &level, &checksum, &dict, &dict_size, &huf,
+                            &favor_decode_speed, &favor_encode_speed)) {
+            return;
+        }
 
         cctx_ = zxc_create_cctx();
         if (!cctx_) {
@@ -710,7 +805,9 @@ class CctxWrap : public Napi::ObjectWrap<CctxWrap> {
         // call reads them. A refused value (ERROR_BAD_LEVEL, ...) throws
         // from the constructor, the destructor frees the half-built context.
         if (!SetCParam(env, cctx_, ZXC_C_LEVEL, level) ||
-            !SetCParam(env, cctx_, ZXC_C_CHECKSUM, checksum)) {
+            !SetCParam(env, cctx_, ZXC_C_CHECKSUM, checksum) ||
+            !SetCParam(env, cctx_, ZXC_C_FAVOR_DECODE_SPEED, favor_decode_speed) ||
+            !SetCParam(env, cctx_, ZXC_C_FAVOR_ENCODE_SPEED, favor_encode_speed)) {
             return;
         }
         SetCDict(env, cctx_, dict, dict_size, huf);
@@ -844,6 +941,8 @@ class CStreamWrap : public Napi::ObjectWrap<CStreamWrap> {
         int64_t level = 0;
         int checksum = 0;
         int64_t block_size = 0;
+        int64_t favor_decode_speed = 0;
+        int favor_encode_speed = 0;
 
         if (info.Length() >= 1 && info[0].IsObject()) {
             Napi::Object o = info[0].As<Napi::Object>();
@@ -851,6 +950,14 @@ class CStreamWrap : public Napi::ObjectWrap<CStreamWrap> {
             if (!ReadChecksum(env, o.Get("checksum"), &checksum)) return;
             if (o.Has("blockSize") && o.Get("blockSize").IsNumber()) {
                 block_size = o.Get("blockSize").As<Napi::Number>().Int64Value();
+            }
+            if (o.Has("favorDecodeSpeed") &&
+                !ReadFavorDecodeSpeed(env, o.Get("favorDecodeSpeed"), &favor_decode_speed)) {
+                return;
+            }
+            if (o.Has("favorEncodeSpeed") &&
+                !ReadFavorEncodeSpeed(env, o.Get("favorEncodeSpeed"), &favor_encode_speed)) {
+                return;
             }
         }
 
@@ -863,7 +970,9 @@ class CStreamWrap : public Napi::ObjectWrap<CStreamWrap> {
         }
         if (!SetCParam(env, cfg.get(), ZXC_C_LEVEL, level) ||
             !SetCParam(env, cfg.get(), ZXC_C_CHECKSUM, checksum) ||
-            !SetCParam(env, cfg.get(), ZXC_C_BLOCK_SIZE, block_size)) {
+            !SetCParam(env, cfg.get(), ZXC_C_BLOCK_SIZE, block_size) ||
+            !SetCParam(env, cfg.get(), ZXC_C_FAVOR_DECODE_SPEED, favor_decode_speed) ||
+            !SetCParam(env, cfg.get(), ZXC_C_FAVOR_ENCODE_SPEED, favor_encode_speed)) {
             return;
         }
 
@@ -1499,6 +1608,8 @@ static Napi::Value WriteSeekTable(const Napi::CallbackInfo& info) {
 static Napi::Object Init(Napi::Env env, Napi::Object exports) {
     // Functions
     exports.Set("compressBound", Napi::Function::New(env, CompressBound, "compressBound"));
+    exports.Set("estimateCctxMemory",
+                Napi::Function::New(env, EstimateCctxMemory, "estimateCctxMemory"));
     exports.Set("compress", Napi::Function::New(env, Compress, "compress"));
     exports.Set("decompress", Napi::Function::New(env, Decompress, "decompress"));
     exports.Set("getDecompressedSize",
@@ -1544,6 +1655,9 @@ static Napi::Object Init(Napi::Env env, Napi::Object exports) {
     exports.Set("LEVEL_COMPACT", Napi::Number::New(env, ZXC_LEVEL_COMPACT));
     exports.Set("LEVEL_DENSITY", Napi::Number::New(env, ZXC_LEVEL_DENSITY));
     exports.Set("LEVEL_ULTRA", Napi::Number::New(env, ZXC_LEVEL_ULTRA));
+    exports.Set("FAVOR_DECODE_SPEED_DEFAULT",
+                Napi::Number::New(env, ZXC_FAVOR_DECODE_SPEED_DEFAULT));
+    exports.Set("FAVOR_DECODE_SPEED_MAX", Napi::Number::New(env, ZXC_FAVOR_DECODE_SPEED_MAX));
 
     // Error constants
     exports.Set("ERROR_MEMORY", Napi::Number::New(env, ZXC_ERROR_MEMORY));

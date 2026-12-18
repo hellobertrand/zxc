@@ -7,6 +7,7 @@ package zxc
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -923,5 +924,115 @@ func TestEstimateCctxMemory(t *testing.T) {
 	withDict := EstimateCctxMemory(4096, 3, 16384)
 	if withDict <= base+16384 {
 		t.Fatalf("16 KiB dictionary: %d, want more than %d", withDict, base+16384)
+	}
+}
+
+func TestCompressBlockDestSize(t *testing.T) {
+	data := bytes.Repeat([]byte("The quick brown fox jumps over the lazy dog. 0123456789 "), 1200)
+	cctx, err := NewCctx(WithLevel(LevelDefault), WithChecksum(true))
+	if err != nil {
+		t.Fatalf("NewCctx: %v", err)
+	}
+	defer cctx.Close()
+
+	dctx, err := NewDctx(WithChecksum(true))
+	if err != nil {
+		t.Fatalf("NewDctx: %v", err)
+	}
+	defer dctx.Close()
+
+	dst := make([]byte, 4096)
+	written, consumed, err := cctx.CompressBlockDestSize(data, dst)
+	if err != nil {
+		t.Fatalf("CompressBlockDestSize: %v", err)
+	}
+	if written <= 0 || written > len(dst) {
+		t.Fatalf("written = %d, want 1..%d", written, len(dst))
+	}
+	if consumed <= 0 || consumed > len(data) {
+		t.Fatalf("consumed = %d, want 1..%d", consumed, len(data))
+	}
+
+	out := make([]byte, consumed)
+	n, err := dctx.DecompressBlockSafe(dst[:written], out)
+	if err != nil {
+		t.Fatalf("DecompressBlockSafe: %v", err)
+	}
+	if n != consumed || !bytes.Equal(out[:n], data[:consumed]) {
+		t.Fatalf("round-trip mismatch: decoded %d, consumed %d", n, consumed)
+	}
+
+	tiny := make([]byte, 4)
+	if _, _, err := cctx.CompressBlockDestSize(data, tiny); !errors.Is(err, ErrDstTooSmall) {
+		t.Fatalf("tiny dst: got %v, want ErrDstTooSmall", err)
+	}
+}
+
+func TestFavorSpeedOptions(t *testing.T) {
+	data := bytes.Repeat([]byte("repetitive payload for speed bias testing 1234567890 "), 320)
+
+	c1, err := Compress(data, WithLevel(LevelDefault), WithFavorDecodeSpeed(FavorDecodeSpeedDefault))
+	if err != nil {
+		t.Fatalf("Compress WithFavorDecodeSpeed: %v", err)
+	}
+	if out, err := Decompress(c1); err != nil || !bytes.Equal(out, data) {
+		t.Fatalf("Decompress(favorDecodeSpeed): err=%v", err)
+	}
+
+	c2, err := Compress(data, WithLevel(LevelDefault), WithFavorEncodeSpeed(true))
+	if err != nil {
+		t.Fatalf("Compress WithFavorEncodeSpeed: %v", err)
+	}
+	if out, err := Decompress(c2); err != nil || !bytes.Equal(out, data) {
+		t.Fatalf("Decompress(favorEncodeSpeed): err=%v", err)
+	}
+
+	// Mutually exclusive: setting both returns ErrBadParam.
+	if _, err := Compress(data, WithFavorDecodeSpeed(25), WithFavorEncodeSpeed(true)); !errors.Is(err, ErrBadParam) {
+		t.Fatalf("both speed flags: got %v, want ErrBadParam", err)
+	}
+
+	// Out-of-range budget returns ErrBadParam.
+	if _, err := Compress(data, WithFavorDecodeSpeed(FavorDecodeSpeedMax+1)); !errors.Is(err, ErrBadParam) {
+		t.Fatalf("budget > max: got %v, want ErrBadParam", err)
+	}
+
+	// Switching modes on a reused Cctx succeeds.
+	cctx, err := NewCctx()
+	if err != nil {
+		t.Fatalf("NewCctx: %v", err)
+	}
+	defer cctx.Close()
+	buf := make([]byte, CompressBlockBound(len(data)))
+	if _, err := cctx.CompressBlock(data, buf, WithFavorDecodeSpeed(FavorDecodeSpeedDefault)); err != nil {
+		t.Fatalf("Cctx favorDecodeSpeed: %v", err)
+	}
+	if _, err := cctx.CompressBlock(data, buf, WithFavorDecodeSpeed(0), WithFavorEncodeSpeed(true)); err != nil {
+		t.Fatalf("Cctx switch to favorEncodeSpeed: %v", err)
+	}
+	if _, err := cctx.CompressBlock(data, buf, WithFavorEncodeSpeed(false), WithFavorDecodeSpeed(FavorDecodeSpeedDefault)); err != nil {
+		t.Fatalf("Cctx switch back to favorDecodeSpeed: %v", err)
+	}
+
+	// Per-call speed option overrides an inherited opposite speed option.
+	cctxFDS, err := NewCctx(WithFavorDecodeSpeed(FavorDecodeSpeedDefault))
+	if err != nil {
+		t.Fatalf("NewCctx(favorDecodeSpeed): %v", err)
+	}
+	defer cctxFDS.Close()
+	if _, err := cctxFDS.CompressBlock(data, buf, WithFavorEncodeSpeed(true)); err != nil {
+		t.Fatalf("Cctx override inherited favorDecodeSpeed with favorEncodeSpeed: %v", err)
+	}
+	if _, err := cctxFDS.CompressBlock(data, buf, WithFavorDecodeSpeed(25), WithFavorEncodeSpeed(true)); !errors.Is(err, ErrBadParam) {
+		t.Fatalf("Cctx both speed flags in one call: got %v, want ErrBadParam", err)
+	}
+
+	cctxFES, err := NewCctx(WithFavorEncodeSpeed(true))
+	if err != nil {
+		t.Fatalf("NewCctx(favorEncodeSpeed): %v", err)
+	}
+	defer cctxFES.Close()
+	if _, err := cctxFES.CompressBlock(data, buf, WithFavorDecodeSpeed(FavorDecodeSpeedDefault)); err != nil {
+		t.Fatalf("Cctx override inherited favorEncodeSpeed with favorDecodeSpeed: %v", err)
 	}
 }

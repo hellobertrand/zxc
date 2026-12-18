@@ -51,6 +51,15 @@ zxc.compress(data, level=zxc.LEVEL_ULTRA)     # smallest output, slowest
 them. `min_level()`, `max_level()` and `default_level()` return the bounds at
 runtime.
 
+At levels 3–7, `compress()`, `stream_compress()`, `Cctx`, `CStream`, and
+`ZxcWriter` also accept two mutually exclusive speed-bias options (setting both
+raises `RuntimeError("ZXC_ERROR_BAD_PARAM")`):
+
+- `favor_decode_speed` (`1..FAVOR_DECODE_SPEED_MAX`, knee at
+  `FAVOR_DECODE_SPEED_DEFAULT = 25`, `0` disables): allowed block growth budget
+  in percent for faster decoding.
+- `favor_encode_speed=True`: reduces match-search work for faster encoding.
+
 ## Streaming Files
 
 `stream_compress()` and `stream_decompress()` work on objects exposing a real
@@ -129,7 +138,9 @@ with zxc.Dctx(dict=dictionary, dict_huf=table) as dctx:
     assert dctx.decompress(archive) == payload
 ```
 
-A context is not thread-safe: use one per thread.
+A context is not thread-safe: use one per thread. Use
+`estimate_cctx_memory(src_size, level=LEVEL_DEFAULT, dict_size=0)` to estimate
+the peak memory of a `Cctx` before allocating it.
 
 ## Pre-Trained Dictionaries
 

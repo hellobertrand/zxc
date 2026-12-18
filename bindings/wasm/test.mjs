@@ -1984,6 +1984,201 @@ async function main() {
   }
 
   {
+    console.log("\n-- favorDecodeSpeed / favorEncodeSpeed --");
+    const { default: createZXC } = await import("./zxc_wasm.js");
+    const zxc = await createZXC({}, ZXCModule);
+    const payload = new TextEncoder().encode(
+      "repetitive payload for speed bias testing 1234567890 ".repeat(320),
+    );
+    const c1 = zxc.compress(payload, {
+      level: 3,
+      favorDecodeSpeed: zxc.favorDecodeSpeedDefault,
+    });
+    assert(
+      arraysEqual(zxc.decompress(c1), payload),
+      "favorDecodeSpeed round-trip",
+    );
+
+    const c2 = zxc.compress(payload, {
+      level: 3,
+      favorEncodeSpeed: true,
+    });
+    assert(
+      arraysEqual(zxc.decompress(c2), payload),
+      "favorEncodeSpeed round-trip",
+    );
+
+    let bothFailed = false;
+    try {
+      zxc.compress(payload, { favorDecodeSpeed: 25, favorEncodeSpeed: true });
+    } catch (_) {
+      bothFailed = true;
+    }
+    assert(bothFailed, "favorDecodeSpeed and favorEncodeSpeed are exclusive");
+
+    let badBudgetFailed = false;
+    try {
+      zxc.compress(payload, { favorDecodeSpeed: zxc.favorDecodeSpeedMax + 1 });
+    } catch (_) {
+      badBudgetFailed = true;
+    }
+    assert(badBudgetFailed, "favorDecodeSpeed > max is rejected");
+
+    // createCompressContext: valid speed options + exclusivity + out-of-range.
+    const ctxFds = zxc.createCompressContext({
+      level: 3,
+      favorDecodeSpeed: zxc.favorDecodeSpeedDefault,
+    });
+    assert(
+      arraysEqual(zxc.decompress(ctxFds.compress(payload)), payload),
+      "createCompressContext favorDecodeSpeed round-trip",
+    );
+    ctxFds.free();
+
+    let ctxBothFailed = false;
+    try {
+      zxc.createCompressContext({
+        favorDecodeSpeed: 25,
+        favorEncodeSpeed: true,
+      });
+    } catch (_) {
+      ctxBothFailed = true;
+    }
+    assert(
+      ctxBothFailed,
+      "createCompressContext rejects both speed options together",
+    );
+
+    // createCStream: valid speed options + exclusivity + out-of-range.
+    for (const opts of [
+      { level: 3, favorDecodeSpeed: zxc.favorDecodeSpeedDefault },
+      { level: 3, favorEncodeSpeed: true },
+    ]) {
+      const cs = zxc.createCStream(opts);
+      const a = cs.compress(payload);
+      const b = cs.end();
+      cs.free();
+      const joined = new Uint8Array(a.length + b.length);
+      joined.set(a, 0);
+      joined.set(b, a.length);
+      assert(
+        arraysEqual(zxc.decompress(joined), payload),
+        "createCStream speed option round-trip",
+      );
+    }
+
+    let csBothFailed = false;
+    try {
+      zxc.createCStream({ favorDecodeSpeed: 25, favorEncodeSpeed: true });
+    } catch (_) {
+      csBothFailed = true;
+    }
+    assert(csBothFailed, "createCStream rejects both speed options together");
+
+    let csBadBudgetFailed = false;
+    try {
+      zxc.createCStream({ favorDecodeSpeed: zxc.favorDecodeSpeedMax + 1 });
+    } catch (_) {
+      csBadBudgetFailed = true;
+    }
+    assert(csBadBudgetFailed, "createCStream rejects favorDecodeSpeed > max");
+
+    // createCompressTransformStream: valid speed options + exclusivity + out-of-range.
+    for (const opts of [
+      { level: 3, favorDecodeSpeed: zxc.favorDecodeSpeedDefault },
+      { level: 3, favorEncodeSpeed: true },
+    ]) {
+      const src = new ReadableStream({
+        start(c) {
+          c.enqueue(payload);
+          c.close();
+        },
+      });
+      const reader = src
+        .pipeThrough(zxc.createCompressTransformStream(opts))
+        .getReader();
+      const chunks = [];
+      let total = 0;
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        total += value.length;
+      }
+      const joined = new Uint8Array(total);
+      let off = 0;
+      for (const ch of chunks) {
+        joined.set(ch, off);
+        off += ch.length;
+      }
+      assert(
+        arraysEqual(zxc.decompress(joined), payload),
+        "createCompressTransformStream speed option round-trip",
+      );
+    }
+
+    let tsBothFailed = false;
+    try {
+      zxc.createCompressTransformStream({
+        favorDecodeSpeed: 25,
+        favorEncodeSpeed: true,
+      });
+    } catch (_) {
+      tsBothFailed = true;
+    }
+    assert(
+      tsBothFailed,
+      "createCompressTransformStream rejects both speed options together",
+    );
+
+    let tsBadBudgetFailed = false;
+    try {
+      zxc.createCompressTransformStream({
+        favorDecodeSpeed: zxc.favorDecodeSpeedMax + 1,
+      });
+    } catch (_) {
+      tsBadBudgetFailed = true;
+    }
+    assert(
+      tsBadBudgetFailed,
+      "createCompressTransformStream rejects favorDecodeSpeed > max",
+    );
+
+    // estimateCctxMemory
+    assert(
+      zxc.estimateCctxMemory(0, 3, 0) === 0,
+      "estimateCctxMemory(0) returns 0",
+    );
+    assert(
+      zxc.estimateCctxMemory(-1, 3, 0) === 0,
+      "estimateCctxMemory(-1) returns 0",
+    );
+    assert(
+      zxc.estimateCctxMemory(4096, 3, -1) === 0,
+      "estimateCctxMemory negative dict returns 0",
+    );
+    assert(
+      zxc.estimateCctxMemory(4096, 3, 1 << 16) === 0,
+      "estimateCctxMemory oversized dict returns 0",
+    );
+    assert(
+      zxc.estimateCctxMemory(4096, 8, 0) === 0,
+      "estimateCctxMemory invalid level returns 0",
+    );
+    const smallEst = zxc.estimateCctxMemory(4096, 3, 0);
+    const floorEst = zxc.estimateCctxMemory(512 * 1024, 3, 0);
+    assert(smallEst > 0, "estimateCctxMemory(4096) > 0");
+    assert(
+      smallEst === floorEst,
+      "estimateCctxMemory raises non-zero srcSize to 512 KiB floor",
+    );
+    assert(
+      zxc.estimateCctxMemory(4096, 3, 16384) > smallEst + 16384,
+      "estimateCctxMemory accounts for dictionary size",
+    );
+  }
+
+  {
     console.log("\n-- Package metadata --");
     const { execSync } = await import("node:child_process");
     const out = execSync("npm pack --dry-run --json --ignore-scripts=false", {

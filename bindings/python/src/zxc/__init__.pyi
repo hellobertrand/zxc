@@ -15,6 +15,8 @@ LEVEL_BALANCED: int
 LEVEL_COMPACT: int
 LEVEL_DENSITY: int
 LEVEL_ULTRA: int
+FAVOR_DECODE_SPEED_DEFAULT: int
+FAVOR_DECODE_SPEED_MAX: int
 
 # ---------- error codes ----------
 ERROR_MEMORY: int
@@ -59,6 +61,8 @@ def compress(
     dict: Optional[bytes] = None,
     dict_huf: Optional[bytes] = None,
     seekable: bool = False,
+    favor_decode_speed: int = 0,
+    favor_encode_speed: bool = False,
 ) -> bytes: ...
 def decompress(
     data: bytes,
@@ -76,6 +80,8 @@ def stream_compress(
     seekable: bool = False,
     dict: Optional[bytes] = None,
     dict_huf: Optional[bytes] = None,
+    favor_decode_speed: int = 0,
+    favor_encode_speed: bool = False,
 ) -> int: ...
 def stream_decompress(
     src: FileLike,
@@ -98,6 +104,9 @@ class FrameInfo(NamedTuple):
     has_seek_table: bool
 
 def get_frame_info(data: bytes) -> FrameInfo: ...
+def estimate_cctx_memory(
+    src_size: int, level: int = LEVEL_DEFAULT, dict_size: int = 0
+) -> int: ...
 
 # ---------- pre-trained dictionaries ----------
 def train_dict(samples: list[bytes], max_size: int = 65535) -> bytes: ...
@@ -162,6 +171,8 @@ class Cctx:
         dict: "Dictionary | bytes | None" = None,
         dict_huf: bytes | None = None,
         seekable: bool = False,
+        favor_decode_speed: int = 0,
+        favor_encode_speed: bool = False,
     ) -> None: ...
     def compress(self, data: bytes) -> bytes: ...
     def close(self) -> None: ...
@@ -186,7 +197,12 @@ class CStream:
     """Push-based, single-threaded compression stream."""
 
     def __init__(
-        self, level: int = LEVEL_DEFAULT, checksum: bool = False, block_size: int = 0
+        self,
+        level: int = LEVEL_DEFAULT,
+        checksum: bool = False,
+        block_size: int = 0,
+        favor_decode_speed: int = 0,
+        favor_encode_speed: bool = False,
     ) -> None: ...
     def compress(self, data: bytes) -> bytes: ...
     def end(self) -> bytes: ...
@@ -243,6 +259,8 @@ class ZxcWriter(_io.RawIOBase):
         *,
         level: int = LEVEL_DEFAULT,
         checksum: bool = False,
+        favor_decode_speed: int = 0,
+        favor_encode_speed: bool = False,
     ) -> None: ...
     def writable(self) -> bool: ...
     def write(self, b: bytes) -> int: ...
