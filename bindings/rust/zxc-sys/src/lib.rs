@@ -623,6 +623,24 @@ unsafe extern "C" {
         dst_capacity: usize,
     ) -> i64;
 
+    /// Compresses as much of `src` as fits in `dst_capacity` bytes into a
+    /// single block (fixed-output compression).
+    ///
+    /// On entry `*src_size` is the bytes available in `src`; on success it is
+    /// updated to the number of input bytes the block holds.
+    ///
+    /// # Safety
+    /// - `cctx` must be a valid pointer returned by [`zxc_create_cctx`].
+    /// - `src_size` must be a valid non-null pointer.
+    /// - `src`, `dst` must point to `*src_size` / `dst_capacity` bytes.
+    pub fn zxc_compress_block_destsize(
+        cctx: *mut zxc_cctx,
+        src: *const c_void,
+        src_size: *mut usize,
+        dst: *mut c_void,
+        dst_capacity: usize,
+    ) -> i64;
+
     /// Decompresses a single block produced by [`zxc_compress_block`], with
     /// the parameters in force on `dctx` (checksum, dictionary).
     ///

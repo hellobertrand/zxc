@@ -659,7 +659,7 @@ mod tests {
             checksum: true,
             seekable: true,
             dict: Some(dict.clone()),
-            dict_huf: None,
+            ..Default::default()
         };
         let archive = compress_with_options(&payload, &opts).expect("compression failed");
 

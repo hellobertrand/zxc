@@ -1984,6 +1984,48 @@ async function main() {
   }
 
   {
+    console.log("\n-- favorDecodeSpeed / favorEncodeSpeed --");
+    const { default: createZXC } = await import("./zxc_wasm.js");
+    const zxc = await createZXC({}, ZXCModule);
+    const payload = new TextEncoder().encode(
+      "repetitive payload for speed bias testing 1234567890 ".repeat(320),
+    );
+    const c1 = zxc.compress(payload, {
+      level: 3,
+      favorDecodeSpeed: zxc.favorDecodeSpeedDefault,
+    });
+    assert(
+      arraysEqual(zxc.decompress(c1), payload),
+      "favorDecodeSpeed round-trip",
+    );
+
+    const c2 = zxc.compress(payload, {
+      level: 3,
+      favorEncodeSpeed: true,
+    });
+    assert(
+      arraysEqual(zxc.decompress(c2), payload),
+      "favorEncodeSpeed round-trip",
+    );
+
+    let bothFailed = false;
+    try {
+      zxc.compress(payload, { favorDecodeSpeed: 25, favorEncodeSpeed: true });
+    } catch (_) {
+      bothFailed = true;
+    }
+    assert(bothFailed, "favorDecodeSpeed and favorEncodeSpeed are exclusive");
+
+    let badBudgetFailed = false;
+    try {
+      zxc.compress(payload, { favorDecodeSpeed: zxc.favorDecodeSpeedMax + 1 });
+    } catch (_) {
+      badBudgetFailed = true;
+    }
+    assert(badBudgetFailed, "favorDecodeSpeed > max is rejected");
+  }
+
+  {
     console.log("\n-- Package metadata --");
     const { execSync } = await import("node:child_process");
     const out = execSync("npm pack --dry-run --json --ignore-scripts=false", {

@@ -18,6 +18,8 @@ const LEVEL_BALANCED = native.LEVEL_BALANCED;
 const LEVEL_COMPACT = native.LEVEL_COMPACT;
 const LEVEL_DENSITY = native.LEVEL_DENSITY;
 const LEVEL_ULTRA = native.LEVEL_ULTRA;
+const FAVOR_DECODE_SPEED_DEFAULT = native.FAVOR_DECODE_SPEED_DEFAULT;
+const FAVOR_DECODE_SPEED_MAX = native.FAVOR_DECODE_SPEED_MAX;
 
 // Re-export error constants
 const ERROR_MEMORY = native.ERROR_MEMORY;
@@ -355,9 +357,20 @@ function compress(data, options = {}) {
   const level = options.level ?? LEVEL_DEFAULT;
   const checksum = options.checksum ?? false;
   const seekable = options.seekable ?? false;
+  const favorDecodeSpeed = options.favorDecodeSpeed;
+  const favorEncodeSpeed = options.favorEncodeSpeed;
   const { dict, dictHuf } = _splitDictOption(options);
 
-  return native.compress(data, level, checksum, seekable, dict, dictHuf);
+  return native.compress(
+    data,
+    level,
+    checksum,
+    seekable,
+    dict,
+    dictHuf,
+    favorDecodeSpeed,
+    favorEncodeSpeed,
+  );
 }
 
 /**
@@ -786,6 +799,8 @@ module.exports = {
   LEVEL_COMPACT,
   LEVEL_DENSITY,
   LEVEL_ULTRA,
+  FAVOR_DECODE_SPEED_DEFAULT,
+  FAVOR_DECODE_SPEED_MAX,
 
   // Error handling
   errorName,

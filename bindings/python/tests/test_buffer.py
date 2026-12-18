@@ -125,3 +125,26 @@ def test_concatenated_archives():
     joined = zxc.compress(a) + zxc.compress(b, checksum=True)
     assert zxc.get_decompressed_size(joined) == len(a) + len(b)
     assert zxc.decompress(joined, len(a) + len(b)) == a + b
+
+
+def test_favor_speed_options():
+    data = b"repetitive payload for speed bias testing 1234567890 " * 320
+
+    c1 = zxc.compress(data, level=zxc.LEVEL_DEFAULT, favor_decode_speed=zxc.FAVOR_DECODE_SPEED_DEFAULT)
+    assert zxc.decompress(c1) == data
+
+    c2 = zxc.compress(data, level=zxc.LEVEL_DEFAULT, favor_encode_speed=True)
+    assert zxc.decompress(c2) == data
+
+    with pytest.raises(RuntimeError):
+        zxc.compress(data, favor_decode_speed=25, favor_encode_speed=True)
+
+    with pytest.raises(RuntimeError):
+        zxc.compress(data, favor_decode_speed=zxc.FAVOR_DECODE_SPEED_MAX + 1)
+
+    with zxc.Cctx(level=zxc.LEVEL_DEFAULT, favor_decode_speed=25) as cctx:
+        assert zxc.decompress(cctx.compress(data)) == data
+
+    with zxc.CStream(level=zxc.LEVEL_DEFAULT, favor_encode_speed=True) as cs:
+        out = cs.compress(data) + cs.end()
+        assert zxc.decompress(out) == data

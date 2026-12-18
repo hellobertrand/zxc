@@ -186,4 +186,59 @@ describe("Cctx / Dctx", () => {
     dctx.close();
     expect(() => dctx.decompress(archive)).toThrow();
   });
+
+  test("favorDecodeSpeed and favorEncodeSpeed options", () => {
+    const payload = Buffer.from(
+      "repetitive payload for speed bias testing 1234567890 ".repeat(320),
+    );
+
+    const c1 = zxc.compress(payload, {
+      level: zxc.LEVEL_DEFAULT,
+      favorDecodeSpeed: zxc.FAVOR_DECODE_SPEED_DEFAULT,
+    });
+    expect(zxc.decompress(c1).equals(payload)).toBe(true);
+
+    const c2 = zxc.compress(payload, {
+      level: zxc.LEVEL_DEFAULT,
+      favorEncodeSpeed: true,
+    });
+    expect(zxc.decompress(c2).equals(payload)).toBe(true);
+
+    // Mutually exclusive and out-of-range values fail with ERROR_BAD_PARAM.
+    const code = (fn) => {
+      try {
+        fn();
+      } catch (e) {
+        return e.code;
+      }
+      return undefined;
+    };
+    expect(
+      code(() =>
+        zxc.compress(payload, { favorDecodeSpeed: 25, favorEncodeSpeed: true }),
+      ),
+    ).toBe(zxc.ERROR_BAD_PARAM);
+    expect(
+      code(() =>
+        zxc.compress(payload, {
+          favorDecodeSpeed: zxc.FAVOR_DECODE_SPEED_MAX + 1,
+        }),
+      ),
+    ).toBe(zxc.ERROR_BAD_PARAM);
+
+    const cctx = new zxc.Cctx({
+      level: zxc.LEVEL_DEFAULT,
+      favorDecodeSpeed: 25,
+    });
+    expect(zxc.decompress(cctx.compress(payload)).equals(payload)).toBe(true);
+    cctx.close();
+
+    const cs = new zxc.CStream({
+      level: zxc.LEVEL_DEFAULT,
+      favorEncodeSpeed: true,
+    });
+    const streamed = Buffer.concat([cs.compress(payload), cs.end()]);
+    cs.close();
+    expect(zxc.decompress(streamed).equals(payload)).toBe(true);
+  });
 });

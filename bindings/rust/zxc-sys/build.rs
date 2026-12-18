@@ -167,14 +167,20 @@ fn main() {
     let include_dir = manifest_dir.join("zxc/include");
 
     // Fallback for local development if symlinks are broken or missing
-    let (src_lib, include_dir) = if src_lib.exists() && include_dir.exists() {
+    let (src_lib, include_dir) = if src_lib.is_dir() && include_dir.is_dir() {
         (src_lib, include_dir)
     } else {
-        // Try direct path from workspace root
+        // Try direct path from workspace root. Strip Windows verbatim \\?\
+        // prefix returned by canonicalize(), which MSVC cl.exe rejects.
         let zxc_root = manifest_dir
             .join("../../..")
             .canonicalize()
             .expect("Failed to find ZXC root directory");
+        #[cfg(windows)]
+        let zxc_root = {
+            let s = zxc_root.to_string_lossy();
+            PathBuf::from(s.strip_prefix(r"\\?\").unwrap_or(&s))
+        };
         (zxc_root.join("src/lib"), zxc_root.join("include"))
     };
 

@@ -24,6 +24,8 @@ pub use zxc_sys::{
     ZXC_ERROR_NULL_INPUT,
     ZXC_ERROR_OVERFLOW,
     ZXC_ERROR_SRC_TOO_SMALL,
+    ZXC_FAVOR_DECODE_SPEED_DEFAULT,
+    ZXC_FAVOR_DECODE_SPEED_MAX,
     ZXC_LEVEL_BALANCED,
     ZXC_LEVEL_COMPACT,
     ZXC_LEVEL_DEFAULT,
@@ -126,6 +128,20 @@ pub struct CompressOptions {
     /// [`dict_huf`]. Becomes part of the archive's dictionary binding: the
     /// decoder must be given the same (dict, table) pair.
     pub dict_huf: Option<Vec<u8>>,
+
+    /// Favor decode speed over size at levels 3 to 7 (default: `0`, off).
+    ///
+    /// When non-zero, gives the allowed block growth budget in percent
+    /// (`1..=ZXC_FAVOR_DECODE_SPEED_MAX`; [`ZXC_FAVOR_DECODE_SPEED_DEFAULT`] is
+    /// the knee). Exclusive with `favor_encode_speed`: setting both returns
+    /// [`Error::BadParam`].
+    pub favor_decode_speed: u8,
+
+    /// Favor encode speed over size at levels 3 to 7 (default: `false`).
+    ///
+    /// Exclusive with `favor_decode_speed`: setting both returns
+    /// [`Error::BadParam`].
+    pub favor_encode_speed: bool,
 }
 
 impl Default for CompressOptions {
@@ -136,6 +152,8 @@ impl Default for CompressOptions {
             seekable: false,
             dict: None,
             dict_huf: None,
+            favor_decode_speed: 0,
+            favor_encode_speed: false,
         }
     }
 }
@@ -184,6 +202,19 @@ impl CompressOptions {
     pub fn with_dictionary(mut self, dictionary: &Dictionary) -> Self {
         self.dict = Some(dictionary.content().to_vec());
         self.dict_huf = Some(dictionary.huf().to_vec());
+        self
+    }
+
+    /// Favor decode speed over size at levels 3 to 7 with a block growth
+    /// budget in percent (`1..=ZXC_FAVOR_DECODE_SPEED_MAX`, `0` disables).
+    pub fn with_favor_decode_speed(mut self, budget: u8) -> Self {
+        self.favor_decode_speed = budget;
+        self
+    }
+
+    /// Favor encode speed over size at levels 3 to 7.
+    pub fn with_favor_encode_speed(mut self) -> Self {
+        self.favor_encode_speed = true;
         self
     }
 }
@@ -307,7 +338,7 @@ pub(crate) fn dict_ptr(slice: &[u8]) -> *const std::ffi::c_void {
     }
 }
 
-pub use ctx::{Cctx, Dctx, compress_block_bound, decompress_block_bound};
+pub use ctx::{Cctx, Dctx, compress_block_bound, decompress_block_bound, estimate_cctx_memory};
 pub use error::{Error, Result};
 pub use file::{
     StreamCompressOptions, StreamDecompressOptions, StreamError, StreamResult, compress_file,
