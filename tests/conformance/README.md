@@ -85,8 +85,8 @@ compression level, only the block type and the encodings it selects:
 All four literal encodings (`enc_lit` 0 to 3) and both token encodings
 (`enc_tok` 0 and 2) are exercised.
 
-35 invalid vectors, covering every row of the error table in `FORMAT.md` §11.1,
-each a well-formed archive with exactly one field corrupted (except the six
+40 invalid vectors, covering every row of the error table in `FORMAT.md` §11.1,
+each a well-formed archive with exactly one defect (except the six
 malformed-preamble cases, which never reach version-dependent parsing).
 
 `valid_cases.h` is the source of truth for what each vector is and why; keep it
