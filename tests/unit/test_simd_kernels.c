@@ -6,17 +6,25 @@
  */
 
 /* Each vector kernel against a scalar definition of its result. The kernels
- * are static: the codec sources are compiled into this file, with its flags. */
+ * are static: the codec sources are compiled into this file, once per ISA tier
+ * (KT_TIER_*), with that tier's flags and symbol suffix. Its entry point is
+ * kt_run<suffix>(), called by test_simd_kernels_main.c. */
 
 // MAP_ANONYMOUS: glibc before 2.39 hides it under strict _POSIX_C_SOURCE.
 #if defined(__linux__) && !defined(_DEFAULT_SOURCE)
 #define _DEFAULT_SOURCE
 #endif
 
-#if defined(__GNUC__) || defined(__clang__)
-
-#define ZXC_FUNCTION_SUFFIX _kt
-#define ZXC_PRIMARY__kt 1
+#if defined(KT_TIER_AVX512)
+#define ZXC_FUNCTION_SUFFIX _kt_avx512
+#define ZXC_PRIMARY__kt_avx512 1
+#elif defined(KT_TIER_AVX2)
+#define ZXC_FUNCTION_SUFFIX _kt_avx2
+#define ZXC_PRIMARY__kt_avx2 1
+#else
+#define ZXC_FUNCTION_SUFFIX _kt_base
+#define ZXC_PRIMARY__kt_base 1
+#endif
 /* Every rename must precede the first inclusion of zxc_internal.h. */
 #define ZXC_CAT_IMPL(x, y) x##y
 #define ZXC_CAT(x, y) ZXC_CAT_IMPL(x, y)
@@ -28,9 +36,10 @@
 #define zxc_huf_decode_section ZXC_CAT(zxc_huf_decode_section, ZXC_FUNCTION_SUFFIX)
 #define zxc_huf_decode_section_dict ZXC_CAT(zxc_huf_decode_section_dict, ZXC_FUNCTION_SUFFIX)
 #define zxc_huf_pack_lengths ZXC_CAT(zxc_huf_pack_lengths, ZXC_FUNCTION_SUFFIX)
-#define zxc_huf_nudge_code_lengths zxc_huf_nudge_code_lengths_kt
-#define zxc_huf_nudge_cost zxc_huf_nudge_cost_kt
-#define zxc_huf_dict_tree_build zxc_huf_dict_tree_build_kt
+#define zxc_huf_nudge_code_lengths ZXC_CAT(zxc_huf_nudge_code_lengths, ZXC_FUNCTION_SUFFIX)
+#define zxc_huf_nudge_cost ZXC_CAT(zxc_huf_nudge_cost, ZXC_FUNCTION_SUFFIX)
+#define zxc_huf_dict_tree_build ZXC_CAT(zxc_huf_dict_tree_build, ZXC_FUNCTION_SUFFIX)
+#define kt_run ZXC_CAT(kt_run, ZXC_FUNCTION_SUFFIX)
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -42,39 +51,6 @@
 #include <sys/mman.h>
 #include <unistd.h>
 #define KT_HAVE_GUARD 1
-#endif
-
-#if defined(__x86_64__) && defined(__AVX2__)
-#include <cpuid.h>
-#define KT_SKIP 77
-
-/* The CPU must have every extension of the tier's flags, with the bits the
- * dispatcher checks. Built without them: it runs before the CPU is known. */
-__attribute__((noinline, target("no-avx,no-bmi,no-bmi2,no-lzcnt"))) static int kt_cpu_has_tier(
-    void) {
-    unsigned int a, b, c, d;
-    if (__get_cpuid_max(0, NULL) < 7) return 0;
-    __cpuid_count(1, 0, a, b, c, d);
-    if (!(c & (1U << 27))) return 0; /* OSXSAVE */
-    uint32_t lo, hi;
-    __asm__ volatile(".byte 0x0f, 0x01, 0xd0" : "=a"(lo), "=d"(hi) : "c"(0)); /* XGETBV */
-    if ((lo & 0x6) != 0x6) return 0;                                          /* XMM, YMM */
-    __cpuid_count(7, 0, a, b, c, d);
-    const unsigned int ebx7 = b;
-    const unsigned int ecx7 = c;
-    if (!(ebx7 & (1U << 3)) || !(ebx7 & (1U << 5)) || !(ebx7 & (1U << 8))) return 0;
-    __cpuid_count(0x80000001U, 0, a, b, c, d);
-    if (!(c & (1U << 5))) return 0; /* LZCNT */
-#if defined(__AVX512F__)
-    if ((lo & 0xE0) != 0xE0) return 0; /* opmask, ZMM */
-    if (!(ebx7 & (1U << 16)) || !(ebx7 & (1U << 30)) || !(ebx7 & (1U << 31)) ||
-        !(ecx7 & (1U << 1)) || !(ecx7 & (1U << 6)))
-        return 0; /* F, BW, VL, VBMI, VBMI2 */
-#else
-    (void)ecx7;
-#endif
-    return 1;
-}
 #endif
 
 static uint64_t g_rng = 0x9E3779B97F4A7C15ULL;
@@ -396,9 +372,9 @@ static void test_dp_update(void) {
         const kt_buf_t dp = kt_alloc(cells * sizeof(uint32_t), 0);
         const kt_buf_t pl = kt_alloc(cells * sizeof(uint16_t), 0);
         const kt_buf_t po = kt_alloc(cells * sizeof(uint16_t), 0);
-        uint32_t rdp[N];
-        uint16_t rpl[N];
-        uint16_t rpo[N];
+        uint32_t rdp[N] = {0};
+        uint16_t rpl[N] = {0};
+        uint16_t rpo[N] = {0};
         for (size_t i = 0; i < cells; i++) {
             const uint32_t r = kt_rand() % 8;
             rdp[i] = r == 0 ? 0 : r == 1 ? UINT32_MAX : r == 2 ? nxt : nxt - 4 + kt_rand() % 8;
@@ -466,13 +442,8 @@ static void test_long_matches(void) {
     if (!ok) g_failures++;
 }
 
-int main(void) {
-#if defined(KT_SKIP)
-    if (!kt_cpu_has_tier()) {
-        printf("SIMD kernels: this CPU lacks the tier, skipped.\n");
-        return KT_SKIP;
-    }
-#endif
+int kt_run(void);
+int kt_run(void) {
 #if defined(ZXC_USE_AVX512)
     const char* const tier = "AVX-512";
 #elif defined(ZXC_USE_AVX2)
@@ -486,7 +457,6 @@ int main(void) {
 #else
     const char* const tier = "scalar";
 #endif
-    setvbuf(stdout, NULL, _IONBF, 0);
     printf("=== SIMD kernels against their scalar definition (%s) ===\n", tier);
     test_wild_copies();
     test_overlap_copies();
@@ -505,14 +475,3 @@ int main(void) {
     printf("ALL SIMD KERNEL TESTS PASSED (%s).\n", tier);
     return 0;
 }
-
-#else /* not a GNU-compatible compiler */
-
-#include <stdio.h>
-
-int main(void) {
-    printf("SIMD kernels: needs a GNU-compatible compiler, skipped.\n");
-    return 77;
-}
-
-#endif
