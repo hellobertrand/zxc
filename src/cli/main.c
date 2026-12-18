@@ -254,8 +254,9 @@ static void* g_dict_huf = NULL;
 /* Builds a compression context from the command line. ZXC_OK and *out set, or
  * the refusing setter's error with *out NULL. */
 static int cli_cctx(zxc_cctx** out, int threads, int level, size_t block_size, int checksum,
-                    int seekable, int decode_speed_budget, const void* dict, size_t dict_size,
-                    const void* dict_huf, zxc_progress_callback_t cb, void* user_data) {
+                    int seekable, int decode_speed_budget, int encode_speed, const void* dict,
+                    size_t dict_size, const void* dict_huf, zxc_progress_callback_t cb,
+                    void* user_data) {
     *out = NULL;
     zxc_cctx* const c = zxc_create_cctx();
     if (!c) return ZXC_ERROR_MEMORY;
@@ -265,6 +266,7 @@ static int cli_cctx(zxc_cctx** out, int threads, int level, size_t block_size, i
     if (rc == ZXC_OK) rc = zxc_cctx_set_param(c, ZXC_C_CHECKSUM, checksum != 0);
     if (rc == ZXC_OK) rc = zxc_cctx_set_param(c, ZXC_C_SEEKABLE, seekable != 0);
     if (rc == ZXC_OK) rc = zxc_cctx_set_param(c, ZXC_C_FAVOR_DECODE_SPEED, decode_speed_budget);
+    if (rc == ZXC_OK) rc = zxc_cctx_set_param(c, ZXC_C_FAVOR_ENCODE_SPEED, encode_speed);
     if (rc == ZXC_OK) rc = zxc_cctx_set_dict(c, dict, dict_size, dict_huf);
     if (rc == ZXC_OK) rc = zxc_cctx_set_progress(c, cb, user_data);
     if (rc != ZXC_OK) {
@@ -296,10 +298,17 @@ static int cli_dctx(zxc_dctx** out, int threads, int checksum, const void* dict,
 static int g_preserve = 1;
 // -r: entries go by name in the directory walked
 static int g_walking = 0;
+#ifdef _WIN32
+static const zxc_walk_id_t* g_walk_expect = NULL;  // The entry the walk is processing
+#endif
+// -r; on POSIX operands are opened by the name given, so the open refuses a link
+static int g_recursive = 0;
 // --favor-decode-speed[=PCT]: ZXC_C_FAVOR_DECODE_SPEED, the budget being PCT or
 // ZXC_FAVOR_DECODE_SPEED_DEFAULT
 static int g_favor_decode_speed = 0;
 static int g_split_budget_pct = 0;
+// --favor-encode-speed: ZXC_C_FAVOR_ENCODE_SPEED
+static int g_encode_speed = 0;
 
 // argv in the order typed; getopt_long reorders the live one. NULL: not kept.
 static char** g_args_given = NULL;
@@ -337,6 +346,7 @@ enum {
     OPT_NO_PRESERVE,
     OPT_RM,
     OPT_FAVOR_DECODE_SPEED,
+    OPT_FAVOR_ENCODE_SPEED,
     OPT_COLOR
 };
 
@@ -429,59 +439,108 @@ static int process_directory(const char* dir_path, zxc_mode_t mode, int num_thre
                              int json_output, int seekable, const void* dict, size_t dict_size) {
     int overall_ret = 0;
 #ifdef _WIN32
-    char* const search_path = zxc_path_join(dir_path, "*");
-    if (!search_path) {
-        zxc_log("Error: cannot allocate memory for path in directory '%s'\n", dir_path);
+    // Entries go by path through this name. Held without FILE_SHARE_DELETE, it cannot be
+    // renamed away and replaced by a junction; the caller's link check came from a listing.
+    const zxc_walk_id_t* const expect = g_walk_expect;
+    const HANDLE held =
+        CreateFileA(dir_path, FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                    OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    BY_HANDLE_FILE_INFORMATION self;
+    if (held == INVALID_HANDLE_VALUE || !GetFileInformationByHandle(held, &self)) {
+        zxc_log("Error: cannot open directory '%s' (error %lu)\n", dir_path,
+                (unsigned long)GetLastError());
+        if (held != INVALID_HANDLE_VALUE) CloseHandle(held);
+        return 1;
+    }
+    if (zxc_is_link(dir_path)) {  // the caller saw a directory
+        zxc_log("Error: '%s' became a link during the walk\n", dir_path);
+        CloseHandle(held);
+        return 1;
+    }
+    // The parent may have become a junction since: what was opened must be what it listed
+    if (expect && !zxc_handle_is(held, expect)) {
+        zxc_log("Error: '%s' is no longer in the directory walked\n", dir_path);
+        CloseHandle(held);
         return 1;
     }
 
-    WIN32_FIND_DATAA find_data;
-    HANDLE hFind = FindFirstFileA(search_path, &find_data);
-    free(search_path);
-
-    if (hFind == INVALID_HANDLE_VALUE) {
-        zxc_log("Error: cannot open directory '%s'\n", dir_path);
+    // Listed through the handle, not the name: names and file IDs of this very directory
+    const DWORD list_size = 64 * 1024;
+    FILE_ID_BOTH_DIR_INFO* const list = malloc(list_size);
+    if (!list) {
+        zxc_log("Error: cannot allocate memory for directory '%s'\n", dir_path);
+        CloseHandle(held);
         return 1;
     }
 
-    do {
-        if (strcmp(find_data.cFileName, ".") == 0 || strcmp(find_data.cFileName, "..") == 0) {
-            continue;
+    int turned_link = 0;
+    FILE_INFO_BY_HANDLE_CLASS cls = FileIdBothDirectoryRestartInfo;
+    while (!turned_link && GetFileInformationByHandleEx(held, cls, list, list_size)) {
+        cls = FileIdBothDirectoryInfo;
+        for (const FILE_ID_BOTH_DIR_INFO* e = list;;
+             e = (const FILE_ID_BOTH_DIR_INFO*)((const char*)e + e->NextEntryOffset)) {
+            char name[1024];
+            const int n = WideCharToMultiByte(CP_ACP, 0, e->FileName,
+                                              (int)(e->FileNameLength / sizeof(WCHAR)), name,
+                                              (int)sizeof(name) - 1, NULL, NULL);
+            name[n > 0 ? n : 0] = '\0';
+            if (n <= 0) {
+                zxc_log("Error: cannot read a name in directory '%s'\n", dir_path);
+                overall_ret = 1;
+            } else if (strcmp(name, ".") != 0 && strcmp(name, "..") != 0) {
+                // Emptied, a held directory can still become a junction in place.
+                if (zxc_is_link(dir_path)) {
+                    zxc_log("Error: '%s' became a link during the walk\n", dir_path);
+                    turned_link = 1;
+                    break;
+                }
+                char* const full_path = zxc_path_join(dir_path, name);
+                // The entry, as listed here: what its name opens must be this file
+                const zxc_walk_id_t id = {self.dwVolumeSerialNumber,
+                                          (unsigned long long)e->FileId.QuadPart};
+                g_walk_expect = &id;
+                if (!full_path) {
+                    zxc_log("Error: cannot allocate memory for path in directory '%s'\n", dir_path);
+                    overall_ret = 1;
+                } else if ((e->FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
+                           (e->EaSize == IO_REPARSE_TAG_SYMLINK ||
+                            e->EaSize == IO_REPARSE_TAG_MOUNT_POINT)) {
+                    // Links stay out of the walk; other reparse points (OneDrive
+                    // placeholders) are files. EaSize holds the reparse tag here.
+                    zxc_log("Warning: '%s' is a link, ignored\n", full_path);
+                } else if (e->FileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+                    overall_ret |= process_directory(full_path, mode, num_threads, keep_input,
+                                                     force, to_stdout, checksum, level, block_size,
+                                                     json_output, seekable, dict, dict_size);
+                } else if (zxc_walk_takes(mode, full_path)) {
+                    overall_ret |= process_single_file(
+                        full_path, NULL, mode, num_threads, keep_input, force, to_stdout, checksum,
+                        level, block_size, json_output, seekable, dict, dict_size);
+                }
+                g_walk_expect = NULL;
+                free(full_path);
+            }
+            if (e->NextEntryOffset == 0) break;
         }
-
-        char* const full_path = zxc_path_join(dir_path, find_data.cFileName);
-        if (!full_path) {
-            zxc_log("Error: cannot allocate memory for path in directory '%s'\n", dir_path);
-            overall_ret = 1;
-            continue;
-        }
-
-        // Links stay out of the walk; other reparse points
-        // (OneDrive placeholders) are files.
-        if ((find_data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
-            (find_data.dwReserved0 == IO_REPARSE_TAG_SYMLINK ||
-             find_data.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT)) {
-            zxc_log("Warning: '%s' is a link, ignored\n", full_path);
-        } else if (find_data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-            overall_ret |= process_directory(full_path, mode, num_threads, keep_input, force,
-                                             to_stdout, checksum, level, block_size, json_output,
-                                             seekable, dict, dict_size);
-        } else if (zxc_walk_takes(mode, full_path)) {
-            overall_ret |= process_single_file(full_path, NULL, mode, num_threads, keep_input,
-                                               force, to_stdout, checksum, level, block_size,
-                                               json_output, seekable, dict, dict_size);
-        }
-        free(full_path);
-    } while (FindNextFileA(hFind, &find_data) != 0);
+    }
     const DWORD walk_err = GetLastError();
-    if (walk_err != ERROR_NO_MORE_FILES) {
+    if (turned_link) {
+        overall_ret = 1;
+    } else if (walk_err != ERROR_NO_MORE_FILES) {
         zxc_log("Error: cannot read directory '%s' (error %lu)\n", dir_path,
                 (unsigned long)walk_err);
         overall_ret = 1;
     }
 
-    FindClose(hFind);
+    free(list);
+    CloseHandle(held);
 #else
+    // Levels are entered by name, so the kernel's PATH_MAX no longer bounds the
+    // recursion: stop where the path buffers of process_single_file do.
+    if (strlen(dir_path) >= 4096) {
+        zxc_log("Error: cannot open directory '%s': %s\n", dir_path, strerror(ENAMETOOLONG));
+        return 1;
+    }
     const int nested = g_walking;
     const int back = open(".", O_RDONLY | O_DIRECTORY);
     const int fd =
@@ -579,6 +638,9 @@ static void print_help(const char* app) {
         "  --favor-decode-speed [PCT]\n"
         "                    Favor decode speed over size (levels 3-7); PCT = how much\n"
         "                    a block may grow for it, 1-100 {25}\n"
+        "  --favor-encode-speed\n"
+        "                    Favor compression speed over size (levels 3-7);\n"
+        "                    not with --favor-decode-speed\n"
         "  -o, --output FILE Write output to FILE (else derived from input;\n"
         "                    for --train: ./dictionary_<dict_id>.zxd, or a directory)\n"
         "  -k, --keep        Keep input file {default}\n"
@@ -756,6 +818,12 @@ static void zxc_test_json_cannot_open(const char* path) {
     printf(",\n  \"status\": \"failed\",\n  \"error\": \"cannot open file\"\n}\n");
 }
 
+/** @brief An input refused before any work: its -t --json record, then 1. */
+static int zxc_input_refused(const zxc_mode_t mode, const int json_output, const char* path) {
+    if (mode == MODE_INTEGRITY && json_output) zxc_test_json_cannot_open(path);
+    return 1;
+}
+
 // setvbuf only before the first I/O (C17 7.21.5.6); the buffer lives until exit.
 static void zxc_buffer_std_stream(FILE* f) {
     static char* bufs[2];
@@ -785,19 +853,41 @@ static int process_single_file(const char* in_path, const char* out_path_overrid
     if (in_path && strcmp(in_path, "-") != 0) {
         if (g_walking) {
             snprintf(resolved_in_path, sizeof(resolved_in_path), "%s", zxc_base_name(in_path));
+#ifndef _WIN32
+        } else if (g_recursive) {
+            // Not realpath(): it would follow a link swapped in since main() checked.
+            const int n = snprintf(resolved_in_path, sizeof(resolved_in_path), "%s", in_path);
+            if (n < 0 || (size_t)n >= sizeof(resolved_in_path)) {
+                zxc_log("Error: Input path too long\n");
+                return zxc_input_refused(mode, json_output, in_path);
+            }
+            // Before the open: opening a device can act on it (a watchdog starts).
+            struct stat st;
+            const int bad = lstat(in_path, &st) != 0 ? errno : !S_ISREG(st.st_mode) ? EISDIR : 0;
+            if (bad) {
+                zxc_log("Error: Invalid input file '%s': %s\n", in_path, strerror(bad));
+                return zxc_input_refused(mode, json_output, in_path);
+            }
+#endif
         } else if (zxc_validate_input_path(in_path, resolved_in_path, sizeof(resolved_in_path)) !=
                    0) {
             zxc_log("Error: Invalid input file '%s': %s\n", in_path, strerror(errno));
-            if (mode == MODE_INTEGRITY && json_output) zxc_test_json_cannot_open(in_path);
-            return 1;
+            return zxc_input_refused(mode, json_output, in_path);
         }
 
         f_in = zxc_open_input(resolved_in_path);
         if (!f_in) {
             zxc_log("Error: cannot open input %s: %s\n", in_path, strerror(errno));
-            if (mode == MODE_INTEGRITY && json_output) zxc_test_json_cannot_open(in_path);
-            return 1;
+            return zxc_input_refused(mode, json_output, in_path);
         }
+#ifdef _WIN32
+        // The name was checked, not what it led to: a junction made since leads elsewhere
+        if (g_walk_expect && !zxc_handle_is((HANDLE)_get_osfhandle(_fileno(f_in)), g_walk_expect)) {
+            zxc_log("Error: '%s' is no longer in the directory walked\n", in_path);
+            fclose(f_in);
+            return zxc_input_refused(mode, json_output, in_path);
+        }
+#endif
         use_stdin = 0;
     } else {
         use_stdin = 1;
@@ -862,10 +952,14 @@ static int process_single_file(const char* in_path, const char* out_path_overrid
             return 1;
         }
 
+        // Opened by the name given: the resolved one would walk its directories
+        // again, past a working directory that pins them.
+        const char* const out_name = g_walking ? resolved_out_path : out_path;
+
         // Safety check on resolved paths: opening the output with O_TRUNC would
         // destroy the input if both names refer to the same file
         if (!use_stdin && (strcmp(resolved_in_path, resolved_out_path) == 0 ||
-                           zxc_is_input_file(f_in, resolved_out_path))) {
+                           zxc_is_input_file(f_in, out_name))) {
             zxc_log("Error: Input and output files are identical for '%s'.\n", in_path);
             fclose(f_in);
             return 1;
@@ -873,7 +967,8 @@ static int process_single_file(const char* in_path, const char* out_path_overrid
 
         if (g_preserve && !use_stdin) zxc_get_file_attrs(f_in, &in_attrs);
         // Private while written if the input's mode is restored at the end
-        if (zxc_output_open(&output, resolved_out_path, force, in_attrs.valid) != 0) {
+        if (zxc_output_open(&output, out_name, out_path_override != NULL, force, in_attrs.valid) !=
+            0) {
             if (errno == EEXIST && !force)
                 zxc_log("Error: output exists. Use -f to overwrite '%s'.\n", out_path);
             else
@@ -923,9 +1018,14 @@ static int process_single_file(const char* in_path, const char* out_path_overrid
                              !zxc_starts_like_archive(f_in, !use_stdin);
 
     // The frame walks seek once per frame: on f_in each would refill its 1 MB buffer.
-    FILE* const f_walk = (!use_stdin && mode != MODE_COMPRESS && !pass_through)
-                             ? zxc_open_input(resolved_in_path)
-                             : NULL;
+    FILE* f_walk = (!use_stdin && mode != MODE_COMPRESS && !pass_through)
+                       ? zxc_open_input(resolved_in_path)
+                       : NULL;
+    // The name may lead elsewhere since f_in was opened: only f_in answers for it.
+    if (f_walk && !zxc_same_file(f_walk, f_in)) {
+        fclose(f_walk);
+        f_walk = NULL;
+    }
     FILE* const f_meta = f_walk ? f_walk : f_in;
 
     if (!g_quiet && g_progress_mode != ZXC_PROGRESS_NEVER &&
@@ -969,6 +1069,8 @@ static int process_single_file(const char* in_path, const char* out_path_overrid
     if (g_verbose && seekable) zxc_log("Seekable: enabled\n");
     if (g_verbose && g_favor_decode_speed && mode == MODE_COMPRESS && level > ZXC_LEVEL_FAST)
         zxc_log("Priority: decode speed, budget %d%%\n", g_split_budget_pct);
+    if (g_verbose && g_encode_speed && mode == MODE_COMPRESS && level > ZXC_LEVEL_FAST)
+        zxc_log("Priority: encode speed\n");
 
     // Prepare progress context
     progress_ctx_t pctx = {.start_time = zxc_now(),
@@ -986,8 +1088,8 @@ static int process_single_file(const char* in_path, const char* out_path_overrid
     if (mode == MODE_COMPRESS) {
         zxc_cctx* cctx = NULL;
         bytes = cli_cctx(&cctx, num_threads, level, block_size, checksum_enabled, seekable,
-                         g_favor_decode_speed ? g_split_budget_pct : 0, dict, dict_size, g_dict_huf,
-                         progress_cb, &pctx);
+                         g_favor_decode_speed ? g_split_budget_pct : 0, g_encode_speed, dict,
+                         dict_size, g_dict_huf, progress_cb, &pctx);
         if (bytes == ZXC_OK) bytes = zxc_stream_compress(f_in, f_out, cctx);
         zxc_free_cctx(cctx);
     } else if (pass_through) {
@@ -1202,6 +1304,7 @@ int main(int argc, char** argv) {
         {"color", required_argument, 0, OPT_COLOR},
         {"no-preserve", no_argument, 0, OPT_NO_PRESERVE},
         {"favor-decode-speed", optional_argument, 0, OPT_FAVOR_DECODE_SPEED},
+        {"favor-encode-speed", no_argument, 0, OPT_FAVOR_ENCODE_SPEED},
         {"output", required_argument, 0, 'o'},
         {"dict", required_argument, 0, 'D'},
         {"compress", no_argument, 0, 'z'},
@@ -1229,7 +1332,6 @@ int main(int argc, char** argv) {
 
     int opt;
     int multiple_mode = 0;
-    int recursive_mode = 0;
     g_args_given = malloc(((size_t)argc + 1) * sizeof(*g_args_given));
     if (g_args_given != NULL) memcpy(g_args_given, argv, ((size_t)argc + 1) * sizeof(*argv));
     zxc_color_prescan(argc, argv, short_options, long_options);
@@ -1349,6 +1451,9 @@ int main(int argc, char** argv) {
                 g_split_budget_pct = (int)pct;
                 break;
             }
+            case OPT_FAVOR_ENCODE_SPEED:
+                g_encode_speed = 1;
+                break;
             case OPT_PROGRESS:
                 if (optarg != NULL && strcmp(optarg, "auto") == 0)
                     g_progress_mode = ZXC_PROGRESS_AUTO;
@@ -1372,7 +1477,7 @@ int main(int argc, char** argv) {
                 output_path = optarg;
                 break;
             case 'r':
-                recursive_mode = 1;
+                g_recursive = 1;
                 multiple_mode = 1;  // Recursive implies multiple mode for files processing
                 break;
             case 'B': {
@@ -1424,12 +1529,19 @@ int main(int argc, char** argv) {
     // The input stays unless --rm asks otherwise; -k wins over --rm
     if (!rm_input) keep_input = 1;
 
-    if (g_favor_decode_speed && level <= ZXC_LEVEL_FAST) {
+    if (g_favor_decode_speed && g_encode_speed &&
+        (mode == MODE_COMPRESS || mode == MODE_BENCHMARK)) {
+        zxc_err("Error: --favor-decode-speed and --favor-encode-speed exclude each other\n");
+        return 1;
+    }
+    if ((g_favor_decode_speed || g_encode_speed) && level <= ZXC_LEVEL_FAST) {
         if (mode == MODE_COMPRESS || mode == MODE_BENCHMARK)
-            zxc_log("Warning: --favor-decode-speed has no effect at levels 1 and 2\n");
+            zxc_log("Warning: --favor-%s-speed has no effect at levels 1 and 2\n",
+                    g_encode_speed ? "encode" : "decode");
         // Nothing applies at PAK levels: -j reports it off
         g_favor_decode_speed = 0;
         g_split_budget_pct = 0;
+        g_encode_speed = 0;
     }
 
     // -f only if no mode flag took over
@@ -1444,7 +1556,7 @@ int main(int argc, char** argv) {
             zxc_err("Error: invalid dictionary path '%s': %s\n", dict_path, strerror(errno));
             return 1;
         }
-        FILE* f_dict = fopen(resolved_dict, "rb");
+        FILE* f_dict = zxc_open_input(resolved_dict);
         if (!f_dict) {
             zxc_err("Error: cannot open dictionary '%s': %s\n", dict_path, strerror(errno));
             return 1;
@@ -1533,7 +1645,7 @@ int main(int argc, char** argv) {
                 zxc_err("Warning: invalid path '%s', skipping\n", argv[i]);
                 continue;
             }
-            FILE* sf = fopen(resolved, "rb");
+            FILE* sf = zxc_open_input(resolved);
             if (!sf) {
                 zxc_err("Warning: cannot open '%s', skipping\n", argv[i]);
                 continue;
@@ -1637,26 +1749,56 @@ int main(int argc, char** argv) {
          * computed before opening the file so it can name it.
          */
         const uint32_t trained_id = zxc_dict_read_id(zxd, (size_t)zxd_sz);
+        char dict_name[32];
+        snprintf(dict_name, sizeof(dict_name), "dictionary_%08x.zxd", trained_id);
         char final_path[4096];
+        int named = 0;  // final_path is the -o path itself
+        const char* open_path = final_path;
         if (!output_path) {
-            snprintf(final_path, sizeof(final_path), "dictionary_%08x.zxd", trained_id);
+            snprintf(final_path, sizeof(final_path), "%s", dict_name);
         } else {
             const size_t op_len = strlen(output_path);
-            const int is_dir_target =
-                zxc_is_directory(output_path) ||
-                (op_len > 0 && (output_path[op_len - 1] == '/' || output_path[op_len - 1] == '\\'));
-            if (is_dir_target) {
-                const int has_sep = op_len > 0 && (output_path[op_len - 1] == '/' ||
-                                                   output_path[op_len - 1] == '\\');
-                snprintf(final_path, sizeof(final_path), "%s%sdictionary_%08x.zxd", output_path,
-                         has_sep ? "" : "/", trained_id);
+            const int has_sep =
+                op_len > 0 && (output_path[op_len - 1] == '/' || output_path[op_len - 1] == '\\');
+            // A link is the output itself, as for -r: only a trailing separator names its target
+            if (has_sep || (zxc_is_directory(output_path) && !zxc_is_link(output_path))) {
+                const int n = snprintf(final_path, sizeof(final_path), "%s%s%s", output_path,
+                                       has_sep ? "" : "/", dict_name);
+                if (n < 0 || (size_t)n >= sizeof(final_path)) {
+                    zxc_err("Error: output path too long\n");
+                    free(zxd);
+                    free(dict);
+                    return 1;
+                }
+#ifndef _WIN32
+                if (!has_sep) {
+                    // chdir() then identity check: no read permission needed, no link followed
+                    struct stat seen, here;
+                    int err = 0;
+                    if (lstat(output_path, &seen) != 0 || chdir(output_path) != 0 ||
+                        stat(".", &here) != 0)
+                        err = errno;
+                    else if (!S_ISDIR(seen.st_mode) || here.st_dev != seen.st_dev ||
+                             here.st_ino != seen.st_ino)
+                        err = ELOOP;
+                    if (err) {
+                        zxc_err("Error: cannot open directory '%s': %s\n", output_path,
+                                strerror(err));
+                        free(zxd);
+                        free(dict);
+                        return 1;
+                    }
+                    open_path = dict_name;
+                }
+#endif
             } else {
                 snprintf(final_path, sizeof(final_path), "%s", output_path);
+                named = 1;
             }
         }
 
         zxc_output_t out;
-        if (zxc_output_open(&out, final_path, force, 0) != 0) {
+        if (zxc_output_open(&out, open_path, named, force, 0) != 0) {
             if (errno == EEXIST && !force)
                 zxc_err("Error: output exists. Use -f to overwrite '%s'.\n", final_path);
             else
@@ -1723,8 +1865,8 @@ int main(int argc, char** argv) {
         zxc_dctx* bench_dctx = NULL;
         FILE* f_in = NULL;
         int bench_rc = cli_cctx(&bench_cctx, num_threads, level, block_size, checksum, 0,
-                                g_favor_decode_speed ? g_split_budget_pct : 0, dict, dict_size,
-                                g_dict_huf, NULL, NULL);
+                                g_favor_decode_speed ? g_split_budget_pct : 0, g_encode_speed, dict,
+                                dict_size, g_dict_huf, NULL, NULL);
         if (bench_rc == ZXC_OK)
             bench_rc = cli_dctx(&bench_dctx, num_threads, checksum, dict, dict_size, g_dict_huf,
                                 NULL, NULL);
@@ -1733,7 +1875,7 @@ int main(int argc, char** argv) {
             goto bench_cleanup;
         }
 
-        f_in = fopen(resolved_path, "rb");
+        f_in = zxc_open_input(resolved_path);
         if (!f_in) {
             zxc_log("Error: Cannot open '%s': %s\n", in_path, strerror(errno));
             goto bench_cleanup;
@@ -1917,6 +2059,7 @@ int main(int argc, char** argv) {
                 "  \"checksum_enabled\": %s,\n"
                 "  \"favor_decode_speed\": %s,\n"
                 "  \"split_budget_pct\": %d,\n"
+                "  \"favor_encode_speed\": %s,\n"
                 "  \"compress_speed_mbps\": %.3f,\n"
                 "  \"decompress_speed_mbps\": %.3f,\n"
                 "  \"compress_time_seconds\": %.6f,\n"
@@ -1924,8 +2067,9 @@ int main(int argc, char** argv) {
                 "}\n",
                 in_size, (long long)c_sz, ratio, bench_seconds, compress_iters, decompress_iters,
                 num_threads, level, checksum ? "true" : "false",
-                g_favor_decode_speed ? "true" : "false", g_split_budget_pct, compress_speed_mbps,
-                decompress_speed_mbps, best_compress, best_decompress);
+                g_favor_decode_speed ? "true" : "false", g_split_budget_pct,
+                g_encode_speed ? "true" : "false", compress_speed_mbps, decompress_speed_mbps,
+                best_compress, best_decompress);
         } else {
             printf(
                 "Compressed: %lld bytes (ratio %.3f)\n"
@@ -2029,16 +2173,16 @@ int main(int argc, char** argv) {
     const int num_files_to_process = (optind < argc) ? (argc - optind) : 1;
 
     g_test_json_array =
-        mode == MODE_INTEGRITY && json_output && (num_files_to_process > 1 || recursive_mode);
+        mode == MODE_INTEGRITY && json_output && (num_files_to_process > 1 || g_recursive);
     if (g_test_json_array) printf("[\n");
 
     for (int file_idx = 0; file_idx < num_files_to_process; file_idx++) {
         const char* current_arg = (optind < argc) ? argv[start_optind + file_idx] : NULL;
 
-        if (recursive_mode && current_arg && strcmp(current_arg, "-") != 0 &&
+        if (g_recursive && current_arg && strcmp(current_arg, "-") != 0 &&
             zxc_is_link(current_arg)) {
             zxc_log("Warning: '%s' is a link, ignored\n", current_arg);
-        } else if (recursive_mode && current_arg && strcmp(current_arg, "-") != 0 &&
+        } else if (g_recursive && current_arg && strcmp(current_arg, "-") != 0 &&
                    zxc_is_directory(current_arg)) {
             overall_ret |= process_directory(current_arg, mode, num_threads, keep_input, force,
                                              to_stdout, checksum, level, block_size, json_output,

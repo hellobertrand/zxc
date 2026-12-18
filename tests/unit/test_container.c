@@ -244,8 +244,8 @@ static void max_progress(const uint64_t done, const uint64_t total, const void* 
     if (done > *seen) *seen = done;
 }
 
-/* The FILE* decoder keeps its engine across a run of one geometry, restarts it
- * between runs: output, input position, progress and faults. */
+/* The FILE* decoder keeps its engine across frames, restarts it for larger blocks:
+ * output, input position, progress and faults. */
 int test_container_engine_reuse(void) {
     printf("=== TEST: Container - FILE* engine reused across frames ===\n");
     const size_t n = 3 * 4096 + 17, nbig = 300000, total = 5 * n + 2 * nbig;
@@ -324,6 +324,142 @@ int test_container_engine_reuse(void) {
     zxc_free_dctx(verify);
     free(b.p);
     free(src);
+    if (!ok) return 0;
+    printf("PASS\n\n");
+    return 1;
+}
+
+#if !defined(_WIN32)
+/* Progress comes once per job from an engine's writer thread: counts the jobs, and
+ * the writer threads that report, that is the engines started. */
+typedef struct {
+    int jobs;
+    int engines;
+} engine_use_t;
+
+static _Thread_local int writer_seen;
+
+static void count_engine_use(const uint64_t done, const uint64_t total, const void* user_data) {
+    (void)done;
+    (void)total;
+    engine_use_t* const use = (engine_use_t*)(uintptr_t)user_data;
+    use->jobs++;
+    if (!writer_seen) use->engines++;
+    writer_seen = 1;
+}
+
+/* Jobs and engines of a FILE* decode of @p arc; 0 unless it returned @p want. */
+static int engine_use(const uint8_t* arc, const size_t n, const int64_t want, engine_use_t* use) {
+    zxc_dctx* const po = zxc_create_dctx();
+    FILE* const fi = tmpfile();
+    int64_t r = -1;
+    use->jobs = use->engines = 0;
+    if (po && fi && zxc_dctx_set_param(po, ZXC_D_THREADS, 2) == ZXC_OK &&
+        zxc_dctx_set_param(po, ZXC_D_CHECKSUM, 1) == ZXC_OK &&
+        zxc_dctx_set_progress(po, count_engine_use, use) == ZXC_OK && fwrite(arc, 1, n, fi) == n &&
+        fseek(fi, 0, SEEK_SET) == 0)
+        r = zxc_stream_decompress(fi, NULL, po);
+    if (fi) fclose(fi);
+    zxc_free_dctx(po);
+    return r == want;
+}
+#endif
+
+/* The FILE* decoder restarts its engine for larger blocks only: frames that change
+ * the checksum flag or lower the block size share it, still travel in batches and
+ * are still held to their own header. */
+int test_container_engine_mixed_frames(void) {
+    printf("=== TEST: Container - FILE* engine shared by frames of mixed geometry ===\n");
+    enum { ROUNDS = 6, PER_ROUND = 3 };
+    const size_t n = 9 * 4096 + 17, nbig = 150000, rest = ROUNDS * PER_ROUND * n;
+    const size_t total = nbig + rest;
+    uint8_t* const src = test_malloc(total);
+    uint8_t* const rot = test_malloc(total);
+    cbuf_t a = {0}, b = {0}, tail = {0};
+    size_t sums_at = 0;
+    gen_lz_data(src, total);
+    memcpy(rot, src + nbig, rest);
+    memcpy(rot + rest, src, nbig);
+
+    // Large blocks first, then rounds of smaller ones with empty frames between: one
+    // engine. Large blocks last: one engine per block size. A job per frame either way.
+    const frame_cfg_t big = {.level = 2, .block_size = 65536, .checksum_enabled = 1};
+    const frame_cfg_t plain = {.level = 3, .block_size = 4096};
+    const frame_cfg_t sums = {.level = 3, .block_size = 4096, .checksum_enabled = 1};
+    const frame_cfg_t mid = {.level = 1, .block_size = 8192, .seekable = 1};
+    int ok = cb_frame(&a, src, nbig, &big);
+    const size_t big_len = a.n;
+    for (size_t i = 0, at = nbig; ok && i < ROUNDS; i++, at += PER_ROUND * n) {
+        if (i == 1) sums_at = tail.n + big_len;
+        ok = cb_frame(&tail, src + at, n, &sums) && cb_frame(&tail, NULL, 0, &plain) &&
+             cb_frame(&tail, src + at + n, n, &plain) && cb_frame(&tail, NULL, 0, &sums) &&
+             cb_frame(&tail, src + at + 2 * n, n, &mid);
+    }
+    ok = ok && cb_put(&a, tail.p, tail.n) && cb_put(&b, tail.p, tail.n) && cb_put(&b, a.p, big_len);
+
+    zxc_dctx* const verify = zxc_create_dctx();
+    ok = ok && verify && zxc_dctx_set_param(verify, ZXC_D_CHECKSUM, 1) == ZXC_OK;
+    for (int t = 1; ok && t <= 4; t += 3) {
+        ok = zxc_dctx_set_param(verify, ZXC_D_THREADS, t) == ZXC_OK &&
+             check("large blocks, then mixed frames", a.p, a.n, verify, (int64_t)total, src) &&
+             check("mixed frames, then large blocks", b.p, b.n, verify, (int64_t)total, rot);
+    }
+#if !defined(_WIN32)
+    if (ok) {
+        const int frames = 1 + ROUNDS * PER_ROUND;
+        engine_use_t ua = {0}, ub = {0};
+        ok = engine_use(a.p, a.n, (int64_t)total, &ua) && engine_use(b.p, b.n, (int64_t)total, &ub);
+        if (!ok || ua.engines != 1 || ub.engines != 3 || ua.jobs != frames || ub.jobs != frames) {
+            printf("  [FAIL] engines: %d and %d (want 1 and 3), jobs: %d and %d (want %d)\n",
+                   ua.engines, ub.engines, ua.jobs, ub.jobs, frames);
+            ok = 0;
+        }
+    }
+#endif
+
+    // Empty frames that change flag and block size every time.
+    if (ok) {
+        const frame_cfg_t wide = {.block_size = 2 << 20, .checksum_enabled = 1};
+        cbuf_t e = {0}, t = {0};
+        ok = cb_frame(&e, NULL, 0, &plain) && cb_frame(&e, NULL, 0, &wide);
+        for (int i = 0; ok && i < 1000; i++) ok = cb_put(&t, e.p, e.n);
+        ok = ok && check("empty frames of alternating geometry", t.p, t.n, verify, 0, NULL);
+        free(e.p);
+        free(t.p);
+    }
+
+    // A checksummed frame after a plain one, in the same engine: a stored block
+    // checksum off by a bit.
+    if (ok) {
+        cbuf_t t = {0};
+        zxc_block_header_t bh = {0};
+        const size_t block = sums_at + ZXC_FILE_HEADER_SIZE;
+        ok = cb_put(&t, a.p, a.n) &&
+             zxc_read_block_header(t.p + block, ZXC_BLOCK_HEADER_SIZE, &bh) == ZXC_OK;
+        if (ok) t.p[block + ZXC_BLOCK_HEADER_SIZE + bh.comp_size] ^= 0x01;
+        ok = ok && check("block checksum fault in a shared engine", t.p, t.n, verify,
+                         ZXC_ERROR_BAD_CHECKSUM, NULL);
+        free(t.p);
+    }
+    // A 5000-byte block under a header that says 4096, in an engine sized for more.
+    if (ok) {
+        const frame_cfg_t one = {.level = 3, .block_size = 8192};
+        cbuf_t t = {0};
+        ok = cb_frame(&t, src, nbig, &big);
+        const size_t at = t.n;
+        ok = ok && cb_frame(&t, src, 5000, &one) &&
+             zxc_write_file_header(t.p + at, ZXC_FILE_HEADER_SIZE, 4096, 0, 0, 0, 0) > 0;
+        ok = ok && check("oversized block in a shared engine", t.p, t.n, verify,
+                         ZXC_ERROR_BAD_BLOCK_SIZE, NULL);
+        free(t.p);
+    }
+
+    zxc_free_dctx(verify);
+    free(a.p);
+    free(b.p);
+    free(tail.p);
+    free(src);
+    free(rot);
     if (!ok) return 0;
     printf("PASS\n\n");
     return 1;
@@ -761,6 +897,104 @@ int test_container_seekable_inplace(void) {
     }
 
     free(m.p);
+    free(out);
+    free(src);
+    if (!ok) return 0;
+    printf("PASS\n\n");
+    return 1;
+}
+
+/* Decoders keep the buffers of the largest frame seen. A smaller frame after it
+ * stays bounded by its own block size, a frame without a dictionary does not use
+ * the one a previous frame left, and the block API gets its own geometry back. */
+int test_container_kept_buffers(void) {
+    printf("=== TEST: Container - buffers kept across frame geometries ===\n");
+    const size_t nbig = 150000, nsmall = 10000, total = nbig + 2 * nsmall;
+    static uint8_t zz[4096 + 1000];
+    uint8_t* const src = test_malloc(total);
+    uint8_t* const out = test_malloc(total + 4096);
+    gen_lz_data(src, total);
+    memset(zz, 'z', sizeof(zz));
+    const frame_cfg_t big = {.level = 3, .block_size = 65536};
+    const frame_cfg_t small = {.level = 3, .block_size = 4096};
+    cbuf_t b = {0};
+    int ok = cb_frame(&b, src, nsmall, &small) && cb_frame(&b, src + nsmall, nbig, &big) &&
+             cb_frame(&b, src + nsmall + nbig, nsmall, &small);
+    ok = ok && check("4 KB, 64 KB, 4 KB frames", b.p, b.n, NULL, (int64_t)total, src);
+
+    /* A frame declaring 4 KB whose block decodes to more, within the tail margin,
+     * after a 64 KB frame: decoded into the output or aside, it is still refused. */
+    if (ok) {
+        cbuf_t f = {0};
+        ok = cb_frame(&f, zz, sizeof(zz), &big);
+        const size_t at = f.n;
+        ok = ok && cb_frame(&f, zz, sizeof(zz), &big) &&
+             zxc_write_file_header(f.p + at, ZXC_FILE_HEADER_SIZE, 4096, 0, 0, 0, 0) ==
+                 ZXC_FILE_HEADER_SIZE;
+        ok = ok && check2("oversized block after a larger frame", f.p, f.n, NULL,
+                          ZXC_ERROR_BAD_BLOCK_SIZE, ZXC_ERROR_BAD_BLOCK_SIZE,
+                          ZXC_ERROR_BAD_BLOCK_SIZE, NULL);
+        const int64_t aside = ok ? push_decode(f.p, f.n, out, sizeof(zz) + 3000, NULL) : 0;
+        if (ok && aside != ZXC_ERROR_BAD_BLOCK_SIZE) {
+            printf("  [FAIL] oversized block decoded aside: %lld\n", (long long)aside);
+            ok = 0;
+        }
+        free(f.p);
+    }
+
+    /* The block API on a context a 4 KB frame was last used for. */
+    zxc_dctx* const d = zxc_create_dctx();
+    zxc_cctx* const c = zxc_create_cctx();
+    if (ok) {
+        const size_t cap = (size_t)zxc_compress_block_bound(65536);
+        uint8_t* const blk = test_malloc(cap);
+        const int64_t bl = c ? zxc_compress_block(c, src, 65536, blk, cap) : -1;
+        const int64_t r1 = d && bl > 0 ? zxc_decompress_dctx(d, b.p, b.n, out, total) : -1;
+        const int64_t r2 = r1 > 0 ? zxc_decompress_block(d, blk, (size_t)bl, out, 65536) : -1;
+        if (r1 != (int64_t)total || r2 != 65536 || memcmp(out, src, 65536) != 0) {
+            printf("  [FAIL] block API after frames: %lld, %lld\n", (long long)r1, (long long)r2);
+            ok = 0;
+        }
+        free(blk);
+    }
+
+#if TEST_HAS_DICT
+    /* A dictionary frame, then frames with and without one, on one context. */
+    static uint8_t dict[4096];
+    memcpy(dict, src + nsmall + 20000, sizeof(dict));
+    const frame_cfg_t bigd = {.level = 3, .block_size = 65536, .dict = dict, .dict_size = 4096};
+    const frame_cfg_t smalld = {.level = 3, .block_size = 4096, .dict = dict, .dict_size = 4096};
+    cbuf_t m = {0};
+    ok = ok && cb_frame(&m, src + nsmall, nbig, &bigd) && cb_frame(&m, src, nsmall, &small) &&
+         cb_frame(&m, src + nsmall + nbig, nsmall, &smalld);
+    if (ok) {
+        const int64_t r = zxc_dctx_set_dict(d, dict, sizeof(dict), NULL) == ZXC_OK
+                              ? zxc_decompress_dctx(d, m.p, m.n, out, total)
+                              : -1;
+        if (r != (int64_t)total || memcmp(out, src + nsmall, nbig) != 0 ||
+            memcmp(out + nbig, src, nsmall) != 0 ||
+            memcmp(out + nbig + nsmall, src + nsmall + nbig, nsmall) != 0) {
+            printf("  [FAIL] frames with and without a dictionary: %lld\n", (long long)r);
+            ok = 0;
+        }
+    }
+    /* A dictionary frame stripped of its flag, after one that carved the prefix:
+     * its matches into the dictionary now reach before its block. */
+    const size_t last = m.n;
+    ok = ok && cb_frame(&m, dict, sizeof(dict), &smalld) &&
+         zxc_write_file_header(m.p + last, ZXC_FILE_HEADER_SIZE, 4096, 0, 0, 0, 0) ==
+             ZXC_FILE_HEADER_SIZE;
+    const int64_t stripped = ok ? zxc_decompress_dctx(d, m.p, m.n, out, total + sizeof(dict)) : 0;
+    if (ok && stripped != ZXC_ERROR_BAD_OFFSET) {
+        printf("  [FAIL] dictionary frame without its flag: %lld\n", (long long)stripped);
+        ok = 0;
+    }
+    free(m.p);
+#endif
+
+    zxc_free_cctx(c);
+    zxc_free_dctx(d);
+    free(b.p);
     free(out);
     free(src);
     if (!ok) return 0;

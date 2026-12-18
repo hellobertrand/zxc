@@ -2083,6 +2083,82 @@ int test_dict_block_seed_snapshot(void) {
     return ok;
 }
 
+/* Levels 6-7 keep the dictionary's long chains between blocks and take each
+ * block back out: blocks smaller and larger than the dictionary, one past the
+ * 64 KiB window, one without it, another dictionary, must all match a fresh
+ * context's. */
+int test_dict_block_long_chain_snapshot(void) {
+    printf("=== TEST: Dict - level 6-7 long chains kept across blocks, same output ===\n");
+    enum { DSZ = 60000, NSTEPS = 14, MAXB = 70000 };
+    static const size_t k_size[NSTEPS] = {16,   100, 9000, 2000, 70000, 300, 16,
+                                          6000, 100, 4096, 100,  500,   40,  100};
+    static const int k_dict[NSTEPS] = {1, 1, 1, 1, 1, 1, 0, 1, 1, 2, 2, 2, 1, 1};
+    uint8_t* dict = (uint8_t*)malloc(2 * DSZ);
+    uint8_t* src = (uint8_t*)malloc(MAXB);
+    const size_t cap = zxc_compress_block_bound(MAXB);
+    uint8_t* comp_reused = (uint8_t*)malloc(cap);
+    uint8_t* comp_fresh = (uint8_t*)malloc(cap);
+    uint8_t* out = (uint8_t*)malloc(MAXB);
+    zxc_dctx* dctx = zxc_create_dctx();
+    int ok = dict && src && comp_reused && comp_fresh && out && dctx;
+    if (!ok) printf("  [FAIL] allocation\n");
+    // Text: long chains. Random: 64 bytes at 100 and their first 40 at 2000, the
+    // longer match reached through a link the 9000-byte block overwrites.
+    for (int run = 0; ok && run < 4; run++) {
+        const int level = 6 + (run & 1);
+        if (run == 0) gen_lz_data(dict, DSZ);
+        if (run == 2) {
+            zxc_test_srand(0x10C4U);
+            gen_random_data(dict, DSZ);
+            memcpy(dict + 2000, dict + 100, 40);
+        }
+        for (size_t i = 0; i < DSZ; i++) dict[DSZ + i] = dict[i] ^ 0x5A;
+        zxc_cctx* reused = zxc_create_cctx();
+        ok = reused && zxc_cctx_set_param(reused, ZXC_C_LEVEL, level) == ZXC_OK;
+        for (int step = 0; ok && step < NSTEPS; step++) {
+            const size_t sz = k_size[step];
+            const uint8_t* d = k_dict[step] ? dict + (size_t)(k_dict[step] - 1) * DSZ : NULL;
+            const size_t dsz = d ? DSZ : 0;
+            gen_mixed_block(src, sz, d ? d : dict, DSZ, (uint32_t)(level * NSTEPS + step + 1));
+            if (d && sz >= 100) memcpy(src + 20, d + 100, 64);
+            // A long dictionary match feeds the 32-byte chain.
+            if (d && sz >= 1000) memcpy(src + sz / 2, d + 1000, 300);
+            zxc_cctx* fresh = zxc_create_cctx();
+            int rc = fresh ? ZXC_OK : ZXC_ERROR_MEMORY;
+            if (rc == ZXC_OK) rc = zxc_cctx_set_dict(reused, d, dsz, NULL);
+            if (rc == ZXC_OK) rc = zxc_cctx_set_param(fresh, ZXC_C_LEVEL, level);
+            if (rc == ZXC_OK) rc = zxc_cctx_set_dict(fresh, d, dsz, NULL);
+            const int64_t a =
+                rc == ZXC_OK ? zxc_compress_block(reused, src, sz, comp_reused, cap) : rc;
+            const int64_t b =
+                rc == ZXC_OK ? zxc_compress_block(fresh, src, sz, comp_fresh, cap) : rc;
+            zxc_free_cctx(fresh);
+            int64_t r = zxc_dctx_set_dict(dctx, d, dsz, NULL);
+            if (r == ZXC_OK && a > 0)
+                r = zxc_decompress_block_safe(dctx, comp_reused, (size_t)a, out, sz);
+            if (a <= 0 || a != b || memcmp(comp_reused, comp_fresh, (size_t)a) != 0 ||
+                r != (int64_t)sz || memcmp(out, src, sz) != 0) {
+                printf(
+                    "  [FAIL] run %d, step %d (%zu B): reused %lld, fresh %lld, roundtrip %lld\n",
+                    run, step, sz, (long long)a, (long long)b, (long long)r);
+                ok = 0;
+            }
+        }
+        zxc_free_cctx(reused);
+        if (ok)
+            printf("  [PASS] L%d, %s dictionary: %d blocks match a fresh context\n", level,
+                   run < 2 ? "text" : "random", NSTEPS);
+    }
+    zxc_free_dctx(dctx);
+    free(dict);
+    free(src);
+    free(comp_reused);
+    free(comp_fresh);
+    free(out);
+    if (ok) printf("PASS\n\n");
+    return ok;
+}
+
 /* A failed table attach must not leave the context believing it still holds
  * the previous table: the next call with that table has to rebuild its tree. */
 int test_dict_ctx_table_cache_recovers(void) {
@@ -2734,6 +2810,98 @@ int test_dict_nodict_frame_isolated(void) {
         free(plain);
         free(forged);
         free(mix);
+        free(out);
+    }
+    if (ok) printf("PASS\n\n");
+    return ok;
+}
+
+/* A dictionary whose table is no code installs, and the read of its frame is
+ * refused after its bytes were loaded. The handle then holds no dictionary: a
+ * frame read before decodes as before, its prefix (L3) and its table (L6)
+ * reloaded, on the single-threaded path and on the one-block fallback of the
+ * threaded one. */
+int test_dict_seekable_bad_table_isolated(void) {
+    printf("=== TEST: Dict - seekable handle recovers from a bad table ===\n");
+    static const struct {
+        const char* name;
+        int level;
+        int table_only;
+    } cases[] = {{"prefix L3", 3, 0}, {"table L6", 6, 1}};
+    enum { DSZ = 2048, BS = 4096, N = 4 * BS, CAP = 2 * N + 4096 };
+    static uint8_t dict[DSZ], evil[DSZ], huf[ZXC_HUF_TABLE_SIZE], bad[ZXC_HUF_TABLE_SIZE];
+    memset(evil, 'M', sizeof(evil));
+    memset(bad, 0x11, sizeof(bad)); /* every code one bit long: over-subscribed */
+    const uint32_t evil_id = zxc_dict_compute_id(evil, DSZ, bad);
+
+    int ok = 1;
+    for (size_t ci = 0; ci < sizeof(cases) / sizeof(cases[0]) && ok; ci++) {
+        const char* const name = cases[ci].name;
+        uint8_t* const src = (uint8_t*)test_malloc(N);
+        uint8_t* const arc = (uint8_t*)test_malloc(2 * CAP);
+        uint8_t* const out = (uint8_t*)test_malloc(N);
+
+        // As test_dict_nodict_frame_isolated: the frame depends on the dictionary
+        // through its bytes, or through the shared literal table only.
+        uint32_t s = 0x9e3779b9U;
+        for (int i = 0; i < DSZ; i++) {
+            s = s * 1103515245U + 12345U;
+            dict[i] = (uint8_t)(cases[ci].table_only ? 0x80U | (s >> 16) : 'a' + (s >> 16) % 16);
+        }
+        if (cases[ci].table_only) {
+            for (size_t i = 0; i < N; i++) {
+                s = s * 1103515245U + 12345U;
+                src[i] = (uint8_t)('a' + (s >> 16) % 16);
+            }
+        } else {
+            for (size_t i = 0; i < N; i += 128)
+                memcpy(src + i, dict + ((i / 128 * 57) % (DSZ - 128)), 128);
+        }
+        build_test_huf_lengths(cases[ci].table_only ? src : dict, cases[ci].table_only ? N : DSZ,
+                               huf);
+        const uint8_t* const h = cases[ci].level >= 6 ? huf : NULL;
+
+        // [honest frame on dict | plain frame, its header bound to (evil, bad) and re-signed]
+        const int64_t an = ctx_compress(cases[ci].level, BS, 0, 1, dict, DSZ, h, src, N, arc, CAP);
+        uint8_t* const forged = arc + (an > 0 ? an : 0);
+        const int64_t bn = ctx_compress(3, BS, 0, 1, NULL, 0, NULL, src, 64, forged, CAP);
+        zxc_seekable* sk = NULL;
+        if (an > 0 && bn > 0) {
+            forged[6] |= ZXC_FILE_FLAG_HAS_DICTIONARY;
+            zxc_store_le32(forged + 7, evil_id);
+            zxc_file_header_sign(forged);
+            sk = zxc_seekable_open(arc, (size_t)(an + bn));
+        }
+        if (!sk || zxc_seekable_set_dict(sk, dict, DSZ, h) != ZXC_OK ||
+            zxc_seekable_set_dict(sk, evil, DSZ, bad) != ZXC_OK) {
+            printf("  [FAIL] %s: setup (compress %lld / %lld, open %d)\n", name, (long long)an,
+                   (long long)bn, sk != NULL);
+            ok = 0;
+        }
+
+        // path 0: single-threaded; path 1: the one-block fallback of the threaded one.
+        for (int path = 0; path < 2 && ok; path++) {
+            const size_t len = path ? BS : N;
+            int64_t got[3];
+            int same[3] = {0};
+            for (int k = 0; k < 3; k++) {  // honest frame, forged frame, honest frame again
+                const uint64_t off = k == 1 ? N : 0;
+                const size_t want = k == 1 ? 1 : len;
+                memset(out, 0, N);
+                got[k] = path ? zxc_seekable_decompress_range_mt(sk, out, N, off, want, 4)
+                              : zxc_seekable_decompress_range(sk, out, N, off, want);
+                same[k] = got[k] == (int64_t)len && memcmp(out, src, len) == 0;
+            }
+            if (!same[0] || got[1] != ZXC_ERROR_CORRUPT_DATA || !same[2]) {
+                printf("  [FAIL] %s, path %d: before %lld (%s), bad frame %lld, after %lld (%s)\n",
+                       name, path, (long long)got[0], same[0] ? "right" : "wrong",
+                       (long long)got[1], (long long)got[2], same[2] ? "right" : "wrong");
+                ok = 0;
+            }
+        }
+        zxc_seekable_free(sk);
+        free(src);
+        free(arc);
         free(out);
     }
     if (ok) printf("PASS\n\n");

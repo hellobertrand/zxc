@@ -126,6 +126,7 @@ take only those.
 Existing outputs are overwritten only with \f[B]\-f\f[R].
 Symbolic links are reported and skipped, the root included; a trailing
 \f[CR]/\f[R] names its target instead.
+A directory whose path reaches 4096 bytes is reported and skipped.
 Implies \f[B]\-m\f[R].
 .TP
 \f[B]\-1\f[R]..\f[B]\-7\f[R]
@@ -183,8 +184,10 @@ only); when omitted the output name is derived from the input.
 For \f[B]\-\-train\f[R] it sets the dictionary path: if \f[I]FILE\f[R]
 is a directory (or ends with a path separator) the dictionary is saved
 inside it as \f[CR]dictionary_<dict_id>.zxd\f[R], otherwise
-\f[I]FILE\f[R] is used verbatim; when omitted the dictionary is written
-to \f[CR]dictionary_<dict_id>.zxd\f[R] in the current directory.
+\f[I]FILE\f[R] is used verbatim.
+A symbolic link to a directory counts as \f[I]FILE\f[R] itself unless a
+trailing separator names its target; when omitted the dictionary is
+written to \f[CR]dictionary_<dict_id>.zxd\f[R] in the current directory.
 .TP
 \f[B]\-S\f[R], \f[B]\-\-seekable\f[R]
 Append a seek table to the archive during compression.
@@ -196,12 +199,21 @@ Suited to compressed filesystems, game assets and log analysis.
 \f[B]\-\-favor\-decode\-speed\f[R] [\f[I]PCT\f[R]]
 Favor decompression speed over size.
 At levels 3 to 7 long matches are re\-emitted as chains of short inline
-matches, within a per\-block size budget: a few percent larger, up to 25
-percent faster to decompress.
+matches, within a per\-block size budget: a few percent larger, faster
+to decompress.
 \f[I]PCT\f[R] sets that budget, how much a block may grow for it, from 1
 to 100 percent (default 25, the point beyond which decompression barely
 speeds up).
 The format is unchanged, any decoder reads the result.
+No effect at levels 1 and 2.
+.TP
+\f[B]\-\-favor\-encode\-speed\f[R]
+Favor compression speed over size.
+At levels 3 to 7 the match search does less work: compression runs
+faster, archives come out very slightly larger, and decompression runs
+slower.
+The format is unchanged, any decoder reads the result.
+Cannot be combined with \f[B]\-\-favor\-decode\-speed\f[R].
 No effect at levels 1 and 2.
 .TP
 \f[B]\-k\f[R], \f[B]\-\-keep\f[R]
@@ -225,6 +237,9 @@ times, group and, as root, owner; decompression thus restores the
 original\(aqs.
 The output is created \f[CR]0600\f[R] and gets its final mode once
 complete; a group that cannot be kept loses its permission bits.
+On Linux the output also takes the input\(aqs POSIX ACL, or none, rather
+than its directory\(aqs default ACL; failing that, only the owner\(aqs
+permission bits are kept.
 If the mode or times cannot be set, \f[B]zxc\f[R] warns and keeps the
 input.
 On Windows only the times are copied.
@@ -234,7 +249,9 @@ The format stores none of these.
 Overwrite \f[I]OUTPUT\-FILE\f[R] if it exists, once the new output is
 complete: a failure leaves it untouched, and a symbolic link there is
 replaced, never followed.
-A device such as \f[CR]/dev/null\f[R] is written as is.
+A device or FIFO named as \f[I]OUTPUT\-FILE\f[R] or with \f[B]\-o\f[R],
+such as \f[CR]/dev/null\f[R], is written as is; at a name derived from
+the input it is replaced like a file.
 When decompressing to stdout (with \f[B]\-c\f[R], or from stdin without
 an \f[I]OUTPUT\-FILE\f[R]), also copy input that is not a ZXC archive
 unchanged.

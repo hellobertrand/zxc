@@ -1,6 +1,6 @@
 # ZXC API & ABI Reference
 
-**Library version**: 1.0.0
+**Library version**: 1.1.0
 **SOVERSION**: 6  
 **License**: BSD-3-Clause
 
@@ -142,7 +142,7 @@ libzxc.so.{SOVERSION}                   # its soname, the name binaries load
 | Field | Description | Current |
 |-------|-------------|---------|
 | `SOVERSION` | Bumped on **ABI-breaking** changes (struct layout, removed symbols, changed signatures). | **6** |
-| `VERSION` | File version: `SOVERSION.MINOR.PATCH`, with MINOR and PATCH taken from the release number (1.0.0). | **6.0.0** |
+| `VERSION` | File version: `SOVERSION.MINOR.PATCH`, with MINOR and PATCH taken from the release number (1.1.0). | **6.1.0** |
 
 **Compatibility rule**: any binary compiled against SOVERSION N will load against
 any libzxc with the same SOVERSION, regardless of the `VERSION` triple.
@@ -151,8 +151,8 @@ any libzxc with the same SOVERSION, regardless of the `VERSION` triple.
 
 | Platform | Files |
 |----------|-------|
-| Linux | `libzxc.so` -> `libzxc.so.6` -> `libzxc.so.6.0.0` |
-| macOS | `libzxc.dylib` -> `libzxc.6.dylib` -> `libzxc.6.0.0.dylib` |
+| Linux | `libzxc.so` -> `libzxc.so.6` -> `libzxc.so.6.1.0` |
+| macOS | `libzxc.dylib` -> `libzxc.6.dylib` -> `libzxc.6.1.0.dylib` |
 | Windows | `libzxc.dll` + `zxc.lib` (MSVC import, built from the shipped `libzxc.def`) or `libzxc.dll.a` (MinGW import) |
 
 ---
@@ -178,10 +178,10 @@ Defined in `zxc_constants.h`:
 
 ```c
 #define ZXC_VERSION_MAJOR     1
-#define ZXC_VERSION_MINOR     0
+#define ZXC_VERSION_MINOR     1
 #define ZXC_VERSION_PATCH     0
-#define ZXC_VERSION_CODENAME  "Hydrogen"
-#define ZXC_LIB_VERSION_STR   "1.0.0"
+#define ZXC_VERSION_CODENAME  "Helium"
+#define ZXC_LIB_VERSION_STR   "1.1.0"
 #define ZXC_VERSION_NUMBER    (ZXC_VERSION_MAJOR * 10000 + ZXC_VERSION_MINOR * 100 + ZXC_VERSION_PATCH)
 ```
 
@@ -282,7 +282,8 @@ typedef enum {
     ZXC_C_THREADS    = 3,   // worker threads, FILE* pipeline only
     ZXC_C_CHECKSUM   = 4,   // block checksums + archive digest
     ZXC_C_SEEKABLE   = 5,   // append a seek table
-    ZXC_C_FAVOR_DECODE_SPEED = 6  // block growth budget for decode speed, %
+    ZXC_C_FAVOR_DECODE_SPEED = 6, // block growth budget for decode speed, %
+    ZXC_C_FAVOR_ENCODE_SPEED = 7  // 1 = favor encode speed
 } zxc_cparam_t;
 ```
 
@@ -293,7 +294,8 @@ typedef enum {
 | `ZXC_C_THREADS` | Workers of `zxc_stream_compress()`; the reader and writer come on top. 0: online processors, capped at `ZXC_MAX_THREADS`, minus one; at least one, at most 511. The buffer, block and push APIs are single-threaded and ignore it. | 0 (auto-detect) | 0 to `ZXC_MAX_THREADS` (512) |
 | `ZXC_C_CHECKSUM` | 1 appends the per-block checksums and the archive digest. | 0 | 0 or 1 |
 | `ZXC_C_SEEKABLE` | 1 appends a seek table for random-access decompression. | 0 | 0 or 1 |
-| `ZXC_C_FAVOR_DECODE_SPEED` | Favors decode speed over size at levels 3 to 7: long matches go out as chains of short inline matches, which the decoder handles without its length escape; matches at offsets below 32 bytes stay whole, their one overlapping copy being cheaper than its pieces. Not a flag: the value is how much a block may grow for it, in percent of its size before entropy coding; `ZXC_FAVOR_DECODE_SPEED_DEFAULT` (25) is the knee beyond which decoding barely speeds up, and 1 barely changes anything. A few percent larger, up to 25 percent faster to decode, same format; no effect at levels 1 and 2. | 0 (off) | 1 to `ZXC_FAVOR_DECODE_SPEED_MAX` (100) |
+| `ZXC_C_FAVOR_DECODE_SPEED` | Favors decode speed over size at levels 3 to 7: long matches go out as chains of short inline matches, which the decoder handles without its length escape; matches at offsets below 32 bytes stay whole, their one overlapping copy being cheaper than its pieces. Not a flag: the value is how much a block may grow for it, in percent of its size before entropy coding; `ZXC_FAVOR_DECODE_SPEED_DEFAULT` (25) is the knee beyond which decoding barely speeds up, and 1 barely changes anything. Faster to decode, for 3 to 6 percent larger on silesia, same format; no effect at levels 1 and 2. Exclusive with `ZXC_C_FAVOR_ENCODE_SPEED`: setting one while the other is non-zero is `ZXC_ERROR_BAD_PARAM`. | 0 (off) | 1 to `ZXC_FAVOR_DECODE_SPEED_MAX` (100) |
+| `ZXC_C_FAVOR_ENCODE_SPEED` | 1 favors encode speed over size at levels 3 to 7, same format: no match split at levels 3 to 5, no lazy step at levels 3 and 4 nor end probe at level 3, the rows of level 4 at level 5, and a quarter of the optimal parser's search at levels 6 and 7. Faster to encode, for at most 0.6 percent larger on silesia; decoding is slower at levels 3 to 5. No effect at levels 1 and 2. Exclusive with `ZXC_C_FAVOR_DECODE_SPEED`: setting one while the other is non-zero is `ZXC_ERROR_BAD_PARAM`. | 0 (off) | 0 or 1 |
 
 **Decompression parameters** (`zxc_dparam_t`):
 
@@ -315,7 +317,7 @@ reported by `zxc_cparam_bounds()` / `zxc_dparam_bounds()` (declared in
 `zxc_opts.h`, documented in §9): a setter **refuses** an out-of-bounds value
 rather than clamp it, and leaves the parameter as it was. Values the bounds do
 not cover (`ZXC_C_THREADS`, `ZXC_C_CHECKSUM`, `ZXC_C_SEEKABLE`,
-`ZXC_C_FAVOR_DECODE_SPEED`, both decompression parameters) and unknown identifiers are `ZXC_ERROR_BAD_PARAM`.
+`ZXC_C_FAVOR_DECODE_SPEED`, `ZXC_C_FAVOR_ENCODE_SPEED`, both decompression parameters) and unknown identifiers are `ZXC_ERROR_BAD_PARAM`.
 
 The dictionary and the progress callback are pointers, so they have their own
 setters, `zxc_cctx_set_dict()` / `zxc_dctx_set_dict()` and
@@ -707,6 +709,11 @@ Output format: `block_header (8 B)` + compressed payload + optional `checksum (4
 The checksum covers the block's decompressed bytes, seeded with 0 (frames seed each block with
 its position), so it is verified after decoding.
 
+Blocks carry no format version. `zxc_compress_block()` and
+`zxc_compress_block_destsize()` write format version 9, and later releases will
+keep doing so by default: a newer format will have to be requested explicitly.
+Version 9 blocks stay readable by every later release ([FORMAT.md](FORMAT.md) §10.3).
+
 ### `zxc_compress_block_bound`
 
 ```c
@@ -757,7 +764,7 @@ ZXC_EXPORT int64_t zxc_compress_block(
 
 Compresses a single block using a reusable context, under the context's
 configuration: `ZXC_C_LEVEL`, `ZXC_C_BLOCK_SIZE`, `ZXC_C_CHECKSUM`,
-`ZXC_C_FAVOR_DECODE_SPEED` and the dictionary set with `zxc_cctx_set_dict()`;
+`ZXC_C_FAVOR_DECODE_SPEED`, `ZXC_C_FAVOR_ENCODE_SPEED` and the dictionary set with `zxc_cctx_set_dict()`;
 the shared literal table is rebuilt only when it changes. `ZXC_C_SEEKABLE` and
 `ZXC_C_THREADS` have no effect here.
 A static context cannot carry a dictionary (`zxc_cctx_set_dict()` refuses it
@@ -801,8 +808,9 @@ is 3× `dst_capacity` (2× at levels 1-2), so a call costs about one
 `zxc_compress_block()` of that window. At levels 6-7, whose optimal parser
 prices literals from its whole input, a cheaper level-5 pass over that window
 first estimates the cut, and the window parsed ends a little past it. When the block holds the whole window,
-larger ones are parsed, sized from the ratio seen, so data compressing better
-than that takes two or three parses; on data that hardly compresses, one more
+larger ones are parsed, sized from the ratio seen but at most 8× the last one,
+so data compressing better than that takes a few parses, together a small
+multiple of the input the block holds; on data that hardly compresses, one more
 parse checks the input just above what a RAW block holds. The output depends
 only on the arguments and the context's parameters, never on earlier calls, so
 the same input gives the same blocks on any context (reproducible images).
@@ -914,8 +922,8 @@ histograms, and the cache-line alignment padding. At `level >= 6` it also
 includes the optimal parser's scratch (~8.125 × the block size), allocated once
 and reused. With a dictionary, the buffers are carved for the dictionary and the
 block together, and the estimate adds the context's copy of the dictionary and
-the snapshot of the match tables seeded from it (~160 KB + 3 × `dict_size`,
-allocated with the buffers). Replacing an attached dictionary briefly holds both
+the snapshot of the match tables seeded from it (~160 KB + 3 × `dict_size`, plus
+up to 256 KB + 4 × `dict_size` at `level >= 6`, allocated with the buffers). Replacing an attached dictionary briefly holds both
 copies, which the estimate does not count. It is intended for
 integrators that need to build an accurate memory budget (filesystems, embedded
 devices, sandboxed workloads, storage engines).
@@ -1101,8 +1109,8 @@ ZXC_EXPORT int64_t zxc_compress_cctx(
 
 Compresses a complete archive like `zxc_compress()`, under the context's
 configuration and reusing its buffers: `ZXC_C_LEVEL`, `ZXC_C_BLOCK_SIZE`,
-`ZXC_C_CHECKSUM`, `ZXC_C_SEEKABLE`, `ZXC_C_FAVOR_DECODE_SPEED` and the
-dictionary; `ZXC_C_THREADS` is ignored (single-threaded). The workspace is re-carved when the block size
+`ZXC_C_CHECKSUM`, `ZXC_C_SEEKABLE`, `ZXC_C_FAVOR_DECODE_SPEED`,
+`ZXC_C_FAVOR_ENCODE_SPEED` and the dictionary; `ZXC_C_THREADS` is ignored (single-threaded). The workspace is re-carved when the block size
 changes, or when a level raise into `ZXC_LEVEL_DENSITY` needs the
 optimal-parser scratch. `ZXC_C_SEEKABLE` appends the seek table without
 allocating, static contexts included.
@@ -1257,8 +1265,8 @@ the workspace for the maximum block size up front.
   without re-initialising (`0` is the pinned value here). `ZXC_C_LEVEL` may
   still change, within the tier the workspace was carved for: a raise into
   `ZXC_LEVEL_DENSITY` on a workspace sized below it is `ZXC_ERROR_BAD_LEVEL`.
-  `ZXC_C_CHECKSUM`, `ZXC_C_SEEKABLE` and `ZXC_C_FAVOR_DECODE_SPEED` are
-  honoured without re-partitioning.
+  `ZXC_C_CHECKSUM`, `ZXC_C_SEEKABLE`, `ZXC_C_FAVOR_DECODE_SPEED` and
+  `ZXC_C_FAVOR_ENCODE_SPEED` are honoured without re-partitioning.
 - **No dictionary.** `zxc_cctx_set_dict()` / `zxc_dctx_set_dict()` return
   `ZXC_ERROR_DICT_UNSUPPORTED`: the workspace has no room for the prefix.
 - **Workspace alignment.** Must be at least cache-line (64-byte) aligned.
@@ -1397,10 +1405,10 @@ workspace, work, literal, token and PivCo buffers included):
 
 | `block_size` | level 1-5 cctx | level 6-7 cctx | dctx |
 |---|---|---|---|
-| 4 KB        | ~307 KB         | ~519 KB       | ~16 KB  |
-| 64 KB       | ~489 KB         | ~1.0 MB       | ~208 KB |
-| 512 KB      | ~1.8 MB         | ~5.9 MB       | ~1.6 MB |
-| 2 MB        | ~6.3 MB         | ~22.5 MB      | ~6.4 MB |
+| 4 KB        | ~307 KB         | ~599 KB       | ~16 KB  |
+| 64 KB       | ~489 KB         | ~1.7 MB       | ~208 KB |
+| 512 KB      | ~1.8 MB         | ~6.6 MB       | ~1.6 MB |
+| 2 MB        | ~6.3 MB         | ~23.3 MB      | ~6.4 MB |
 
 (Exact figures depend on architecture and alignment padding; always query
 `zxc_static_*_workspace_size` rather than hard-coding.)
@@ -1489,7 +1497,8 @@ ZXC_EXPORT int64_t zxc_stream_compress(
 Compresses `f_in` -> `f_out` using a parallel pipeline. `cfg` is a configured
 compression context read for its parameters only: every one of them applies
 here (`ZXC_C_LEVEL`, `ZXC_C_BLOCK_SIZE`, `ZXC_C_THREADS`, `ZXC_C_CHECKSUM`,
-`ZXC_C_SEEKABLE`, the dictionary, the progress callback). Its buffers are not
+`ZXC_C_SEEKABLE`, `ZXC_C_FAVOR_DECODE_SPEED`, `ZXC_C_FAVOR_ENCODE_SPEED`, the
+dictionary, the progress callback). Its buffers are not
 used, the pipeline carves its own per worker, so the context may be freed or
 reused for a one-shot call right after. `NULL` means all defaults.
 
@@ -1598,7 +1607,7 @@ ZXC_EXPORT zxc_cstream* zxc_cstream_create(const zxc_cctx* cfg);   // NULL = def
 ```
 
 Creates a push compression stream. `ZXC_C_LEVEL`, `ZXC_C_BLOCK_SIZE`,
-`ZXC_C_CHECKSUM` and `ZXC_C_FAVOR_DECODE_SPEED` are copied from `cfg` at
+`ZXC_C_CHECKSUM`, `ZXC_C_FAVOR_DECODE_SPEED` and `ZXC_C_FAVOR_ENCODE_SPEED` are copied from `cfg` at
 creation and frozen for the lifetime
 of the stream; the context itself may be freed or reused afterwards.
 `ZXC_C_THREADS`, `ZXC_C_SEEKABLE` and the progress callback are ignored on
@@ -1975,6 +1984,9 @@ ZXC_EXPORT int64_t zxc_seekable_decompress_range_mt(
 Multi-threaded variant.  Each worker thread uses `pread()` (POSIX) or
 `ReadFile()` (Windows) for lock-free concurrent I/O.  Falls back to
 single-threaded mode when `n_threads <= 1` or the range spans a single block.
+Unlike `zxc_seekable_decompress_range()`, it may run on one handle from
+several threads at once: a call that finds the handle's context in use decodes
+on one of its own.
 
 **Returns**: `len` on success, or negative `zxc_error_t`.
 
@@ -2196,7 +2208,7 @@ The setters validate up front, so a configuration mistake surfaces at the
 |---|---|---|
 | `zxc_cctx_set_param` | `ZXC_ERROR_BAD_LEVEL` | `ZXC_C_LEVEL` outside 1–7, or a raise into `ZXC_LEVEL_DENSITY` on a static workspace carved below it |
 | `zxc_cctx_set_param` | `ZXC_ERROR_BAD_BLOCK_SIZE` | `ZXC_C_BLOCK_SIZE` out of range, not a power of two, or different from a static context's pinned size |
-| `zxc_cctx_set_param`, `zxc_dctx_set_param`, `zxc_cctx_get_param`, `zxc_dctx_get_param`, `zxc_cparam_bounds`, `zxc_dparam_bounds` | `ZXC_ERROR_BAD_PARAM` | Unknown parameter identifier, or a value outside the bounds of `ZXC_C_THREADS`, `ZXC_C_CHECKSUM`, `ZXC_C_SEEKABLE`, `ZXC_C_FAVOR_DECODE_SPEED`, `ZXC_D_THREADS`, `ZXC_D_CHECKSUM` |
+| `zxc_cctx_set_param`, `zxc_dctx_set_param`, `zxc_cctx_get_param`, `zxc_dctx_get_param`, `zxc_cparam_bounds`, `zxc_dparam_bounds` | `ZXC_ERROR_BAD_PARAM` | Unknown parameter identifier, or a value outside the bounds of `ZXC_C_THREADS`, `ZXC_C_CHECKSUM`, `ZXC_C_SEEKABLE`, `ZXC_C_FAVOR_DECODE_SPEED`, `ZXC_C_FAVOR_ENCODE_SPEED` (also refused while `ZXC_C_FAVOR_DECODE_SPEED` is set, and the other way round), `ZXC_D_THREADS`, `ZXC_D_CHECKSUM` |
 | `zxc_cctx_set_dict`, `zxc_dctx_set_dict` | `ZXC_ERROR_DICT_TOO_LARGE` | `dict_size` above `ZXC_DICT_SIZE_MAX` |
 | `zxc_cctx_set_dict`, `zxc_dctx_set_dict` | `ZXC_ERROR_DICT_UNSUPPORTED` | Dictionary on a static context |
 
@@ -2215,7 +2227,7 @@ for an identifier the loaded library predates.
 | **Context API** | Per-context | A single `zxc_cctx` / `zxc_dctx` must not be shared between threads.  Create one context per thread. |
 | **Static Context API** | Per-handle | Same per-context rule as the dynamic Context API.  Allocate one workspace per thread; the static handle does not introduce any cross-thread synchronisation. |
 | **Streaming API** | Per-call | Each `zxc_stream_*` call manages its own thread pool internally.  Do not call from multiple threads on the same `FILE*`. The `cfg` context is only read, so one may serve several concurrent calls as long as no thread sets a parameter on it meanwhile. |
-| **Seekable API** | Per-handle | A single `zxc_seekable` handle must not be shared between threads for single-threaded decompression.  Use `zxc_seekable_decompress_range_mt()` for parallel access. |
+| **Seekable API** | Per-handle | A single `zxc_seekable` handle must not be shared between threads for `zxc_seekable_decompress_range()`, nor used while `zxc_seekable_set_dict()` or `zxc_seekable_set_checksum()` runs.  `zxc_seekable_decompress_range_mt()` calls may overlap on one handle. |
 | `zxc_error_name` | Yes | Returns a pointer to a static string. |
 
 ---

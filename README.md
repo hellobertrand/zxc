@@ -8,7 +8,7 @@
 
 <!-- [![Latest release](https://img.shields.io/github/v/release/hellobertrand/zxc)](https://github.com/hellobertrand/zxc/releases/latest) -->
 
-ZXC is a fast lossless compression algorithm, targeting write-once, read-many workloads: data compressed once at build time, then decompressed on every device that reads it. It features an extremely fast decoder, with speeds of multiple GB/s per core: levels -1 to -6 decode 1.1x to 2.3x faster than LZ4 (`lz4 --fast`, `lz4` or `lz4hc`, whichever matches the ratio) at an equal or better compression ratio. Level -7, the densest, compresses better than `zstd -1` while decoding up to 2.9x faster.
+ZXC is a fast lossless compression algorithm, targeting write-once, read-many workloads: data compressed once at build time, then decompressed on every device that reads it. It features an extremely fast decoder, with speeds of multiple GB/s per core: levels -1 to -6 decode 1.05x to 2.45x faster than LZ4 (`lz4 --fast`, `lz4` or `lz4hc`, whichever matches the ratio) at an equal or better compression ratio. Level -7, the densest, compresses better than `zstd -1` while decoding up to 3.2x faster.
 
 ZXC also provides seekable archives for O(1) random access, in-place decompression, and dictionary compression for small data.
 
@@ -18,26 +18,26 @@ The ZXC format is fully specified in [FORMAT.md](docs/FORMAT.md) and guarded by 
 
 **Decompression speedup against the closest competitor at each ratio tier** — Silesia corpus (202 MB), single thread, reproducible with [lzbench](https://github.com/inikep/lzbench) and [TurboBench](https://github.com/powturbo/TurboBench):
 
-| Machine | `-1` vs `lz4 --fast` | `-3` vs `lz4` | `-6` vs `lz4hc -9` | `-7` vs `zstd -1` |
+| Machine | `-1` vs `lz4 --fast` | `-3` vs `lz4` | `-6` vs `lz4hc -12` | `-7` vs `zstd -1` |
 | :--- | ---: | ---: | ---: | ---: |
-| Apple M3 | **2.35x** | **2.23x** | **1.68x** | **2.93x** |
-| Axion (Neoverse-V2) | **1.82x** | **1.51x** | **1.26x** | **2.16x** |
-| EPYC 9B45 (Zen 5) | **1.91x** | **1.53x** | **1.15x** | **2.49x** |
-| EPYC 7B13 (Zen 3) | **1.65x** | **1.28x** | **1.09x** | **2.36x** |
+| Apple M3 | **2.45x** | **2.30x** | **1.66x** | **3.21x** |
+| Axion (Neoverse-V2) | **1.83x** | **1.56x** | **1.25x** | **2.20x** |
+| EPYC 9B45 (Zen 5) | **1.93x** | **1.55x** | **1.09x** | **2.58x** |
+| EPYC 7B13 (Zen 3) | **1.64x** | **1.30x** | **1.05x** | **2.35x** |
 
-ZXC also compresses smaller in each pairing: 61.76 % vs 61.90 %, 46.65 % vs 47.32 %, 36.28 % vs
-36.75 % and 33.09 % vs 34.53 % of the original size.
+ZXC also compresses smaller in each pairing: 61.76 % vs 61.90 %, 46.20 % vs 47.32 %, 36.20 % vs
+36.46 % and 33.06 % vs 34.53 % of the original size. `-6` also compresses 1.1x to 1.4x faster than `lz4hc -12`.
 
 <p align="center">
   <a href="docs/images/bench-bars.svg">
-    <img src="docs/images/bench-bars.svg" alt="Decompression speed of ZXC levels -1, -3, -6 and -7 next to lz4 --fast, lz4, lz4hc -9 and zstd -1 on Apple M3, Google Axion, AMD Zen 5 and AMD Zen 3: ZXC is faster at a smaller size in every pair" width="100%">
+    <img src="docs/images/bench-bars.svg" alt="Decompression speed of ZXC levels -1, -3, -6 and -7 next to lz4 --fast, lz4, lz4hc -12 and zstd -1 on Apple M3, Google Axion, AMD Zen 5 and AMD Zen 3: ZXC is faster at a smaller size in every pair" width="100%">
   </a>
 </p>
 
-Measured with lzbench 2.4.1 (by [@inikep](https://github.com/inikep)), `MOREFLAGS="-march=native"`:
+Measured with lzbench 2.4.2 (by [@inikep](https://github.com/inikep)), `MOREFLAGS="-march=native"`:
 Apple M3 (Clang 21, macOS 27), Google Axion / Neoverse-V2 (GCC 14, GCP C4A), AMD EPYC 9B45 / Zen 5
-(GCP C4D) and AMD EPYC 7B13 / Zen 3 (GCP C2D), x86 with SMT disabled. Re-run on every commit
-([latest logs](https://github.com/hellobertrand/zxc/actions/workflows/benchmark.yml)). TurboBench
+(GCP C4D) and AMD EPYC 7B13 / Zen 3 (GCP C2D), x86 with SMT disabled.
+Each speed is the best of at least three runs. Re-run on every commit ([latest logs](https://github.com/hellobertrand/zxc/actions/workflows/benchmark.yml)). TurboBench
 carries ZXC alongside 70+ other codecs. Cycles per byte and memory:
 **[whitepaper](docs/WHITEPAPER.md#7-performance-analysis-benchmarks)**.
 
@@ -51,43 +51,65 @@ Apple M3 (ARM64)
 
 | Codec | Compression | Decompression | Ratio |
 | :--- | ---: | ---: | ---: |
-| **zxc 1.0.0 -1** | 982 MB/s | **14646 MB/s** | **61.76 %** |
-| **zxc 1.0.0 -2** | 652 MB/s | **12422 MB/s** | **53.86 %** |
-| **zxc 1.0.0 -3** | 290 MB/s | **11006 MB/s** | **46.65 %** |
-| **zxc 1.0.0 -4** | 211 MB/s | **9974 MB/s** | **43.43 %** |
-| **zxc 1.0.0 -5** | 127 MB/s | **9210 MB/s** | **40.83 %** |
-| **zxc 1.0.0 -6** | 16.6 MB/s | **7780 MB/s** | **36.28 %** |
-| **zxc 1.0.0 -7** | 11.2 MB/s | **5773 MB/s** | **33.09 %** |
-| lz4 1.11.0 --fast -17 | 1468 MB/s | 6237 MB/s | 61.90 % |
-| lz4 1.11.0 | 873 MB/s | 4937 MB/s | 47.32 % |
-| lz4hc 1.11.0 -9 | 51.4 MB/s | 4629 MB/s | 36.75 % |
-| lzav 7.1 -1 | 773 MB/s | 4268 MB/s | 39.23 % |
-| snappy 1.3.1 | 722 MB/s | 3427 MB/s | 47.85 % |
-| zstd 1.5.7 --fast --1 | 808 MB/s | 2778 MB/s | 41.01 % |
-| zstd 1.5.7 -1 | 714 MB/s | 1971 MB/s | 34.53 % |
-| zstd 1.5.7 -3 | 441 MB/s | 1877 MB/s | 31.20 % |
-| zlib 1.4 -1 | 165 MB/s | 449 MB/s | 36.45 % |
+| **zxc 1.1.0 -1** | 1036 MB/s | **15281 MB/s** | **61.76 %** |
+| **zxc 1.1.0 -2** | 685 MB/s | **12973 MB/s** | **53.86 %** |
+| **zxc 1.1.0 -3** | 386 MB/s | **11351 MB/s** | **46.20 %** |
+| **zxc 1.1.0 -4** | 317 MB/s | **10274 MB/s** | **42.14 %** |
+| **zxc 1.1.0 -5** | 197 MB/s | **9408 MB/s** | **40.00 %** |
+| **zxc 1.1.0 -6** | 23.0 MB/s | **7794 MB/s** | **36.20 %** |
+| **zxc 1.1.0 -7** | 17.5 MB/s | **5781 MB/s** | **33.06 %** |
+| zxc 1.1.0 -3 `--favor-encode-speed` | 436 MB/s | 9693 MB/s | 46.22 % |
+| zxc 1.1.0 -4 `--favor-encode-speed` | 362 MB/s | 8938 MB/s | 42.02 % |
+| zxc 1.1.0 -5 `--favor-encode-speed` | 271 MB/s | 8558 MB/s | 40.09 % |
+| zxc 1.1.0 -6 `--favor-encode-speed` | 33.9 MB/s | 7691 MB/s | 36.42 % |
+| zxc 1.1.0 -7 `--favor-encode-speed` | 27.1 MB/s | 5715 MB/s | 33.19 % |
+| zxc 1.1.0 -3 `--favor-decode-speed` | 368 MB/s | 12521 MB/s | 47.41 % |
+| zxc 1.1.0 -4 `--favor-decode-speed` | 304 MB/s | 11674 MB/s | 43.64 % |
+| zxc 1.1.0 -5 `--favor-decode-speed` | 191 MB/s | 11189 MB/s | 41.75 % |
+| zxc 1.1.0 -6 `--favor-decode-speed` | 23.2 MB/s | 9564 MB/s | 38.22 % |
+| zxc 1.1.0 -7 `--favor-decode-speed` | 17.4 MB/s | 6583 MB/s | 34.70 % |
+| lz4 1.11.0 --fast -17 | 1476 MB/s | 6246 MB/s | 61.90 % |
+| lz4 1.11.0 | 874 MB/s | 4939 MB/s | 47.32 % |
+| lz4hc 1.11.0 -9 | 52.5 MB/s | 4671 MB/s | 36.75 % |
+| lz4hc 1.11.0 -12 | 18.3 MB/s | 4700 MB/s | 36.46 % |
+| lzav 7.2 -1 | 778 MB/s | 4291 MB/s | 39.23 % |
+| snappy 1.3.1 | 726 MB/s | 3426 MB/s | 47.85 % |
+| zstd 1.6.0 --fast --1 | 805 MB/s | 2361 MB/s | 41.01 % |
+| zstd 1.6.0 -1 | 714 MB/s | 1801 MB/s | 34.53 % |
+| zstd 1.6.0 -3 | 441 MB/s | 1632 MB/s | 31.20 % |
+| zlib 1.4 -1 | 166 MB/s | 448 MB/s | 36.45 % |
 
 <details>
 <summary>Google Axion (Neoverse-V2, ARM64)</summary>
 
 | Codec | Compression | Decompression | Ratio |
 | :--- | ---: | ---: | ---: |
-| **zxc 1.0.0 -1** | 883 MB/s | **9394 MB/s** | **61.76 %** |
-| **zxc 1.0.0 -2** | 592 MB/s | **7764 MB/s** | **53.86 %** |
-| **zxc 1.0.0 -3** | 256 MB/s | **6489 MB/s** | **46.65 %** |
-| **zxc 1.0.0 -4** | 185 MB/s | **6043 MB/s** | **43.43 %** |
-| **zxc 1.0.0 -5** | 109 MB/s | **5614 MB/s** | **40.83 %** |
-| **zxc 1.0.0 -6** | 13.4 MB/s | **4891 MB/s** | **36.28 %** |
-| **zxc 1.0.0 -7** | 8.76 MB/s | **3539 MB/s** | **33.09 %** |
-| lz4 1.11.0 --fast -17 | 1305 MB/s | 5158 MB/s | 61.90 % |
-| lz4 1.11.0 | 748 MB/s | 4305 MB/s | 47.32 % |
-| lz4hc 1.11.0 -9 | 42.6 MB/s | 3875 MB/s | 36.75 % |
-| lzav 7.1 -1 | 642 MB/s | 2925 MB/s | 39.23 % |
-| snappy 1.3.1 | 567 MB/s | 2292 MB/s | 47.85 % |
-| zstd 1.5.7 --fast --1 | 603 MB/s | 2284 MB/s | 41.01 % |
-| zstd 1.5.7 -1 | 523 MB/s | 1642 MB/s | 34.53 % |
-| zstd 1.5.7 -3 | 325 MB/s | 1522 MB/s | 31.20 % |
+| **zxc 1.1.0 -1** | 949 MB/s | **9411 MB/s** | **61.76 %** |
+| **zxc 1.1.0 -2** | 633 MB/s | **7773 MB/s** | **53.86 %** |
+| **zxc 1.1.0 -3** | 327 MB/s | **6687 MB/s** | **46.20 %** |
+| **zxc 1.1.0 -4** | 246 MB/s | **6017 MB/s** | **42.14 %** |
+| **zxc 1.1.0 -5** | 161 MB/s | **5697 MB/s** | **40.00 %** |
+| **zxc 1.1.0 -6** | 18.8 MB/s | **4924 MB/s** | **36.20 %** |
+| **zxc 1.1.0 -7** | 14.9 MB/s | **3680 MB/s** | **33.06 %** |
+| zxc 1.1.0 -3 `--favor-encode-speed` | 375 MB/s | 6153 MB/s | 46.22 % |
+| zxc 1.1.0 -4 `--favor-encode-speed` | 286 MB/s | 5602 MB/s | 42.02 % |
+| zxc 1.1.0 -5 `--favor-encode-speed` | 216 MB/s | 5458 MB/s | 40.09 % |
+| zxc 1.1.0 -6 `--favor-encode-speed` | 27.5 MB/s | 4864 MB/s | 36.42 % |
+| zxc 1.1.0 -7 `--favor-encode-speed` | 22.1 MB/s | 3650 MB/s | 33.19 % |
+| zxc 1.1.0 -3 `--favor-decode-speed` | 314 MB/s | 6931 MB/s | 47.41 % |
+| zxc 1.1.0 -4 `--favor-decode-speed` | 238 MB/s | 6300 MB/s | 43.64 % |
+| zxc 1.1.0 -5 `--favor-decode-speed` | 157 MB/s | 6105 MB/s | 41.75 % |
+| zxc 1.1.0 -6 `--favor-decode-speed` | 19.2 MB/s | 5377 MB/s | 38.22 % |
+| zxc 1.1.0 -7 `--favor-decode-speed` | 14.8 MB/s | 3859 MB/s | 34.70 % |
+| lz4 1.11.0 --fast -17 | 1296 MB/s | 5140 MB/s | 61.90 % |
+| lz4 1.11.0 | 748 MB/s | 4294 MB/s | 47.32 % |
+| lz4hc 1.11.0 -9 | 42.6 MB/s | 3870 MB/s | 36.75 % |
+| lz4hc 1.11.0 -12 | 13.8 MB/s | 3949 MB/s | 36.46 % |
+| lzav 7.2 -1 | 635 MB/s | 2925 MB/s | 39.23 % |
+| snappy 1.3.1 | 567 MB/s | 2287 MB/s | 47.85 % |
+| zstd 1.6.0 --fast --1 | 628 MB/s | 2315 MB/s | 41.01 % |
+| zstd 1.6.0 -1 | 558 MB/s | 1674 MB/s | 34.53 % |
+| zstd 1.6.0 -3 | 339 MB/s | 1542 MB/s | 31.20 % |
 | zlib 1.4 -1 | 115 MB/s | 389 MB/s | 36.45 % |
 
 </details>
@@ -97,21 +119,32 @@ Apple M3 (ARM64)
 
 | Codec | Compression | Decompression | Ratio |
 | :--- | ---: | ---: | ---: |
-| **zxc 1.0.0 -1** | 873 MB/s | **11639 MB/s** | **61.76 %** |
-| **zxc 1.0.0 -2** | 588 MB/s | **10363 MB/s** | **53.86 %** |
-| **zxc 1.0.0 -3** | 253 MB/s | **8352 MB/s** | **46.65 %** |
-| **zxc 1.0.0 -4** | 184 MB/s | **7535 MB/s** | **43.43 %** |
-| **zxc 1.0.0 -5** | 110 MB/s | **7038 MB/s** | **40.83 %** |
-| **zxc 1.0.0 -6** | 15.3 MB/s | **6051 MB/s** | **36.28 %** |
-| **zxc 1.0.0 -7** | 10.2 MB/s | **4702 MB/s** | **33.09 %** |
-| lz4 1.11.0 --fast -17 | 1321 MB/s | 6100 MB/s | 61.90 % |
-| lz4 1.11.0 | 800 MB/s | 5445 MB/s | 47.32 % |
-| lz4hc 1.11.0 -9 | 42.8 MB/s | 5274 MB/s | 36.75 % |
-| lzav 7.1 -1 | 724 MB/s | 3687 MB/s | 39.23 % |
-| snappy 1.3.1 | 564 MB/s | 2356 MB/s | 47.89 % |
-| zstd 1.5.7 --fast --1 | 662 MB/s | 2429 MB/s | 41.01 % |
-| zstd 1.5.7 -1 | 605 MB/s | 1885 MB/s | 34.53 % |
-| zstd 1.5.7 -3 | 369 MB/s | 1724 MB/s | 31.20 % |
+| **zxc 1.1.0 -1** | 950 MB/s | **11779 MB/s** | **61.76 %** |
+| **zxc 1.1.0 -2** | 641 MB/s | **10470 MB/s** | **53.86 %** |
+| **zxc 1.1.0 -3** | 334 MB/s | **8444 MB/s** | **46.20 %** |
+| **zxc 1.1.0 -4** | 257 MB/s | **7538 MB/s** | **42.14 %** |
+| **zxc 1.1.0 -5** | 188 MB/s | **7005 MB/s** | **40.00 %** |
+| **zxc 1.1.0 -6** | 20.0 MB/s | **5963 MB/s** | **36.20 %** |
+| **zxc 1.1.0 -7** | 16.0 MB/s | **4868 MB/s** | **33.06 %** |
+| zxc 1.1.0 -3 `--favor-encode-speed` | 382 MB/s | 7094 MB/s | 46.22 % |
+| zxc 1.1.0 -4 `--favor-encode-speed` | 299 MB/s | 6488 MB/s | 42.02 % |
+| zxc 1.1.0 -5 `--favor-encode-speed` | 226 MB/s | 6217 MB/s | 40.09 % |
+| zxc 1.1.0 -6 `--favor-encode-speed` | 28.2 MB/s | 5869 MB/s | 36.42 % |
+| zxc 1.1.0 -7 `--favor-encode-speed` | 22.9 MB/s | 4800 MB/s | 33.19 % |
+| zxc 1.1.0 -3 `--favor-decode-speed` | 321 MB/s | 9565 MB/s | 47.41 % |
+| zxc 1.1.0 -4 `--favor-decode-speed` | 248 MB/s | 8860 MB/s | 43.64 % |
+| zxc 1.1.0 -5 `--favor-decode-speed` | 183 MB/s | 8659 MB/s | 41.75 % |
+| zxc 1.1.0 -6 `--favor-decode-speed` | 19.9 MB/s | 7715 MB/s | 38.22 % |
+| zxc 1.1.0 -7 `--favor-decode-speed` | 15.7 MB/s | 5964 MB/s | 34.70 % |
+| lz4 1.11.0 --fast -17 | 1318 MB/s | 6102 MB/s | 61.90 % |
+| lz4 1.11.0 | 800 MB/s | 5450 MB/s | 47.32 % |
+| lz4hc 1.11.0 -9 | 42.6 MB/s | 5260 MB/s | 36.75 % |
+| lz4hc 1.11.0 -12 | 16.7 MB/s | 5485 MB/s | 36.46 % |
+| lzav 7.2 -1 | 712 MB/s | 3632 MB/s | 39.23 % |
+| snappy 1.3.1 | 565 MB/s | 2428 MB/s | 47.89 % |
+| zstd 1.6.0 --fast --1 | 668 MB/s | 2435 MB/s | 41.01 % |
+| zstd 1.6.0 -1 | 607 MB/s | 1889 MB/s | 34.53 % |
+| zstd 1.6.0 -3 | 362 MB/s | 1718 MB/s | 31.20 % |
 | zlib 1.4 -1 | 135 MB/s | 394 MB/s | 36.45 % |
 
 </details>
@@ -121,22 +154,33 @@ Apple M3 (ARM64)
 
 | Codec | Compression | Decompression | Ratio |
 | :--- | ---: | ---: | ---: |
-| **zxc 1.0.0 -1** | 733 MB/s | **8175 MB/s** | **61.76 %** |
-| **zxc 1.0.0 -2** | 485 MB/s | **6796 MB/s** | **53.86 %** |
-| **zxc 1.0.0 -3** | 215 MB/s | **5255 MB/s** | **46.65 %** |
-| **zxc 1.0.0 -4** | 159 MB/s | **4959 MB/s** | **43.43 %** |
-| **zxc 1.0.0 -5** | 93.6 MB/s | **4788 MB/s** | **40.83 %** |
-| **zxc 1.0.0 -6** | 11.9 MB/s | **4303 MB/s** | **36.28 %** |
-| **zxc 1.0.0 -7** | 8.02 MB/s | **3153 MB/s** | **33.09 %** |
-| lz4 1.11.0 --fast -17 | 1153 MB/s | 4968 MB/s | 61.90 % |
-| lz4 1.11.0 | 675 MB/s | 4115 MB/s | 47.32 % |
-| lz4hc 1.11.0 -9 | 35.2 MB/s | 3944 MB/s | 36.75 % |
-| lzav 7.1 -1 | 509 MB/s | 3027 MB/s | 39.23 % |
-| snappy 1.3.1 | 508 MB/s | 1838 MB/s | 47.89 % |
-| zstd 1.5.7 --fast --1 | 486 MB/s | 1779 MB/s | 41.01 % |
-| zstd 1.5.7 -1 | 442 MB/s | 1337 MB/s | 34.53 % |
-| zstd 1.5.7 -3 | 233 MB/s | 1207 MB/s | 31.20 % |
-| zlib 1.4 -1 | 106 MB/s | 355 MB/s | 36.45 % |
+| **zxc 1.1.0 -1** | 796 MB/s | **8079 MB/s** | **61.76 %** |
+| **zxc 1.1.0 -2** | 531 MB/s | **6749 MB/s** | **53.86 %** |
+| **zxc 1.1.0 -3** | 276 MB/s | **5321 MB/s** | **46.20 %** |
+| **zxc 1.1.0 -4** | 213 MB/s | **4879 MB/s** | **42.14 %** |
+| **zxc 1.1.0 -5** | 150 MB/s | **4820 MB/s** | **40.00 %** |
+| **zxc 1.1.0 -6** | 13.8 MB/s | **4278 MB/s** | **36.20 %** |
+| **zxc 1.1.0 -7** | 11.0 MB/s | **3218 MB/s** | **33.06 %** |
+| zxc 1.1.0 -3 `--favor-encode-speed` | 312 MB/s | 4891 MB/s | 46.22 % |
+| zxc 1.1.0 -4 `--favor-encode-speed` | 242 MB/s | 4529 MB/s | 42.02 % |
+| zxc 1.1.0 -5 `--favor-encode-speed` | 186 MB/s | 4556 MB/s | 40.09 % |
+| zxc 1.1.0 -6 `--favor-encode-speed` | 19.4 MB/s | 4211 MB/s | 36.42 % |
+| zxc 1.1.0 -7 `--favor-encode-speed` | 15.8 MB/s | 3184 MB/s | 33.19 % |
+| zxc 1.1.0 -3 `--favor-decode-speed` | 266 MB/s | 5436 MB/s | 47.41 % |
+| zxc 1.1.0 -4 `--favor-decode-speed` | 206 MB/s | 5010 MB/s | 43.64 % |
+| zxc 1.1.0 -5 `--favor-decode-speed` | 147 MB/s | 5082 MB/s | 41.75 % |
+| zxc 1.1.0 -6 `--favor-decode-speed` | 13.8 MB/s | 4645 MB/s | 38.22 % |
+| zxc 1.1.0 -7 `--favor-decode-speed` | 11.1 MB/s | 3383 MB/s | 34.70 % |
+| lz4 1.11.0 --fast -17 | 1144 MB/s | 4941 MB/s | 61.90 % |
+| lz4 1.11.0 | 670 MB/s | 4079 MB/s | 47.32 % |
+| lz4hc 1.11.0 -9 | 35.0 MB/s | 3915 MB/s | 36.75 % |
+| lz4hc 1.11.0 -12 | 12.4 MB/s | 4060 MB/s | 36.46 % |
+| lzav 7.2 -1 | 512 MB/s | 3003 MB/s | 39.23 % |
+| snappy 1.3.1 | 504 MB/s | 1823 MB/s | 47.89 % |
+| zstd 1.6.0 --fast --1 | 482 MB/s | 1844 MB/s | 41.01 % |
+| zstd 1.6.0 -1 | 442 MB/s | 1368 MB/s | 34.53 % |
+| zstd 1.6.0 -3 | 232 MB/s | 1238 MB/s | 31.20 % |
+| zlib 1.4 -1 | 105 MB/s | 352 MB/s | 36.45 % |
 
 </details>
 
@@ -149,8 +193,8 @@ Apple M3 (ARM64)
 > Data compressed once is read many times over a link: disk, network, another core. With transfer and decoding overlapped, a reader gets `min(decode speed, bandwidth ÷ ratio)` of original data per second. The chart divides that by the bandwidth, so 1x is sending the data uncompressed, and draws each codec at its best level for the link. Compression time is left out, as it is paid once.
 >
 > - **Below 0.4–0.6 GB/s the ratio decides**, and `zstd -3` is ahead.
-> - **From there on, a ZXC level delivers the most data**: -7 up to 1.0–1.9 GB/s, then the faster levels in turn. No LZ4 or LZ4HC level is ever above the ZXC curve.
-> - **Compression stops paying** once one decoding thread is slower than the link: past 8.2–14.6 GB/s for `zxc -1`, 5.0–6.2 GB/s for LZ4.
+> - **From there on, a ZXC level delivers the most data**: -7 up to 1.1–1.9 GB/s, then the faster levels in turn. No LZ4 or LZ4HC level is ever above the ZXC curve.
+> - **Compression stops paying** once one decoding thread is slower than the link: past 8.1–15.3 GB/s for `zxc -1`, 4.9–6.2 GB/s for LZ4.
 
 ## Features
 
@@ -161,15 +205,15 @@ Apple M3 (ARM64)
 - **Runs everywhere.** x86_64, ARM64, ARMv7, ARMv6, RISC-V, POWER, s390x, i386, with hand-tuned SIMD (AVX2/AVX-512/NEON).
 - **Production-grade.** Continuously fuzzed by OSS-Fuzz, ASan/UBSan/Valgrind-clean, a [specified wire format](docs/FORMAT.md) with conformance vectors, signed releases, BSD-3-Clause.
 
-**Used in** [ClickHouse](https://clickhouse.com/docs/reference/statements/create/table/codec) (experimental column codec) · **Packaged in** Debian 14, Ubuntu 26.10, Homebrew, vcpkg, Conan, Winget · **Benchmarked in** lzbench & TurboBench
+**Used in** [ClickHouse](https://clickhouse.com/docs/reference/statements/create/table/codec) (beta column codec) · **Packaged in** Debian 14, Ubuntu 26.10, Homebrew, vcpkg, Conan, Winget, Scoop · **Benchmarked in** lzbench & TurboBench
 
 ## Compression Levels
 
 *   **Levels 1–2 (Fast):** real-time assets: games, UI.
 *   **Levels 3–4 (Balanced, 3 is the default):** a better ratio than LZ4 at efficient compression speed.
 *   **Level 5 (Compact):** embedded and firmware: a better ratio than LZ4, much faster decode than Zstandard.
-*   **Level 6 (Density):** a better ratio *and* faster decode than LZ4HC on every measured platform; for archival, where compression time is amortized over many reads.
-*   **Level 7 (Ultra):** fills the gap between LZ4HC and Zstandard. It is denser than `zstd -1` (33.09 % against 34.53 %) and decodes 2.2x to almost 3x faster. Compression is the slowest tier.
+*   **Level 6 (Density):** a better ratio *and* faster decode than LZ4HC on every measured platform, even at its highest level (`lz4hc -12`); for archival, where compression time is amortized over many reads.
+*   **Level 7 (Ultra):** fills the gap between LZ4HC and Zstandard. It is denser than `zstd -1` (33.06 % against 34.53 %) and decodes 2.2x to 3.2x faster. Compression is the slowest tier.
 
 ## Usage
 
@@ -180,7 +224,7 @@ Apple M3 (ARM64)
 zxc assets.tar                        # level 3 (default) -> assets.tar.zxc
 zxc -z -5 assets.tar assets.tar.zxc   # level 5
 zxc -z -S assets.tar assets.tar.zxc   # seekable: O(1) random-access decompression
-zxc -5 --favor-decode-speed assets.tar    # a few % larger, decompresses up to 25 % faster
+zxc -5 --favor-decode-speed assets.tar    # a few % larger, decompresses faster
 
 # Decompress. "unzxc" (POSIX installs) is an alias for "zxc -d"
 zxc -d assets.tar.zxc assets.tar
@@ -265,6 +309,7 @@ ZXC is packaged in the major ecosystems:
 [![Homebrew](https://repology.org/badge/version-for-repo/homebrew/zxc.svg)](https://repology.org/project/zxc/versions)
 [![Debian 14](https://repology.org/badge/version-for-repo/debian_14/zxc.svg)](https://repology.org/project/zxc/versions)
 [![Ubuntu 26.10](https://repology.org/badge/version-for-repo/ubuntu_26_10/zxc.svg)](https://repology.org/project/zxc/versions)
+[![Scoop](https://repology.org/badge/version-for-repo/scoop/zxc.svg)](https://repology.org/project/zxc/versions)
 
 | Ecosystem | Install |
 | :--- | :--- |
@@ -272,8 +317,9 @@ ZXC is packaged in the major ecosystems:
 | [Conan](https://conan.io/) | `conan install -r conancenter --requires="zxc/[*]" --build=missing`, or `zxc/[*]` under `[requires]` in `conanfile.txt` |
 | [Homebrew](https://formulae.brew.sh/formula/zxc) | `brew install zxc` |
 | winget (Windows 10 1709+) | `winget install hellobertrand.zxc` |
+| [Scoop](https://scoop.sh/#/apps?q=zxc) | `scoop install zxc` |
 
-The vcpkg, Conan Center and winget recipes are community-maintained and can lag a release behind;
+The vcpkg, Conan Center, winget and Scoop recipes are community-maintained and can lag a release behind;
 if one does, open an issue on that registry's index repository. Rust, Python, Node.js, Go and WASM
 packages: [Language Bindings](#language-bindings).
 
@@ -321,6 +367,7 @@ Community-maintained bindings:
 | **Go** (native, no cgo) | pkg.go.dev | `go get github.com/chmike/zxc-go` | <https://github.com/chmike/zxc-go> | [@chmike](https://github.com/chmike) |
 | **Nim** | nimble | `nimble install zxc` | <https://github.com/openpeeps/zxc-nim> | [@georgelemon](https://github.com/georgelemon) |
 | **Free Pascal** | Build from source | Clone the repository | <https://github.com/Xelitan/Free-Pascal-port-of-ZXC-compressor-decompressor> | [@Xelitan](https://github.com/Xelitan) |
+| **C++** (C++23, header-only) | Build from source | Clone the repository | <https://github.com/toge/zxcpp> | [@toge](https://github.com/toge) |
 
 ## In-Place Decompression
 
@@ -376,8 +423,8 @@ Blocks are powers of two from 4 KB to 2 MB. The default, **512 KB**, favours rat
 
 | Block Size | cctx memory | dctx memory | Ratio (level -3) | Decompression gain vs 256 KB |
 |:----------:|:-----------:|:-----------:|:----------------:|:----------------------------:|
-| 256 KB | ~1.04 MB | ~514 KB | 47.21% | — |
-| 512 KB *(default)* | ~1.79 MB | ~1.0 MB | 46.65% *(−0.56 pp)* | +1% to +8% depending on CPU |
+| 256 KB | ~1.04 MB | ~514 KB | 46.86% | — |
+| 512 KB *(default)* | ~1.79 MB | ~1.0 MB | 46.20% *(−0.66 pp)* | +1% to +8% depending on CPU |
 
 ```bash
 # CLI — fall back to 256 KB blocks (e.g. embedded / streaming)
@@ -400,6 +447,7 @@ Two byte-frozen suites guard the format:
 
 ## Safety & Quality
 * **Continuous fuzzing**: Google [OSS-Fuzz](https://github.com/google/oss-fuzz) runs eight harnesses (roundtrip, decompress, block, in-place, push streaming, multi-threaded FILE* streaming, seekable, dictionary) around the clock, covering over 80 % of the library's lines ([coverage history](https://introspector.oss-fuzz.com/project-profile?project=zxc)). The same harnesses run under ClusterFuzzLite (ASan + UBSan) on every pull request touching the library.
+* **AI security scanning**: enrolled in Anthropic's [OSS Scanner](https://github.com/anthropics/oss-scanner), which tracks `main` against a project [threat model](https://github.com/anthropics/oss-scanner/blob/main/projects/zxc/threat_model.md).
 * **Dynamic analysis**: the CTest suite runs under ASan, UBSan and Valgrind in CI, with coverage tracked on Codecov.
 * **Static analysis**: Cppcheck, Clang Static Analyzer, CodeQL and Snyk.
 * **Safe API**: every operation takes an explicit buffer capacity.

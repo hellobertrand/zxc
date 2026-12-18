@@ -1,6 +1,6 @@
 {
   "name": "zxc-compress",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "ZXC: High-performance asymmetric lossless compression built for ultra-fast decode - Node.js native addon",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
@@ -45,6 +45,9 @@
   "devDependencies": {
     "semver": "^7.7.3",
     "vitest": "^5.0.2"
+  },
+  "overrides": {
+    "tar": "^8.0.2"
   },
   "binary": {
     "napi_versions": [

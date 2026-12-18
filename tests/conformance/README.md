@@ -7,10 +7,10 @@ Reference test vectors for validating any ZXC decoder implementation.
 ```
 v9/                 Corpus for format version 9 (FORMAT_VERSION declares it)
   valid/            18 *.zxc archives, *.expected outputs, *.zxd dictionaries
-  invalid/          35 *.zxc archives that must be rejected
+  invalid/          40 *.zxc archives that must be rejected
   vectors.sha256    Byte-stability manifest
 valid_cases.h       Recipe for each valid vector; gen_valid.c rebuilds them
-invalid_cases.h     Recipe for the 29 generated invalid ones; gen_invalid.c likewise
+invalid_cases.h     Recipe for the 34 generated invalid ones; gen_invalid.c likewise
 ```
 
 Vectors are frozen **per format version** and never regenerated once that version ships.
@@ -85,8 +85,8 @@ compression level, only the block type and the encodings it selects:
 All four literal encodings (`enc_lit` 0 to 3) and both token encodings
 (`enc_tok` 0 and 2) are exercised.
 
-35 invalid vectors, covering every row of the error table in `FORMAT.md` §11.1,
-each a well-formed archive with exactly one field corrupted (except the six
+40 invalid vectors, covering every row of the error table in `FORMAT.md` §11.1,
+each a well-formed archive with exactly one defect (except the six
 malformed-preamble cases, which never reach version-dependent parsing).
 
 `valid_cases.h` is the source of truth for what each vector is and why; keep it
@@ -110,11 +110,17 @@ sha256sum tests/conformance/v9/valid/*.zxc tests/conformance/v9/valid/*.expected
 
 ## Regenerating
 
-`test_conformance` rebuilds the generated vectors from their recipes on each run
-and compares with the committed bytes, so a hand-edited vector — or one left
-behind by an encoder change — fails the suite rather than drifting unnoticed.
-The six malformed-preamble cases are static files with no recipe; only the
-manifest guards them.
+`test_conformance` replays the recipes on each run.
+
+- **Valid vectors**: the recipe's output must decode to the `.expected` and carry
+  the committed file header (block size, checksum, dictionary, seek table). Its
+  bytes may differ: an encoder improvement shows as a `NOTE` and passes, since
+  the vectors stay frozen. The level leaves no mark in the header, so it is not
+  checked.
+- **Invalid vectors**: compared byte for byte. The six malformed-preamble cases
+  are static files with no recipe; only the manifest guards them.
+
+The generators below are for a new corpus, before its version ships.
 
 ```sh
 cmake --build build --target zxc_valid_gen zxc_invalid_gen

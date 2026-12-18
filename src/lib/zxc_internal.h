@@ -172,6 +172,11 @@ extern "C" {
  */
 #define ZXC_MEMSET(dst, val, n) __builtin_memset(dst, val, n)
 
+/** @def ZXC_MEMCMP
+ * @brief Memory compare using compiler built-in.
+ */
+#define ZXC_MEMCMP(a, b, n) __builtin_memcmp(a, b, n)
+
 /** @def ZXC_ALIGN
  * @brief Specifies memory alignment for a variable or structure.
  * @param x Alignment boundary in bytes (must be a power of 2).
@@ -207,9 +212,10 @@ extern "C" {
 #define LIKELY(x) (x)
 #define UNLIKELY(x) (x)
 #define RESTRICT __restrict
-#pragma intrinsic(memcpy, memset)
+#pragma intrinsic(memcpy, memset, memcmp)
 #define ZXC_MEMCPY(dst, src, n) memcpy(dst, src, n)
 #define ZXC_MEMSET(dst, val, n) memset(dst, val, n)
+#define ZXC_MEMCMP(a, b, n) memcmp(a, b, n)
 
 /** @def ZXC_ALIGN
  * @brief Specifies memory alignment for a variable or structure (MSVC).
@@ -236,6 +242,7 @@ extern "C" {
 #define ZXC_PREFETCH_READ(ptr)
 #define ZXC_MEMCPY(dst, src, n) memcpy(dst, src, n)
 #define ZXC_MEMSET(dst, val, n) memset(dst, val, n)
+#define ZXC_MEMCMP(a, b, n) memcmp(a, b, n)
 
 /** @def ZXC_ALWAYS_INLINE
  * @brief Forces a function to be inlined (fallback for non-GCC/Clang/MSVC compilers).
@@ -580,6 +587,27 @@ static_assert(ZXC_SEQ_LL_BITS + ZXC_SEQ_ML_BITS + ZXC_SEQ_OFF_BITS == 32,
 #define ZXC_LZ_HASH_SIZE (1U << ZXC_LZ_HASH_BITS)
 /** @brief Sliding window size (64 KB). */
 #define ZXC_LZ_WINDOW_SIZE (1U << 16)
+/** @brief Dual-hash parse (level 3): address bits of its 8-byte hash table, which
+ *         borrows the memory of `chain_table`. */
+#define ZXC_LZ_LONG_HASH_BITS 14
+/** @brief Dual-hash parse: a match shorter than this is challenged at ip + 1. */
+#define ZXC_LZ_DUAL_LAZY_LEN 16
+/** @brief Dual-hash parse: a match shorter than this is challenged from its end. */
+#define ZXC_LZ_DUAL_END_PROBE_LEN 64
+/** @brief Dual-hash parse: see zxc_lz77_params_t::step_shift. */
+#define ZXC_LZ_DUAL_STEP_SHIFT 4
+/** @brief Dual-hash parse: zxc_lz77_params_t::split_max, above the chain's to keep
+ *         its decode speed. */
+#define ZXC_LZ_DUAL_SPLIT_MAX 40
+/** @brief Row parse, levels 4 and 5: log2 of the slots of a row, and address bits
+ *         of the rows for one slot per window position. `chain_table` holds the
+ *         positions and `hash_table` the tags, slot 0 of a tag row being its head. */
+#define ZXC_LZ_ROW_LOG_L4 3
+#define ZXC_LZ_ROW_BITS_L4 13
+#define ZXC_LZ_ROW_LOG_L5 5
+#define ZXC_LZ_ROW_BITS_L5 11
+/** @brief Row parse: a shorter block keeps the chain, short there and cheaper. */
+#define ZXC_LZ_ROW_MIN_BLOCK (16U << 10)
 /** @brief Mask for ring-buffer indexing into chain_table (power-of-two window). */
 #define ZXC_LZ_WINDOW_MASK (ZXC_LZ_WINDOW_SIZE - 1U)
 /** @brief Minimum match length for an LZ77 match. */
@@ -610,6 +638,15 @@ static_assert((ZXC_LZ_WINDOW_SIZE & ZXC_LZ_WINDOW_MASK) == 0,
               "ZXC_LZ_WINDOW_SIZE must be a power of two (ring mask)");
 static_assert(ZXC_LZ_WINDOW_SIZE <= (1U << ZXC_SEQ_OFF_BITS),
               "chain_table holds window positions in 16 bits");
+static_assert((sizeof(uint32_t) << ZXC_LZ_LONG_HASH_BITS) <= ZXC_LZ_WINDOW_SIZE * sizeof(uint16_t),
+              "the long-hash table must fit in chain_table");
+static_assert(ZXC_LZ_ROW_LOG_L4 == 3 && ZXC_LZ_ROW_LOG_L5 == 5,
+              "zxc_row_matches() compares 8 or 32 tags");
+static_assert((1U << (ZXC_LZ_ROW_LOG_L4 + ZXC_LZ_ROW_BITS_L4)) <= ZXC_LZ_WINDOW_SIZE &&
+                  (1U << (ZXC_LZ_ROW_LOG_L5 + ZXC_LZ_ROW_BITS_L5)) <= ZXC_LZ_WINDOW_SIZE,
+              "the rows must fit in chain_table");
+static_assert(ZXC_LZ_WINDOW_SIZE <= ZXC_LZ_HASH_SIZE * sizeof(uint32_t),
+              "the row tags must fit in hash_table");
 
 /**
  * @brief Reads a Prefix Varint encoded integer.
@@ -694,11 +731,11 @@ static ZXC_ALWAYS_INLINE uint32_t zxc_read_varint(const uint8_t** ptr, const uin
 /** @brief Mispredict rate, in percent of a block's escapes, from which the
  *         default policy splits the block. */
 #define ZXC_SPL_MATCH_SPLIT_MIN_MISPREDICT_PCT 80
-/** @brief zxc_spl_match_split_analyze's escape histograms: four rotating lanes of
- *         [escape][context] counts, carved from the compression workspace. */
-typedef uint32_t zxc_spl_match_split_hist_t[4][2][1U << ZXC_SPL_MATCH_SPLIT_CTX_BITS];
-static_assert(ZXC_SPL_MATCH_SPLIT_CTX_BITS <= CHAR_BIT,
-              "a context is recorded in one byte of buf_split");
+/** @brief zxc_spl_match_split_analyze's histograms by context, carved from the
+ *         compression workspace: four rotating lanes of sequences, one of escapes. */
+typedef uint32_t zxc_spl_match_split_hist_t[5][1U << ZXC_SPL_MATCH_SPLIT_CTX_BITS];
+static_assert(ZXC_SPL_MATCH_SPLIT_CTX_BITS + 3 <= 32,
+              "four contexts are read from one 32-bit word");
 /** @brief Longest match favor_decode_speed splits, as a length code: 128 bytes.
  *
  * Knee on silesia (M3, 2026-10-17): 0.3 percent of the sequences stay
@@ -778,13 +815,27 @@ static_assert(ZXC_DICT_SIZE_MAX <= ZXC_LZ_MAX_DIST, "a dictionary must stay with
 static_assert(ZXC_OPT_LONG_MATCH_SKIP <=
                   ZXC_LZ_MIN_MATCH_LEN + ZXC_TOKEN_ML_MASK + ZXC_VARINT_2B_LIMIT,
               "covered positions relax only the first two match cost classes");
-/** @brief Minimum literal count for the sample-based Huffman cost estimator
- *         used by the optimal parser. Below this, the strided sample is too
- *         small for the resulting code-lengths to be statistically reliable,
- *         so the estimator falls back to RAW cost (8 bits/byte). */
-#define ZXC_OPT_LIT_SAMPLE_MIN 1024
-/** @brief Bytes that estimator samples per block: enough for a 256-symbol histogram. */
-#define ZXC_OPT_LIT_SAMPLE_TARGET 4096
+/** @brief Minimum block size for the optimal parser's Huffman cost estimator.
+ *         Below this, the histogram is too small for its code lengths to be
+ *         reliable, so the estimator falls back to RAW cost (8 bits/byte). */
+#define ZXC_OPT_LIT_EST_MIN 1024
+/** @brief Long-chain keys: a match of at least that length is on its chain. */
+#define ZXC_OPT_LONG1_LEN 8
+#define ZXC_OPT_LONG2_LEN 32
+#define ZXC_OPT_LONG_HASH_BITS 16
+/** @brief 5-byte chain candidates before the 8-byte chain takes over. */
+#define ZXC_OPT_SHORT_BUDGET 8
+/** @brief Long-chain sizes for blocks of 2^ob bytes: heads of ob + 1 bits, one
+ *         link per position. Positions stay below 2^ob, so links need no mask. */
+#define ZXC_OPT_LONG_HEAD_BITS(ob) \
+    ((ob) + 1 < ZXC_OPT_LONG_HASH_BITS ? (ob) + 1 : ZXC_OPT_LONG_HASH_BITS)
+#define ZXC_OPT_LONG_HEAD_SIZE(ob) \
+    ZXC_ALIGN_CL(((size_t)1 << ZXC_OPT_LONG_HEAD_BITS(ob)) * sizeof(uint32_t))
+#define ZXC_OPT_LONG_CHAIN_SIZE(ob)                                                        \
+    ZXC_ALIGN_CL((((size_t)1 << (ob)) < ZXC_LZ_WINDOW_SIZE ? (size_t)1 << (ob)             \
+                                                           : (size_t)ZXC_LZ_WINDOW_SIZE) * \
+                 sizeof(uint16_t))
+#define ZXC_OPT_LONG_SIZE(ob) (2 * (ZXC_OPT_LONG_HEAD_SIZE(ob) + ZXC_OPT_LONG_CHAIN_SIZE(ob)))
 
 /** @} */
 
@@ -793,9 +844,9 @@ static_assert(ZXC_OPT_LONG_MATCH_SKIP <=
  *  (Sec 7.1) and the archive digest (Sec 7.3). The header-hash and digest values
  *  are fixed by the on-disk format; changing them is a version bump.
  *  @{ */
-/** @brief Golden-ratio prime: header hashes and the digest spread. */
+/** @brief Golden-ratio prime: header hashes, digest spread, long LZ hashes. */
 #define ZXC_HASH_GOLDEN64 0x9E3779B97F4A7C15ULL
-/** @brief Vigna's xorshift* multiplier: the 5-byte LZ hash and the digest fold. */
+/** @brief Vigna's xorshift* multiplier: 5- and 32-byte LZ hashes, digest fold. */
 #define ZXC_HASH_XORSHIFT64 0x2545F4914F6CDD1DULL
 /** @brief Marsaglia 32-bit multiplier: the 4-byte LZ and dictionary hash. */
 #define ZXC_HASH_MULT32 0x2D35182DU
@@ -886,10 +937,8 @@ typedef struct {
     uint32_t codes[ZXC_HUF_NUM_SYMBOLS];   /**< Leaf codes as laid out in @c tree. */
     uint8_t code_len[ZXC_HUF_NUM_SYMBOLS]; /**< Unpacked code lengths. */
 } zxc_dict_huf_state_t;
-/** @brief RLE margin shift: source of the legacy below-ULTRA premium used by
- *         ::zxc_ss_prem_rle_q8 (256 >> shift reproduces the historical
- *         RLE-vs-RAW margin exactly). */
-#define ZXC_RLE_MARGIN_SHIFT 5
+/** @brief RLE premium below ::ZXC_LEVEL_DENSITY: `256 >> shift` (6.25%). */
+#define ZXC_RLE_MARGIN_SHIFT 4
 /** @brief Huffman margin shift: source of the legacy below-ULTRA premium used
  *         by ::zxc_ss_prem_huf_q8 (the frozen ::ZXC_HUF_MIN_LITERALS floor was
  *         also historically derived from it). */
@@ -937,9 +986,9 @@ typedef struct {
  *  the RAW copy path, expressed in bytes:
  *  `tax = (n_decoded_bytes * PREM) >> 8`. Only the premium is per-level:
  *
- *  - Below DENSITY, the premiums reproduce the historical fixed margins
- *    EXACTLY (8 = 3.125% = the old `>> 5` margins), keeping the sub-DENSITY
- *    levels (1-5) output byte-stable.
+ *  - Below DENSITY, `PREM_HUF = 8` (3.125%, the historical `>> 5` margin)
+ *    and `PREM_RLE = 16` (6.25%): RLE decodes slower than a copy on short
+ *    repeated strings.
  *  - At DENSITY and above the physical premiums apply: `PREM_HUF = 4` (1.56%
  *    -- the entropy decoder costs ~0.5 ns/B over a raw copy, so ~1 byte of
  *    size buys ~30 ns of decode; validated on silesia: ~0.8 pt of ratio for
@@ -953,11 +1002,9 @@ typedef struct {
  *
  * Feeds @ref ZXC_SS_TAX, which charges an RLE candidate `n * premium >> 8`
  * decode-tax bytes over the RAW copy path. Below @ref ZXC_LEVEL_DENSITY the
- * premium is `256 >> ZXC_RLE_MARGIN_SHIFT` (8 = 3.125%), reproducing the
- * historical RLE-vs-RAW margin exactly so those levels keep byte-stable
- * selection. At @ref ZXC_LEVEL_DENSITY and above the physical premium 1 (0.39%)
- * applies: RLE decodes at near copy speed, so it needs only a token tax to break
- * ties toward RAW.
+ * premium is `256 >> ZXC_RLE_MARGIN_SHIFT` (6.25%): RLE decodes slower
+ * than RAW on short repeated strings. At @ref ZXC_LEVEL_DENSITY
+ * and above the premium is 1 (0.39%), a tie-breaker toward RAW.
  *
  * @param[in] level Compression level.
  * @return Decode premium in Q8 (RLE decode-tax bytes per 256 decoded bytes).
@@ -1011,6 +1058,7 @@ typedef struct {
     int checksum_enabled;
     int seekable;
     int favor_decode_speed; /* growth budget in percent, 0 = off */
+    int favor_encode_speed; /* 1 = on */
     const void* dict;
     size_t dict_size;
     const void* dict_huf;
@@ -1052,25 +1100,6 @@ static inline int zxc_huf_enc_max_code_len(const int level) {
     return (level >= ZXC_LEVEL_ULTRA) ? ZXC_HUF_MAX_CODE_LEN_ULTRA : ZXC_HUF_MAX_CODE_LEN_DENSITY;
 }
 
-/**
- * @brief Boundary package-merge work item.
- *
- * Each level holds at most `2 * ZXC_HUF_NUM_SYMBOLS` of these; exposed so
- * callers can size pre-allocated scratch via ::ZXC_HUF_BUILD_SCRATCH_SIZE.
- */
-typedef struct {
-    uint32_t weight; /**< Accumulated weight (summed frequency) of the package. */
-    int16_t left;    /**< Left child index, or -1 for a leaf. */
-    int16_t right;   /**< Right child index, or -1 for a leaf. */
-    int16_t sym;     /**< Symbol index for a leaf, or -1 for an internal node. */
-} zxc_huf_pm_item_t;
-
-/** @brief Trace-back stack frame for the package-merge code-length recovery. */
-typedef struct {
-    int8_t lvl;  /**< Package-merge level being traced back. */
-    int16_t idx; /**< Item index within that level. */
-} zxc_huf_pm_frame_t;
-
 /** @brief A live symbol and its weight, the package-merge sort key. */
 typedef struct {
     uint32_t w;  /**< Frequency. */
@@ -1081,42 +1110,44 @@ typedef struct {
  *         previous level. */
 #define ZXC_HUF_PM_LEVEL_BOUND (2 * ZXC_HUF_NUM_SYMBOLS)
 
-/** @brief Worst-case scratch size (bytes) for ::zxc_huf_build_code_lengths.
- *         Carved by the function into items / counts / stack regions; sized
- *         for the worst-case alphabet (n = `ZXC_HUF_NUM_SYMBOLS`). Includes
- *         a small alignment slack between regions. */
-#define ZXC_HUF_BUILD_SCRATCH_SIZE                                         \
-    ((size_t)ZXC_HUF_MAX_CODE_LEN_ULTRA * (size_t)ZXC_HUF_PM_LEVEL_BOUND * \
-         sizeof(zxc_huf_pm_item_t) +                                       \
-     8U + (size_t)ZXC_HUF_MAX_CODE_LEN_ULTRA * sizeof(int) + 8U +          \
-     (size_t)ZXC_HUF_MAX_CODE_LEN_ULTRA * (size_t)ZXC_HUF_PM_LEVEL_BOUND * \
-         sizeof(zxc_huf_pm_frame_t))
+/** @brief Package-merge workspace: the leaf weights, two rolling levels of item
+ *         weights, and what the trace-back reads. */
+typedef struct {
+    uint32_t w[3][ZXC_HUF_PM_LEVEL_BOUND];
+    int count[ZXC_HUF_MAX_CODE_LEN_ULTRA]; /**< Items of each level. */
+    /** Packages among the first i items of each level. */
+    uint16_t packs[ZXC_HUF_MAX_CODE_LEN_ULTRA][ZXC_HUF_PM_LEVEL_BOUND];
+} zxc_huf_pm_ws_t;
+
+/** @brief Scratch size (bytes) for ::zxc_huf_build_code_lengths. */
+#define ZXC_HUF_BUILD_SCRATCH_SIZE sizeof(zxc_huf_pm_ws_t)
 
 /** @brief Slot-ledger DP bound, coarse symbols per plane axis; the nudge groups
  *         symbols to stay under it. */
 #define ZXC_HUF_NUDGE_DP_M 64
+/** @brief States of one DP level: symbols placed, by internal nodes open. */
+#define ZXC_HUF_NUDGE_DP_PLANE ((ZXC_HUF_NUDGE_DP_M + 1) * (ZXC_HUF_NUDGE_DP_M / 2 + 1))
 
 /** @brief Workspace of ::zxc_huf_nudge_code_lengths: tables and DP planes, once a
- *         10 KiB frame and a per-block allocation. Sits ::ZXC_HUF_NUDGE_SCRATCH_OFF
- *         into the scratch, past the rebuilds' region. */
+ *         10 KiB frame and a per-block allocation. */
 typedef struct {
+    zxc_huf_pm_ws_t pm;                        /**< Rebuilds at reduced caps. */
     uint64_t pf[ZXC_HUF_NUM_SYMBOLS + 1];      /**< Canonical-order prefix sums. */
     uint64_t pf_rank[ZXC_HUF_NUM_SYMBOLS + 1]; /**< Frequency-rank prefix sums. */
     uint64_t pfg[ZXC_HUF_NUDGE_DP_M + 1];      /**< Group-mass prefix sums. */
-    uint64_t jcur[(ZXC_HUF_NUDGE_DP_M + 1) * (ZXC_HUF_NUDGE_DP_M + 1)]; /**< DP plane. */
-    uint64_t jnxt[(ZXC_HUF_NUDGE_DP_M + 1) * (ZXC_HUF_NUDGE_DP_M + 1)]; /**< Next plane. */
+    uint64_t jcur[ZXC_HUF_NUDGE_DP_PLANE];     /**< DP plane. */
+    uint64_t jnxt[ZXC_HUF_NUDGE_DP_PLANE];     /**< Next plane. */
     /** Per-level arrival choice, c <= ZXC_HUF_NUDGE_DP_M. */
-    uint8_t arrive[(ZXC_HUF_MAX_CODE_LEN_ULTRA + 1) * (ZXC_HUF_NUDGE_DP_M + 1) *
-                   (ZXC_HUF_NUDGE_DP_M + 1)];
+    uint8_t arrive[ZXC_HUF_MAX_CODE_LEN_ULTRA * ZXC_HUF_NUDGE_DP_PLANE];
+    /** Last dyadic block of a run, by half the open slots and the run length. */
+    uint8_t last[ZXC_HUF_NUDGE_DP_M / 2 + 1][ZXC_HUF_NUDGE_DP_M + 1];
     zxc_huf_pm_leaf_t leaves[ZXC_HUF_NUM_SYMBOLS]; /**< Live symbols, sorted. */
     int16_t sym_order[ZXC_HUF_NUM_SYMBOLS];        /**< Symbols by descending frequency. */
     uint8_t cand[4][ZXC_HUF_NUM_SYMBOLS];          /**< Candidate code lengths. */
 } zxc_huf_nudge_ws_t;
 
-/** @brief Offset of the ::zxc_huf_nudge_ws_t inside a nudge scratch. */
-#define ZXC_HUF_NUDGE_SCRATCH_OFF ZXC_ALIGN_CL(ZXC_HUF_BUILD_SCRATCH_SIZE)
-/** @brief Scratch size (bytes) for ::zxc_huf_nudge_code_lengths: builder's, then workspace. */
-#define ZXC_HUF_NUDGE_SCRATCH_SIZE (ZXC_HUF_NUDGE_SCRATCH_OFF + sizeof(zxc_huf_nudge_ws_t))
+/** @brief Scratch size (bytes) for ::zxc_huf_nudge_code_lengths. */
+#define ZXC_HUF_NUDGE_SCRATCH_SIZE sizeof(zxc_huf_nudge_ws_t)
 
 /**
  * @brief The four DP partitions the optimal parser carves out of opt_scratch.
@@ -1250,6 +1281,8 @@ static ZXC_ALWAYS_INLINE zxc_lz77_params_t zxc_get_lz77_params(const int level) 
     // The distance floor stops at level 5: the slow levels keep every distance.
     // Default match splitting at levels 3-5 only: 1-2 are PAK; favor_decode_speed
     // also reaches 6-7.
+    // Levels 3-5: for the blocks that keep the chain (see zxc_spl_parse); the
+    // knobs of the other parses follow this function.
     // search_depth, sufficient_len, use_lazy, lazy_attempts, lazy_len_threshold, step_base,
     // step_shift, min_offset, split_max
     static const zxc_lz77_params_t table[7] = {
@@ -1264,6 +1297,40 @@ static ZXC_ALWAYS_INLINE zxc_lz77_params_t zxc_get_lz77_params(const int level) 
     return (level >= ZXC_LEVEL_ULTRA)
                ? (zxc_lz77_params_t){128, 256, 0, 0, 0, 1, 8, 1, 0}
                : table[level < ZXC_LEVEL_FASTEST ? ZXC_LEVEL_FASTEST : level];
+}
+
+/** @brief Shape of the row parse at one level: see zxc_lz77_row_parse_spl_impl(). */
+typedef struct {
+    uint8_t row_log;         /**< log2 of the slots of a row */
+    uint8_t row_bits;        /**< address bits of the rows */
+    uint8_t step_shift;      /**< see zxc_lz77_params_t::step_shift */
+    uint8_t split_max;       /**< see zxc_lz77_params_t::split_max */
+    uint8_t lazy_next_len;   /**< a match shorter than this is challenged at ip + 1; 0: none */
+    uint8_t lazy_end_len;    /**< a match shorter than this is challenged from its end; 0: none */
+    uint16_t sufficient_len; /**< see zxc_lz77_params_t::sufficient_len */
+} zxc_row_params_t;
+
+/** @brief Row parse at @p level, 4 or 5. Level 4 searches at more positions than
+ *         its chain parse and challenges its shortest matches only: each one
+ *         left in place is a sequence more to decode. With @p fast
+ *         (ZXC_C_FAVOR_ENCODE_SPEED), level 4 drops that challenge and level 5
+ *         takes the rows of level 4. */
+static ZXC_ALWAYS_INLINE zxc_row_params_t zxc_get_row_params(const int level, const int fast) {
+    if (level <= ZXC_LEVEL_BALANCED)
+        return (zxc_row_params_t){.row_log = ZXC_LZ_ROW_LOG_L4,
+                                  .row_bits = ZXC_LZ_ROW_BITS_L4,
+                                  .step_shift = 6,
+                                  .split_max = 28,
+                                  .lazy_next_len = (uint8_t)(fast ? 0 : 7),
+                                  .lazy_end_len = 0,
+                                  .sufficient_len = 32};
+    return (zxc_row_params_t){.row_log = (uint8_t)(fast ? ZXC_LZ_ROW_LOG_L4 : ZXC_LZ_ROW_LOG_L5),
+                              .row_bits = (uint8_t)(fast ? ZXC_LZ_ROW_BITS_L4 : ZXC_LZ_ROW_BITS_L5),
+                              .step_shift = 8,
+                              .split_max = 23,
+                              .lazy_next_len = 0,
+                              .lazy_end_len = 128,
+                              .sufficient_len = 256};
 }
 
 /**
@@ -1694,6 +1761,16 @@ static ZXC_ALWAYS_INLINE int zxc_ctz64(const uint64_t x) {
 #endif
 }
 
+/** @brief @p x rotated right by @p r bits, @p r in [0, 32). */
+static ZXC_ALWAYS_INLINE uint32_t zxc_rotr32(const uint32_t x, const uint32_t r) {
+    return (x >> r) | (x << ((32 - r) & 31));
+}
+
+/** @brief @p x rotated right by @p r bits, @p r in [0, 64). */
+static ZXC_ALWAYS_INLINE uint64_t zxc_rotr64(const uint64_t x, const uint32_t r) {
+    return (x >> r) | (x << ((64 - r) & 63));
+}
+
 /** @brief Blocks in @p total_decomp bytes of @p block_size: the seek table's entry
  *  count, which the SEK header's field (table size modulo 2^32) cannot give. */
 static ZXC_ALWAYS_INLINE uint64_t zxc_seek_block_count(const uint64_t total_decomp,
@@ -1875,9 +1952,9 @@ int zxc_huf_build_code_lengths(const uint32_t* RESTRICT freq, uint8_t* RESTRICT 
  *
  * @param[in]     freq         Frequency table of length `ZXC_HUF_NUM_SYMBOLS`.
  * @param[in,out] code_len     Lengths from ::zxc_huf_build_code_lengths.
- * @param[in]     scratch      Optional: the rebuilds' region, plus the workspace
- *                             when @p scratch_cap reaches ::ZXC_HUF_NUDGE_SCRATCH_SIZE
- *                             (else the workspace is allocated for the call).
+ * @param[in]     scratch      Optional, 8-byte aligned: the workspace, when
+ *                             @p scratch_cap reaches ::ZXC_HUF_NUDGE_SCRATCH_SIZE
+ *                             (else it is allocated for the call).
  * @param[in]     scratch_cap  Bytes at @p scratch.
  * @param[in]     max_code_len Cap the caller built with (level cap).
  * @return 1 if @p code_len was adjusted, 0 if kept.
@@ -1984,6 +2061,16 @@ int zxc_huf_decode_section_dict(const uint8_t* RESTRICT payload, size_t payload_
 // ---------------------------------------------------------------------------
 
 /**
+ * @brief What a parse leaves in `hash_table` and `chain_table`: the next block
+ *        clears what it would misread, see zxc_lz_open_block().
+ */
+typedef enum {
+    ZXC_LZ_TABLES_CHAIN = 0, /**< Epoch-marked heads and chain links; also the initial state. */
+    ZXC_LZ_TABLES_DUAL,      /**< The same heads, and the long-hash table in `chain_table`. */
+    ZXC_LZ_TABLES_ROW        /**< Tags over `hash_table`, row positions in `chain_table`. */
+} zxc_lz_tables_t;
+
+/**
  * @struct zxc_cctx_t
  * @brief Compression / decompression context.
  *
@@ -1998,15 +2085,18 @@ int zxc_huf_decode_section_dict(const uint8_t* RESTRICT payload, size_t payload_
  * - @c epoch: drives "lazy hash table invalidation". Instead of memset-ing
  *   the hash table for every block, we store `(epoch << offset_bits) | offset`; an
  *   entry whose stored epoch differs from `ctx->epoch` is treated as empty.
+ * - @c lz_tables: the levels 3 to 5 keep other structures in the two tables on
+ *   some blocks; it names what the last block left there.
  */
 typedef struct {
     // Hot zone: random access / high frequency.
     // Kept at the start to ensure they reside in the first cache line (64 bytes).
-    uint32_t* hash_table;  /**< Hash table for LZ77 match positions (epoch|pos). */
-    uint8_t* hash_tags;    /**< Split tag table for fast match rejection (8-bit tags). */
-    uint16_t* chain_table; /**< Chain table for collision resolution. */
-    void* memory_block;    /**< Single allocation block owner. */
-    uint32_t epoch;        /**< Current epoch for lazy hash table invalidation. */
+    uint32_t* hash_table;      /**< Hash table for LZ77 match positions (epoch|pos). */
+    uint8_t* hash_tags;        /**< Split tag table for fast match rejection (8-bit tags). */
+    uint16_t* chain_table;     /**< Chain table for collision resolution. */
+    void* memory_block;        /**< Single allocation block owner. */
+    uint32_t epoch;            /**< Current epoch for lazy hash table invalidation. */
+    zxc_lz_tables_t lz_tables; /**< What the last parse left in the two tables. */
 
     // Warm zone: sequential access per sequence.
     uint32_t* buf_sequences; /**< Buffer for sequence records (packed: LL(8)|ML(8)|Offset(16)). */
@@ -2038,10 +2128,15 @@ typedef struct {
                                             Also the Huffman code-length builder's and
                                             nudge's scratch (::ZXC_HUF_NUDGE_SCRATCH_SIZE). */
     size_t opt_scratch_cap;            /**< Current capacity of opt_scratch in bytes. */
+    uint8_t* opt_long;                 /**< Long-match chains, level >= 6 only. */
+    uint32_t opt_long_epoch;           /**< opt_long epoch: per block, never restored. */
+    uint32_t opt_long_bits;            /**< opt_long head bits: from the block size, not
+                                            from a larger workspace kept for it. */
     int checksum_enabled;              /**< 1 if checksum calculation/verification is enabled. */
     int compression_level;             /**< Compression level. */
     uint8_t split_budget_pct;          /**< ZXC_C_FAVOR_DECODE_SPEED: growth budget in
                                             percent, 0 = off. */
+    uint8_t encode_speed;              /**< ZXC_C_FAVOR_ENCODE_SPEED: 1 = on. */
     size_t dict_size;                  /**< Dictionary prefill size (0 = no dictionary). */
     uint8_t* dict_buffer;              /**< [dict | data] concat scratch carved from memory_block
                                             when dict_size > 0 (NULL otherwise). */
@@ -2085,6 +2180,12 @@ typedef struct zxc_dict_snap_s {
     uint8_t* tables;      /**< Copy mode: hash_table then hash_tags. List mode: slots,
                                positions (16-bit each) then tags. */
     uint8_t* dict;        /**< Copy of the dictionary, to recognise it. */
+    // Long chains of the optimal parser (levels 6-7), kept in opt_long between blocks.
+    uint16_t* long_heads;   /**< Per chain, 2^long_cap_bits head positions; NULL below level 6. */
+    uint16_t* long_chain;   /**< Per chain, links over [0, capacity). */
+    uint32_t long_cap_bits; /**< log2 of the entries of one long_heads table. */
+    uint32_t long_bits;     /**< Head bits the long chains were hashed with; 0 = none. */
+    uint32_t long_epoch;    /**< opt_long_epoch while opt_long holds them alone; 0 = not. */
 } zxc_dict_snap_t;
 
 /** @brief Most live slots in list mode; more use copy mode. */
@@ -2094,7 +2195,7 @@ typedef struct zxc_dict_snap_s {
 #define ZXC_DICT_SNAP_TABLES_SIZE (ZXC_LZ_HASH_SIZE * (sizeof(uint32_t) + sizeof(uint8_t)))
 
 /** @brief Snapshot bytes zxc_cctx_init allocates for @p dict_size (0 = none). */
-size_t zxc_dict_snap_size(size_t dict_size);
+size_t zxc_dict_snap_size(size_t dict_size, size_t chunk_size, int level);
 
 /**
  * @brief Initialises a ZXC compression / decompression context in place.

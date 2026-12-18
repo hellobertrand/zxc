@@ -949,6 +949,54 @@ case "$(uname -s 2>/dev/null)" in
         ;;
 esac
 
+# 22.6 A file operand of -r is opened by the name given: a link is skipped, a
+#      file below a linked directory is taken
+case "$(uname -s 2>/dev/null)" in
+    MINGW*|MSYS*|CYGWIN*) ;;
+    *)
+        mkdir -p "$TEST_DIR/rec_file/real"
+        cp "$TEST_FILE" "$TEST_DIR/rec_file/real/f.txt"
+        ln -s real/f.txt "$TEST_DIR/rec_file/link.txt"
+        ln -s real "$TEST_DIR/rec_file/dir_link"
+        REC_OUT=$("$ZXC_BIN" -r -3 "$TEST_DIR/rec_file/link.txt" "$TEST_DIR/rec_file/dir_link/f.txt" 2>&1); REC_RC=$?
+        if [[ $REC_RC -eq 0 ]] && [[ ! -e "$TEST_DIR/rec_file/link.txt.zxc" ]] && \
+           [[ "$REC_OUT" == *"is a link, ignored"* ]] && \
+           "$ZXC_BIN" -t -r -q "$TEST_DIR/rec_file/dir_link/f.txt.zxc"; then
+            log_pass "-r file operands: link skipped, file opened by the name given"
+        else
+            log_fail "-r file operands (rc=$REC_RC): $REC_OUT"
+        fi
+        ;;
+esac
+
+# 22.7 A directory whose path reaches 4096 bytes is reported and skipped; the
+#      walk goes on (POSIX only: MAX_PATH bounds the walk on Windows).
+case "$(uname -s 2>/dev/null)" in
+    MINGW*|MSYS*|CYGWIN*) ;;
+    *)
+        mkdir -p "$TEST_DIR/rec_long/tree" "$TEST_DIR/rec_long/next"
+        cp "$TEST_FILE" "$TEST_DIR/rec_long/tree/top.txt"
+        cp "$TEST_FILE" "$TEST_DIR/rec_long/next/f.txt"
+        REC_NAME=$(printf 'd%.0s' {1..200})
+        # 25 levels of 200 bytes, entered one by one to stay below PATH_MAX
+        (cd "$TEST_DIR/rec_long/tree" && for i in {1..25}; do
+            mkdir "$REC_NAME" && cd "$REC_NAME" || exit 1
+        done)
+        set +e
+        REC_OUT=$("$ZXC_BIN" -r -3 "$TEST_DIR/rec_long/tree" "$TEST_DIR/rec_long/next" 2>&1)
+        REC_RC=$?
+        set -e
+        if [[ $REC_RC -eq 1 ]] && [[ -f "$TEST_DIR/rec_long/tree/top.txt.zxc" ]] && \
+           [[ -f "$TEST_DIR/rec_long/next/f.txt.zxc" ]] && \
+           [[ $(printf '%s\n' "$REC_OUT" | grep -c "cannot open directory") -eq 1 ]]; then
+            log_pass "Recursive mode skips a directory whose path is too long (-r)"
+        else
+            log_fail "Recursive mode on a deep tree (rc=$REC_RC): ${REC_OUT:0:200}"
+        fi
+        rm -rf "$TEST_DIR/rec_long"
+        ;;
+esac
+
 # 23. Block Size Tests (-B)
 echo "Testing Block Size (-B)..."
 
@@ -1275,6 +1323,97 @@ case "$(uname -s 2>/dev/null)" in
             log_pass "--train replaces a link at its output, never follows it"
         else
             log_fail "--train link output: rc=$RC_NOF/$RC_F (want !=0/0), target created or link kept"
+        fi
+        # A link to a directory is the output too: only a trailing / names its target
+        DICT_DIR="$TEST_DIR/dict_dir"
+        DICT_LN_DIR="$TEST_DIR/dict_ln_dir.zxd"
+        mkdir -p "$DICT_DIR"
+        ln -s dict_dir "$DICT_LN_DIR"
+        set +e
+        "$ZXC_BIN" --train -o "$DICT_LN_DIR" "$TEST_DIR"/sample_*.txt 2>/dev/null
+        RC_NOF=$?
+        "$ZXC_BIN" --train -f -o "$DICT_LN_DIR" "$TEST_DIR"/sample_*.txt 2>/dev/null
+        RC_F=$?
+        set -e
+        if [[ $RC_NOF -ne 0 && $RC_F -ne 0 && -L "$DICT_LN_DIR" && -z "$(ls -A "$DICT_DIR")" ]]; then
+            log_pass "--train does not follow a link to a directory at its output"
+        else
+            log_fail "--train -o link-to-dir: rc=$RC_NOF/$RC_F (want !=0/!=0), followed or replaced"
+        fi
+        set +e
+        "$ZXC_BIN" --train -o "$DICT_LN_DIR/" "$TEST_DIR"/sample_*.txt 2>/dev/null
+        SAVED=$(ls "$DICT_DIR")
+        "$ZXC_BIN" --train -f -o "$DICT_DIR" "$TEST_DIR"/sample_*.txt 2>/dev/null
+        RC_F=$?
+        set -e
+        if [[ "$SAVED" =~ ^dictionary_[0-9a-f]{8}\.zxd$ && $RC_F -eq 0 && "$(ls "$DICT_DIR")" == "$SAVED" ]]; then
+            log_pass "--train saves in a directory, and through a link named with a trailing /"
+        else
+            log_fail "--train -o dir or link/: dictionary missing or stray files"
+        fi
+        # Write-only directory (0300)
+        if [[ "$(id -u)" -ne 0 ]]; then
+            WO_DIR="$TEST_DIR/dict_wo"
+            mkdir -p "$WO_DIR"
+            chmod 0300 "$WO_DIR"
+            set +e
+            "$ZXC_BIN" --train -o "$WO_DIR" "$TEST_DIR"/sample_*.txt 2>/dev/null
+            RC=$?
+            set -e
+            chmod 0700 "$WO_DIR"
+            if [[ $RC -eq 0 && "$(ls "$WO_DIR")" =~ ^dictionary_[0-9a-f]{8}\.zxd$ ]]; then
+                log_pass "--train saves in a directory it may not read"
+            else
+                log_fail "--train -o write-only dir: rc=$RC (want 0), or dictionary missing"
+            fi
+        else
+            echo "  [SKIP] --train into a write-only directory: root reads anything"
+        fi
+        ;;
+esac
+
+# 25.10c A link to a FIFO swapped in after the check of a sample or a listed
+#        archive is refused, not opened (which would hang).
+case "$(uname -s 2>/dev/null)" in
+    MINGW*|MSYS*|CYGWIN*) echo "  [SKIP] input swapped after its check: POSIX only" ;;
+    *)
+        if command -v perl > /dev/null 2>&1; then
+            SWAP_DIR="$TEST_DIR/swap"; mkdir -p "$SWAP_DIR"
+            echo "a small sample" > "$SWAP_DIR/sample"
+            "$ZXC_BIN" -q -k "$SWAP_DIR/sample"
+            SWAP_ARGS=()
+            for ((i = 0; i < 5000; i++)); do SWAP_ARGS+=("$SWAP_DIR/in"); done
+            # $1: the file taking turns with the link at "in"; the rest: zxc options
+            swap_hangs() {
+                mkfifo "$SWAP_DIR/fifo"
+                cp "$SWAP_DIR/$1" "$SWAP_DIR/in"
+                # Stops once the FIFO is gone
+                perl -e 'chdir shift or exit 1;
+                         while (-p "fifo") {
+                             symlink "fifo", "new"; rename "new", "in";
+                             link $ARGV[0], "new"; rename "new", "in";
+                         }' "$SWAP_DIR" "$1" &
+                local swapper=$! hung=0 n=0
+                shift
+                "$ZXC_BIN" "$@" "${SWAP_ARGS[@]}" > /dev/null 2>&1 &
+                local zxc=$!
+                while [ $n -lt 300 ] && kill -0 $zxc 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
+                if kill -0 $zxc 2>/dev/null; then kill -9 $zxc; hung=1; fi
+                wait $zxc 2>/dev/null || true
+                rm -f "$SWAP_DIR/fifo"
+                wait $swapper || true
+                rm -f "$SWAP_DIR/in" "$SWAP_DIR/new"
+                return $((1 - hung))
+            }
+            if swap_hangs sample --train -f -o "$SWAP_DIR/d.zxd"; then
+                log_fail "--train opened a FIFO swapped in for a sample after its check"
+            elif swap_hangs sample.zxc -l; then
+                log_fail "-l opened a FIFO swapped in for an archive after its check"
+            fi
+            log_pass "--train and -l refuse a FIFO swapped in after the check"
+            rm -rf "$SWAP_DIR"
+        else
+            echo "  [SKIP] input swapped after its check: perl not found"
         fi
         ;;
 esac
@@ -1738,6 +1877,38 @@ else
     log_fail "-o with -m should be rejected"
 fi
 
+# 28.7 A failed output is removed from the directory it was created in, even if
+#      a link on its path was retargeted since
+case "$(uname -s 2>/dev/null)" in
+    MINGW*|MSYS*|CYGWIN*) echo "  [SKIP] output parent pinned: POSIX only" ;;
+    *)
+        RT="$TEST_DIR/retarget"
+        mkdir -p "$RT/A" "$RT/B"
+        echo keep > "$RT/B/result"
+        ln -s A "$RT/alias"
+        mkfifo "$RT/fifo"
+        ("$ZXC_BIN" -d -o "$RT/alias/result" < "$RT/fifo" 2>/dev/null || true) &
+        RT_PID=$!
+        exec 3> "$RT/fifo"
+        for _ in $(seq 100); do [[ -e "$RT/A/result" ]] && break; sleep 0.1; done
+        if [[ ! -e "$RT/A/result" ]]; then
+            exec 3>&-
+            kill "$RT_PID" 2>/dev/null || true
+            wait "$RT_PID" 2>/dev/null || true
+            log_fail "-o retargeted link: output never created in A"
+        fi
+        ln -sfn B "$RT/alias"
+        printf 'not an archive' >&3
+        exec 3>&-
+        wait "$RT_PID"
+        if [[ ! -e "$RT/A/result" && "$(cat "$RT/B/result")" == "keep" ]]; then
+            log_pass "-o: a failed output is removed where it was created"
+        else
+            log_fail "-o retargeted link: output left in A or B/result removed"
+        fi
+        ;;
+esac
+
 # 29. Input removal (--rm)
 echo "Testing Input Removal (--rm)..."
 cp "$TEST_FILE" "$TEST_DIR/del_me.txt"
@@ -1787,14 +1958,14 @@ case "$(uname -s 2>/dev/null)" in
     MINGW*|MSYS*|CYGWIN*) echo "  [SKIP] --rm to a device: POSIX only" ;;
     *)
         echo "kept" > "$TEST_DIR/rm_dev.txt"
-        ln -s /dev/null "$TEST_DIR/rm_dev.txt.zxc"
-        "$ZXC_BIN" -f --rm "$TEST_DIR/rm_dev.txt"
-        if [[ -f "$TEST_DIR/rm_dev.txt" && -L "$TEST_DIR/rm_dev.txt.zxc" ]]; then
+        ln -s /dev/null "$TEST_DIR/rm_dev.lnk"
+        "$ZXC_BIN" -f --rm -o "$TEST_DIR/rm_dev.lnk" "$TEST_DIR/rm_dev.txt"
+        if [[ -f "$TEST_DIR/rm_dev.txt" && -L "$TEST_DIR/rm_dev.lnk" ]]; then
             log_pass "--rm keeps the input when the output is a device"
         else
             log_fail "--rm removed the input after writing it to a device"
         fi
-        rm -f "$TEST_DIR/rm_dev.txt" "$TEST_DIR/rm_dev.txt.zxc"
+        rm -f "$TEST_DIR/rm_dev.txt" "$TEST_DIR/rm_dev.lnk"
         ;;
 esac
 
@@ -2275,6 +2446,30 @@ else
             log_fail "-f -o /dev/stdout: output wrong or /dev/stdout replaced"
         fi
     fi
+    # Not at a derived name, which others may have planted: a FIFO there, or a
+    # link to one, is replaced, with and without -r
+    META_SP="$TEST_DIR/meta_special"
+    mkdir "$META_SP"
+    echo "payload" > "$META_SP/want"
+    "$ZXC_BIN" -q -c "$META_SP/want" > "$META_SP/fifo.zxc"
+    cp "$META_SP/fifo.zxc" "$META_SP/link.zxc"
+    mkfifo "$META_SP/fifo" "$META_SP/pipe"
+    ln -s pipe "$META_SP/link"
+    exec 8<> "$META_SP/fifo" 9<> "$META_SP/pipe"  # a writer would block without a reader
+    set +e
+    "$ZXC_BIN" -q -d -f "$META_SP/fifo.zxc" && "$ZXC_BIN" -q -d -r -f "$META_SP" 2>/dev/null
+    RC=$?
+    set -e
+    echo "nothing" >&9
+    read -r GOT <&9
+    exec 8>&- 9>&-
+    if [[ $RC -eq 0 && "$GOT" == "nothing" && -p "$META_SP/pipe" && ! -L "$META_SP/link" ]] &&
+       cmp -s "$META_SP/fifo" "$META_SP/want" && cmp -s "$META_SP/link" "$META_SP/want"; then
+        log_pass "A FIFO or a link to one at a derived output name is replaced"
+    else
+        log_fail "Derived output name on a FIFO: rc=$RC, FIFO got '$GOT', or not replaced"
+    fi
+    rm -rf "$META_SP"
     cp "$META_LN.orig" "$META_LN"
     rm -f "$META_LN.zxc"
     ln "$META_LN" "$META_LN.zxc"  # output hard-linked to the input
@@ -2283,6 +2478,29 @@ else
         log_pass "An output hard-linked to the input does not overwrite it"
     else
         log_fail "Compressing onto a hard link to the input overwrote it"
+    fi
+
+    # 38.7 The output has the input's POSIX ACL, not its directory's default
+    # entries, which the input's group bits would enable as the mask
+    META_ACL="$TEST_DIR/meta_acl"
+    mkdir "$META_ACL"
+    if [[ "$(uname -s)" == "Linux" ]] && command -v getfacl >/dev/null 2>&1 &&
+       setfacl -d -m "u:$(id -u):rwx" "$META_ACL" 2>/dev/null; then
+        head -c 50000 "$TEST_FILE" > "$META_ACL/plain"
+        head -c 50000 "$TEST_FILE" > "$META_ACL/acl"
+        setfacl -b "$META_ACL/plain" "$META_ACL/acl"
+        chmod 640 "$META_ACL/plain"
+        chmod 600 "$META_ACL/acl"
+        setfacl -m "u:$(id -u):r" "$META_ACL/acl"
+        "$ZXC_BIN" -q -m "$META_ACL/plain" "$META_ACL/acl"
+        if [[ -z "$(getfacl -cs "$META_ACL/plain.zxc")" &&
+              "$(getfacl -c "$META_ACL/acl.zxc")" == "$(getfacl -c "$META_ACL/acl")" ]]; then
+            log_pass "The output takes the input's ACL, not its directory's"
+        else
+            log_fail "ACL: the output does not have the input's ACL"
+        fi
+    else
+        echo "  [SKIP] ACLs: needs Linux, setfacl, getfacl and ACL support"
     fi
 fi
 
@@ -2335,11 +2553,13 @@ if "$ZXC_BIN" -1 --favor-decode-speed -c "$PDS" 2>&1 >/dev/null | grep -q "no ef
 else
     log_fail "--favor-decode-speed silent at level 1"
 fi
-# 39.4 =PCT widens the budget: a different archive that still decodes
+# 39.4 =PCT sets the budget: a different archive that still decodes. Against 5,
+# not the default: 25 may already split every escape of this input.
+"$ZXC_BIN" -3 --favor-decode-speed=5 -c "$PDS" > "$TEST_DIR/pds_on5.zxc"
 "$ZXC_BIN" -3 --favor-decode-speed=100 -c "$PDS" > "$TEST_DIR/pds_on100.zxc"
 "$ZXC_BIN" -d -c "$TEST_DIR/pds_on100.zxc" > "$TEST_DIR/pds_on100.dec"
-if cmp -s "$PDS" "$TEST_DIR/pds_on100.dec" && ! cmp -s "$TEST_DIR/pds_on.zxc" "$TEST_DIR/pds_on100.zxc"; then
-    log_pass "--favor-decode-speed=100 round trip, differs from the default budget"
+if cmp -s "$PDS" "$TEST_DIR/pds_on100.dec" && ! cmp -s "$TEST_DIR/pds_on5.zxc" "$TEST_DIR/pds_on100.zxc"; then
+    log_pass "--favor-decode-speed=100 round trip, differs from budget 5"
 else
     log_fail "--favor-decode-speed=100 round trip or budget ignored"
 fi
@@ -2374,6 +2594,54 @@ else
     log_fail "-b -j does not report split_budget_pct"
 fi
 rm -f "$TEST_DIR"/pds_*
+
+# 40. --favor-encode-speed: an encoder policy, same lines as 39.
+echo "Testing --favor-encode-speed..."
+PES="$TEST_DIR/pes.txt"
+awk 'BEGIN { s = 1; for (i = 0; i < 4000; i++) { s = (s * 75 + 74) % 65537
+    printf "the quick brown fox jumps over the lazy dog, line %d\n", s % 97 } }' > "$PES"
+"$ZXC_BIN" -3 -c "$PES" > "$TEST_DIR/pes_off.zxc"
+# 40.1 It round trips and changes the archive
+"$ZXC_BIN" -3 --favor-encode-speed -c "$PES" > "$TEST_DIR/pes_on.zxc"
+"$ZXC_BIN" -d -c "$TEST_DIR/pes_on.zxc" > "$TEST_DIR/pes_on.dec"
+if cmp -s "$PES" "$TEST_DIR/pes_on.dec" && ! cmp -s "$TEST_DIR/pes_on.zxc" "$TEST_DIR/pes_off.zxc"; then
+    log_pass "--favor-encode-speed round trips and changes the archive"
+else
+    log_fail "--favor-encode-speed round trip or effect wrong"
+fi
+# 40.2 Levels 1-2: same archive, a warning, -j reports it off
+"$ZXC_BIN" -1 -c "$PES" > "$TEST_DIR/pes_off1.zxc"
+WARN=$("$ZXC_BIN" -1 --favor-encode-speed -c "$PES" 2>&1 >"$TEST_DIR/pes_l1.zxc")
+BJ=$("$ZXC_BIN" -1 -b1 -j --favor-encode-speed "$TEST_FILE_ARG" 2>/dev/null)
+if cmp -s "$TEST_DIR/pes_l1.zxc" "$TEST_DIR/pes_off1.zxc" && \
+   echo "$WARN" | grep -q "favor-encode-speed has no effect at levels 1 and 2" && \
+   echo "$BJ" | grep -q '"favor_encode_speed": false,'; then
+    log_pass "--favor-encode-speed: no effect, a warning and false in -j at level 1"
+else
+    log_fail "--favor-encode-speed at level 1: archive, warning or -j wrong"
+fi
+# 40.3 Benchmark mode reports it
+if "$ZXC_BIN" -b1 -j --favor-encode-speed "$TEST_FILE_ARG" 2>/dev/null | grep -q '"favor_encode_speed": true,'; then
+    log_pass "-b -j reports favor_encode_speed"
+else
+    log_fail "-b -j does not report favor_encode_speed"
+fi
+# 40.4 It takes no value, and the two policies exclude each other
+if ! "$ZXC_BIN" -3 --favor-encode-speed=1 -c "$PES" > /dev/null 2>&1 && \
+   ! "$ZXC_BIN" -3 --favor-encode-speed --favor-decode-speed -c "$PES" > /dev/null 2>&1 && \
+   ! "$ZXC_BIN" -3 --favor-decode-speed=5 --favor-encode-speed -c "$PES" > /dev/null 2>&1; then
+    log_pass "--favor-encode-speed rejects a value and --favor-decode-speed"
+else
+    log_fail "--favor-encode-speed accepted a value or --favor-decode-speed"
+fi
+# 40.5 Decompression ignores both options, so their exclusion does not apply
+if "$ZXC_BIN" -d --favor-decode-speed --favor-encode-speed -c "$TEST_DIR/pes_off.zxc" 2>/dev/null | cmp -s - "$PES" && \
+   "$ZXC_BIN" -t --favor-decode-speed --favor-encode-speed "$TEST_DIR/pes_off.zxc" > /dev/null 2>&1; then
+    log_pass "-d and -t accept --favor-decode-speed with --favor-encode-speed"
+else
+    log_fail "-d or -t refused --favor-decode-speed with --favor-encode-speed"
+fi
+rm -f "$TEST_DIR"/pes*
 
 # 41. An output naming the input in another letter case, on a case-insensitive
 #     filesystem (Windows, default macOS), is the input: refused, input intact

@@ -155,6 +155,7 @@ void gen_num_data_small(uint8_t* buf, size_t size);
 void gen_num_data_large(uint8_t* buf, size_t size);
 void gen_binary_data(uint8_t* buf, size_t size);
 void gen_small_offset_data(uint8_t* buf, size_t size);
+void gen_varied_small_offset_data(uint8_t* buf, size_t size);
 void gen_large_offset_data(uint8_t* buf, size_t size);
 void fill_seek_data(uint8_t* buf, size_t size, uint8_t seed);
 
@@ -173,6 +174,9 @@ int64_t test_compress_cfg(const void* src, size_t n, void* dst, size_t cap, int 
  * (0 = off); the compressed size or a negative zxc_error_t. */
 int64_t test_compress_decode_speed(const void* src, size_t n, void* dst, size_t cap, int level,
                                    int budget);
+/* The same with ZXC_C_FAVOR_ENCODE_SPEED (0 = off). */
+int64_t test_compress_encode_speed(const void* src, size_t n, void* dst, size_t cap, int level,
+                                   int on);
 
 /* zxc_decompress_dctx() on a throwaway context that verifies the checksums,
  * which the one-shot zxc_decompress() no longer does. */
@@ -186,6 +190,7 @@ int test_buffer_api_scratch_buf(void);
 int test_min_dist_policy(void);
 int test_spl_match_split(void);
 int test_split_budget_pct(void);
+int test_favor_encode_speed_round_trip(void);
 int test_buffer_error_codes(void);
 int test_get_decompressed_size(void);
 int test_frame_info(void);
@@ -203,11 +208,14 @@ int test_block_api_tiny_capacity(void);
 int test_block_api_direct_decode(void);
 int test_block_api_large_block_varint(void);
 int test_block_api_invalid_varint(void);
+int test_block_api_sequence_bounds(void);
 int test_block_api_bad_header(void);
 int test_block_api_destsize(void);
 int test_block_api_destsize_args(void);
 int test_block_api_destsize_dict(void);
 int test_block_api_destsize_ctx(void);
+int test_block_api_ctx_history(void);
+int test_block_api_destsize_growth(void);
 int test_decompress_block_safe(void);
 int test_decompress_block_bound(void);
 
@@ -219,6 +227,7 @@ int test_context_api_seekable_compress(void);
 int test_cctx_level_raise_reinit(void);
 int test_cctx_param_contract(void);
 int test_cctx_favor_decode_speed(void);
+int test_cctx_favor_encode_speed(void);
 int test_dctx_param_contract(void);
 int test_ctx_dict_copied(void);
 int test_cctx_configured_archives(void);
@@ -231,6 +240,7 @@ int test_static_ctx_size_query(void);
 int test_static_ctx_workspace_too_small(void);
 int test_static_ctx_block_size_locked(void);
 int test_static_dctx_probe_honours_guards(void);
+int test_static_dctx_probe_stays_in_workspace(void);
 int test_static_ctx_level_raise_rejected(void);
 int test_static_ctx_null_inputs(void);
 int test_static_dctx_block_bounds(void);
@@ -240,6 +250,7 @@ int test_static_dctx_inplace(void);
 int test_null_output_decompression(void);
 int test_stream_level_clamp(void);
 int test_stream_favor_decode_speed(void);
+int test_stream_favor_encode_speed(void);
 int test_stream_corrupt_block_header(void);
 int test_stream_dry_run_size(void);
 int test_stream_oversized_dict(void);
@@ -259,13 +270,16 @@ int test_stream_input_kinds(void);
 int test_stream_input_shrinks(void);
 int test_stream_input_rewritten(void);
 int test_stream_block_batches(void);
+int test_stream_tiny_blocks(void);
 
 /* --- Containers (test_container.c) --- */
 int test_container_concat(void);
 int test_container_frame_walk(void);
 int test_container_engine_reuse(void);
+int test_container_engine_mixed_frames(void);
 int test_container_seekable(void);
 int test_container_seekable_inplace(void);
+int test_container_kept_buffers(void);
 
 /* Push Streaming API (zxc_pstream.h) */
 int test_pstream_roundtrip_basic(void);
@@ -312,6 +326,7 @@ int test_roundtrip_binary_checksum(void);
 int test_roundtrip_binary_small(void);
 int test_roundtrip_offset8_small(void);
 int test_roundtrip_offset8_lvl5(void);
+int test_roundtrip_offset8_varied(void);
 int test_roundtrip_offset16_large(void);
 int test_roundtrip_offset16_lvl5(void);
 int test_roundtrip_offset_mixed(void);
@@ -353,17 +368,20 @@ int test_seekable_mt_roundtrip(void);
 int test_seekable_mt_single_block(void);
 int test_seekable_mt_random_access(void);
 int test_seekable_mt_full_file(void);
+int test_seekable_mt_overlapping_calls(void);
 
 /* Format (on-disk) */
 int test_huffman_codec(void);
 int test_huffman_nudge(void);
 int test_huffman_codec_dict(void);
 int test_huffman_single_symbol_validation(void);
+int test_huffman_flat_depths(void);
 int test_eof_block_structure(void);
 int test_header_checksum(void);
 int test_swapped_blocks_stream(void);
 int test_forged_block_comp_size(void);
 int test_rle_section_trailing_bytes(void);
+int test_huffman_section_no_literals(void);
 int test_swapped_blocks_oneshot(void);
 int test_tail_between_eof_and_footer(void);
 int test_seek_flag_contract(void);
@@ -375,6 +393,11 @@ int test_header_checksum_single_bit(void);
 
 /* Encoder output */
 int test_encoder_output_pinned(void);
+int test_encoder_record_data(void);
+int test_encoder_reused_context(void);
+int test_encoder_reused_context_epoch(void);
+int test_encoder_match_at_source_end(void);
+int test_encoder_nudge_losing_section(void);
 
 /* Misc */
 int test_error_name(void);
@@ -409,6 +432,7 @@ int test_dict_static_dctx_rejected(void);
 int test_dict_cctx_roundtrip(void);
 int test_dict_block_cctx_dict_reinit(void);
 int test_dict_block_seed_snapshot(void);
+int test_dict_block_long_chain_snapshot(void);
 int test_dict_ctx_table_cache_recovers(void);
 int test_dict_ctx_table_without_dict(void);
 int test_dict_oversized_rejected_everywhere(void);
@@ -417,6 +441,7 @@ int test_dict_block_stored_block_size(void);
 int test_dict_id_collision_caught_by_checksum(void);
 int test_dict_checksum_cross_paths(void);
 int test_dict_nodict_frame_isolated(void);
+int test_dict_seekable_bad_table_isolated(void);
 int test_dict_huf_zxd_roundtrip(void);
 int test_dict_huf_table_roundtrip(void);
 int test_dict_huf_degenerate_corpus(void);

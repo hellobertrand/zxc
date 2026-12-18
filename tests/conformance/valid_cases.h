@@ -7,8 +7,8 @@
 
 /*
  * Recipe for tests/conformance/v<N>/valid: the options each vector was produced with.
- * Rebuild with zxc_valid_gen; test_conformance.c checks every committed archive
- * still matches its entry.
+ * test_conformance.c checks that each entry still round-trips under the committed
+ * file header; a newer encoder may produce other bytes.
  *
  * The input is the committed <name>.expected, not a generator: third-party
  * decoders need that plaintext as their reference, so it stays the only copy.

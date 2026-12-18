@@ -421,6 +421,49 @@ int test_static_dctx_probe_honours_guards(void) {
     return ok;
 }
 
+/* Regression: a footer storing 0 does not rule out a data block, which the
+ * no-destination probe decodes. On a static dctx that walk ran on a heap
+ * context, which allocates. The allocator cannot be watched portably, so the
+ * test looks for the decoded block where it must land: the caller's workspace. */
+int test_static_dctx_probe_stays_in_workspace(void) {
+    printf("=== TEST: Static Context API - size probe stays in the workspace ===\n");
+
+    const size_t pinned_bs = 64 * 1024;
+    const size_t ws_sz = zxc_static_dctx_workspace_size(pinned_bs);
+    uint8_t* const ws = (uint8_t*)test_aligned_alloc(64, ws_sz);
+    if (!ws) {
+        printf("  [FAIL] aligned_alloc\n");
+        return 0;
+    }
+    memset(ws, 0, ws_sz);
+    zxc_dctx* const dctx = zxc_init_static_dctx(ws, ws_sz, pinned_bs);
+    if (!dctx) {
+        printf("  [FAIL] init_static_dctx\n");
+        test_aligned_free(ws);
+        return 0;
+    }
+
+    uint8_t body[4096], arc[8192], forged[8192];
+    gen_random_data(body, sizeof(body));
+    const int64_t an = test_compress_cfg(body, sizeof(body), arc, sizeof(arc), 3, pinned_bs, 0, 0);
+    const size_t fn =
+        an > 0 ? test_forge_footer_size(arc, (size_t)an, forged, sizeof(forged), 0) : 0;
+    const int64_t probe = fn ? zxc_decompress_dctx(dctx, forged, fn, NULL, 0) : 0;
+    int found = 0;
+    for (size_t at = 0; !found && at + sizeof(body) <= ws_sz; at++)
+        found = memcmp(ws + at, body, sizeof(body)) == 0;
+
+    zxc_free_dctx(dctx);
+    test_aligned_free(ws);
+    if (fn == 0 || probe != ZXC_ERROR_DST_TOO_SMALL || !found) {
+        printf("  [FAIL] forged %zu, probe %lld, block in workspace %d\n", fn, (long long)probe,
+               found);
+        return 0;
+    }
+    printf("  [PASS] a forged empty footer is probed inside the workspace\n");
+    return 1;
+}
+
 /* Regression: a static cctx carved below ZXC_LEVEL_DENSITY has no opt_scratch
  * and its workspace cannot grow. A raise into the optimal-parser tier must be
  * rejected with ZXC_ERROR_BAD_LEVEL, by the setter now - before the fix it

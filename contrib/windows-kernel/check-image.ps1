@@ -61,8 +61,11 @@ if (-not ($headers -match '^\s*1 subsystem \(Native\)')) { $fail += "subsystem i
 # mnemonic (v0-v31 are NEON operands), so the register test suffices there.
 $avxPattern = '\b[yz]mm\d'
 if ($Machine -eq "x64") { $avxPattern += '|^\s+[0-9A-F]+:\s+v(?!err\b|erw\b)[a-z0-9]+\b|\bk[0-7]\b' }
-$avx = (Invoke-Dumpbin /DISASM:NOBYTES | Select-String -CaseSensitive -Pattern $avxPattern | Measure-Object).Count
-if ($avx) { $fail += "image uses AVX in $avx instructions" }
+$avx = @(Invoke-Dumpbin /DISASM:NOBYTES | Select-String -CaseSensitive -Pattern $avxPattern)
+if ($avx.Count) {
+    $avx | Select-Object -First 20 | ForEach-Object { Write-Host "check-image: AVX: $($_.Line.Trim())" }
+    $fail += "image uses AVX in $($avx.Count) instructions"
+}
 
 if ($fail) {
     $fail | ForEach-Object { Write-Error -ErrorAction Continue "check-image: $_" }

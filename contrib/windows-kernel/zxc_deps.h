@@ -129,4 +129,7 @@ static inline int zxc_km_popcount64(const uint64_t v) {
 #define ZXC_POPCOUNT32(v) zxc_km_popcount32(v)
 #define ZXC_POPCOUNT64(v) zxc_km_popcount64(v)
 
+// x64 and ARM64 only (guard above): a 64-bit quotient is one instruction there.
+#define ZXC_DIV_U64(n, d) ((uint64_t)(n) / (uint64_t)(d))
+
 #endif /* ZXC_DEPS_H */

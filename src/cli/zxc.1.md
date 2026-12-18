@@ -50,7 +50,7 @@ By default **zxc** compresses a single *INPUT-FILE*. Without *OUTPUT-FILE*, the 
 : Process several files at once: every non-option argument is an input file, each compressed to its own `.zxc` file or decompressed to its original name. Cannot be combined with **-c** or **-o**.
 
 **-r**, **--recursive**
-: Process directories recursively: every regular file under a directory given as argument is handled in place. Compression skips `.zxc` files; decompression and **-t** take only those. Existing outputs are overwritten only with **-f**. Symbolic links are reported and skipped, the root included; a trailing `/` names its target instead. Implies **-m**.
+: Process directories recursively: every regular file under a directory given as argument is handled in place. Compression skips `.zxc` files; decompression and **-t** take only those. Existing outputs are overwritten only with **-f**. Symbolic links are reported and skipped, the root included; a trailing `/` names its target instead. A directory whose path reaches 4096 bytes is reported and skipped. Implies **-m**.
 
 **-1**..**-7**
 : Set the compression level, from 1 (fastest compression) to 7 (smallest output). Default: 3. Higher levels trade compression speed for ratio; decompression stays fast at every level. Levels 6 (density) and 7 (ultra) compress far more slowly and suit data written once and read many times.
@@ -71,13 +71,16 @@ By default **zxc** compresses a single *INPUT-FILE*. Without *OUTPUT-FILE*, the 
 : Use a pre-trained dictionary (`.zxd`) for compression or decompression. On compression, the archive records the dictionary's `dict_id` in its header. On decompression, **-D** is **required** for any archive that was compressed with a dictionary: there is no auto-lookup, and without it decompression fails with a dictionary-required error (see **DICTIONARIES**).
 
 **-o**, **--output** *FILE*
-: Write output to *FILE*. For compression and decompression this replaces the positional *OUTPUT-FILE*, which cannot be given as well (single-file mode only); when omitted the output name is derived from the input. For **--train** it sets the dictionary path: if *FILE* is a directory (or ends with a path separator) the dictionary is saved inside it as `dictionary_<dict_id>.zxd`, otherwise *FILE* is used verbatim; when omitted the dictionary is written to `dictionary_<dict_id>.zxd` in the current directory.
+: Write output to *FILE*. For compression and decompression this replaces the positional *OUTPUT-FILE*, which cannot be given as well (single-file mode only); when omitted the output name is derived from the input. For **--train** it sets the dictionary path: if *FILE* is a directory (or ends with a path separator) the dictionary is saved inside it as `dictionary_<dict_id>.zxd`, otherwise *FILE* is used verbatim. A symbolic link to a directory counts as *FILE* itself unless a trailing separator names its target; when omitted the dictionary is written to `dictionary_<dict_id>.zxd` in the current directory.
 
 **-S**, **--seekable**
 : Append a seek table to the archive during compression. The archive then supports random access: the decoder locates and decompresses any block in `O(1)` without reading the whole file. Suited to compressed filesystems, game assets and log analysis.
 
 **--favor-decode-speed** [*PCT*]
-: Favor decompression speed over size. At levels 3 to 7 long matches are re-emitted as chains of short inline matches, within a per-block size budget: a few percent larger, up to 25 percent faster to decompress. *PCT* sets that budget, how much a block may grow for it, from 1 to 100 percent (default 25, the point beyond which decompression barely speeds up). The format is unchanged, any decoder reads the result. No effect at levels 1 and 2.
+: Favor decompression speed over size. At levels 3 to 7 long matches are re-emitted as chains of short inline matches, within a per-block size budget: a few percent larger, faster to decompress. *PCT* sets that budget, how much a block may grow for it, from 1 to 100 percent (default 25, the point beyond which decompression barely speeds up). The format is unchanged, any decoder reads the result. No effect at levels 1 and 2.
+
+**--favor-encode-speed**
+: Favor compression speed over size. At levels 3 to 7 the match search does less work: compression runs faster, archives come out very slightly larger, and decompression runs slower. The format is unchanged, any decoder reads the result. Cannot be combined with **--favor-decode-speed**. No effect at levels 1 and 2.
 
 **-k**, **--keep**
 : Keep the input file. This is the default behavior; the flag overrides **--rm**.
@@ -86,10 +89,10 @@ By default **zxc** compresses a single *INPUT-FILE*. Without *OUTPUT-FILE*, the 
 : Remove the input file(s) once compression or decompression has succeeded. Ignored when writing to stdout, to a device or to a file named with **-o** or *OUTPUT-FILE*, and with **-t** or **-l**. A symbolic link given as input is itself removed; its target is left intact.
 
 **--no-preserve**
-: Do not copy the input's attributes to the output. By default, when the input is a regular file, the output takes its permission bits (no setuid, setgid or sticky), access and modification times, group and, as root, owner; decompression thus restores the original's. The output is created `0600` and gets its final mode once complete; a group that cannot be kept loses its permission bits. If the mode or times cannot be set, **zxc** warns and keeps the input. On Windows only the times are copied. The format stores none of these.
+: Do not copy the input's attributes to the output. By default, when the input is a regular file, the output takes its permission bits (no setuid, setgid or sticky), access and modification times, group and, as root, owner; decompression thus restores the original's. The output is created `0600` and gets its final mode once complete; a group that cannot be kept loses its permission bits. On Linux the output also takes the input's POSIX ACL, or none, rather than its directory's default ACL; failing that, only the owner's permission bits are kept. If the mode or times cannot be set, **zxc** warns and keeps the input. On Windows only the times are copied. The format stores none of these.
 
 **-f**, **--force**
-: Overwrite *OUTPUT-FILE* if it exists, once the new output is complete: a failure leaves it untouched, and a symbolic link there is replaced, never followed. A device such as `/dev/null` is written as is. When decompressing to stdout (with **-c**, or from stdin without an *OUTPUT-FILE*), also copy input that is not a ZXC archive unchanged. A named file is decoded only if it starts with the 4-byte magic word. stdin cannot be rewound, so there only its first byte counts: input that starts with `0xF5`, which never starts UTF-8 text, is decoded as an archive.
+: Overwrite *OUTPUT-FILE* if it exists, once the new output is complete: a failure leaves it untouched, and a symbolic link there is replaced, never followed. A device or FIFO named as *OUTPUT-FILE* or with **-o**, such as `/dev/null`, is written as is; at a name derived from the input it is replaced like a file. When decompressing to stdout (with **-c**, or from stdin without an *OUTPUT-FILE*), also copy input that is not a ZXC archive unchanged. A named file is decoded only if it starts with the 4-byte magic word. stdin cannot be rewound, so there only its first byte counts: input that starts with `0xF5`, which never starts UTF-8 text, is decoded as an archive.
 
 **-c**, **--stdout**
 : Write to stdout, even when it is a terminal; compressed data to a terminal needs **-f**.

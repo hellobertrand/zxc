@@ -178,11 +178,21 @@ const char* zxc_base_name(const char* path) {
 }
 
 #ifndef _WIN32
+// Search permission is enough to pin a parent: a write-only one stays usable.
+#if defined(O_SEARCH)
+#define ZXC_O_DIR_SEARCH O_SEARCH
+#elif defined(__O_PATH)  // glibc's O_PATH, hidden without _GNU_SOURCE
+#define ZXC_O_DIR_SEARCH __O_PATH
+#else
+#define ZXC_O_DIR_SEARCH O_RDONLY
+#endif
+
 static char g_partial_path[sizeof(((zxc_output_t*)0)->tmp)];
+static int g_partial_dir = AT_FDCWD;
 static volatile sig_atomic_t g_partial_armed = 0;
 
 static void zxc_fatal_signal(const int sig) {
-    if (g_partial_armed) unlink(g_partial_path);
+    if (g_partial_armed) unlinkat(g_partial_dir, g_partial_path, 0);
     signal(sig, SIG_DFL);
     raise(sig);
 }
@@ -202,18 +212,42 @@ void zxc_install_signal_cleanup(void) {
     }
 }
 
-static void zxc_set_partial_output(const char* path) {
+// @p name, in @p o's directory, is removed on a fatal signal; NULL disarms.
+static void zxc_set_partial_output(const zxc_output_t* o, const char* name) {
     g_partial_armed = 0;
-    if (path) {
-        snprintf(g_partial_path, sizeof(g_partial_path), "%s", path);
+    if (name) {
+        snprintf(g_partial_path, sizeof(g_partial_path), "%s", name);
+        g_partial_dir = o->dir;
         g_partial_armed = 1;
     }
+}
+
+static void zxc_output_close_dir(const zxc_output_t* o) {
+    if (o->dir != AT_FDCWD) close(o->dir);
+}
+
+static void zxc_output_unlink(const zxc_output_t* o, const char* name) {
+    unlinkat(o->dir, name, 0);
 }
 #else
 // An open file cannot be removed on Windows.
 void zxc_install_signal_cleanup(void) {}
-static void zxc_set_partial_output(const char* path) { (void)path; }
+static void zxc_set_partial_output(const zxc_output_t* o, const char* name) {
+    (void)o;
+    (void)name;
+}
+static void zxc_output_close_dir(const zxc_output_t* o) { (void)o; }
+static void zxc_output_unlink(const zxc_output_t* o, const char* name) {
+    (void)o;
+    unlink(name);
+}
 #endif
+
+static int zxc_output_fail(const zxc_output_t* o, const int err) {
+    zxc_output_close_dir(o);
+    errno = err;
+    return -1;
+}
 
 static FILE* zxc_stream_from_fd(const int fd, const char* mode) {
     if (fd == -1) return NULL;
@@ -227,29 +261,30 @@ static FILE* zxc_stream_from_fd(const int fd, const char* mode) {
 }
 
 // O_EXCL: a link planted since is refused, not followed.
-static FILE* zxc_open_new(const char* path, const int owner_only) {
+static FILE* zxc_open_new(const zxc_output_t* o, const char* name, const int owner_only) {
 #ifdef _WIN32
     (void)owner_only;
-    const int fd = _open(path, _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY, _S_IREAD | _S_IWRITE);
+    const int fd = _open(name, _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY, _S_IREAD | _S_IWRITE);
 #else
-    const int fd = open(path, O_CREAT | O_EXCL | O_WRONLY,
-                        owner_only ? S_IRUSR | S_IWUSR : S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
+    const int fd = openat(o->dir, name, O_CREAT | O_EXCL | O_WRONLY,
+                          owner_only ? S_IRUSR | S_IWUSR : S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
 #endif
     FILE* const f = zxc_stream_from_fd(fd, "wb");
     if (!f && fd != -1) {
-        const int err = errno;  // unlink() may clobber it
-        unlink(path);
+        const int err = errno;  // unlink may clobber it
+        zxc_output_unlink(o, name);
         errno = err;
     }
     return f;
 }
 
-static FILE* zxc_open_special(const char* path) {
+static FILE* zxc_open_special(const zxc_output_t* o, const char* name) {
 #ifdef _WIN32
-    return fopen(path, "wb");
+    (void)o;
+    return fopen(name, "wb");
 #else
     // No O_TRUNC: the link may have been swapped since, so recheck the fd
-    const int fd = open(path, O_WRONLY);
+    const int fd = openat(o->dir, name, O_WRONLY);
     struct stat opened;
     if (fd != -1 && (fstat(fd, &opened) != 0 || S_ISREG(opened.st_mode))) {
         close(fd);
@@ -280,42 +315,63 @@ FILE* zxc_open_input(const char* path) {
  * @brief Opens the output at @p path, which must outlive @p o.
  *
  * Anything there fails with EEXIST unless @p force replaces it, and only at
- * zxc_output_commit(). A device, FIFO or socket is written as is.
+ * zxc_output_commit(). A device, FIFO or socket is written as is only if
+ * @p named: a derived name may have been planted by whoever can write there.
  *
+ * @param named 1 if the user gave @p path, 0 if it is derived from the input.
  * @param owner_only 1 for 0600, 0 for 0644 (ignored on Windows).
  * @return 0, or -1 with errno set.
  */
-int zxc_output_open(zxc_output_t* o, const char* path, const int force, const int owner_only) {
-    o->path = path;
+int zxc_output_open(zxc_output_t* o, const char* path, const int named, const int force,
+                    const int owner_only) {
     o->tmp[0] = '\0';
+    // Same directory for an atomic rename; short for names at the length limit.
+    const int dir_len = (int)(zxc_base_name(path) - path);
 #ifdef _WIN32
-    struct _stati64 st;
+    o->dir = -1;
+    o->name = path;
+    const int tmp_dir_len = dir_len;  // opened by path, so tmp carries the directory
+    struct _stati64 st = {0};         // MSVC C4701: it cannot tie stat_ok to the call
     const int exists = access(path, F_OK) == 0;
-    o->special = exists && (_stati64(path, &st) != 0 || (st.st_mode & _S_IFMT) != _S_IFREG);
+    const int stat_ok = exists && _stati64(path, &st) == 0;
+    const int is_dir = stat_ok && (st.st_mode & _S_IFMT) == _S_IFDIR;
+    o->special = named && exists && (!stat_ok || (st.st_mode & _S_IFMT) != _S_IFREG);
 #else
-    struct stat st;
-    const int exists = lstat(path, &st) == 0;  // stat fails on a dangling link: replaced
-    o->special = exists && stat(path, &st) == 0 && !S_ISREG(st.st_mode);
-#endif
-    if (exists && !force) {
-        errno = EEXIST;
-        return -1;
+    // Pinned: a link on the way retargeted later cannot redirect the rename or the cleanup
+    o->dir = AT_FDCWD;
+    o->name = path + dir_len;
+    const int tmp_dir_len = 0;
+    if (!*o->name) return zxc_output_fail(o, EISDIR);
+    if (dir_len > 0) {
+        char parent[sizeof(o->tmp)];
+        snprintf(parent, sizeof(parent), "%.*s", dir_len, path);
+        o->dir = open(parent, ZXC_O_DIR_SEARCH | O_DIRECTORY);
+        if (o->dir == -1) {
+            o->dir = AT_FDCWD;
+            return -1;
+        }
     }
+    struct stat st;
+    // Not followed: a dangling link exists, and is replaced
+    const int exists = fstatat(o->dir, o->name, &st, AT_SYMLINK_NOFOLLOW) == 0;
+    const int is_dir = exists && S_ISDIR(st.st_mode);
+    o->special = named && exists && fstatat(o->dir, o->name, &st, 0) == 0 && !S_ISREG(st.st_mode);
+#endif
+    if (exists && !force) return zxc_output_fail(o, EEXIST);
+    if (is_dir) return zxc_output_fail(o, EISDIR);  // refused before any work, not at the rename
     if (exists && !o->special) {
-        // Same directory for an atomic rename; short for names at the length limit.
-        const int dir_len = (int)(zxc_base_name(path) - path);
         // Next name past what a killed process left under this pid.
         for (unsigned i = 0; i < 100; i++) {
             snprintf(o->tmp, sizeof(o->tmp), "%.*s" ZXC_TEMP_PREFIX "%ld-%u" ZXC_TEMP_SUFFIX,
-                     dir_len, path, (long)getpid(), i);
-            o->f = zxc_open_new(o->tmp, owner_only);
+                     tmp_dir_len, path, (long)getpid(), i);
+            o->f = zxc_open_new(o, o->tmp, owner_only);
             if (o->f || errno != EEXIST) break;
         }
     } else {
-        o->f = o->special ? zxc_open_special(path) : zxc_open_new(path, owner_only);
+        o->f = o->special ? zxc_open_special(o, o->name) : zxc_open_new(o, o->name, owner_only);
     }
-    if (!o->f) return -1;
-    if (!o->special) zxc_set_partial_output(o->tmp[0] ? o->tmp : path);
+    if (!o->f) return zxc_output_fail(o, errno);
+    if (!o->special) zxc_set_partial_output(o, o->tmp[0] ? o->tmp : o->name);
     return 0;
 }
 
@@ -325,25 +381,41 @@ int zxc_output_commit(const zxc_output_t* o) {
     int rc = 0;
     if (o->tmp[0]) {
 #ifdef _WIN32
-        if (!MoveFileExA(o->tmp, o->path, MOVEFILE_REPLACE_EXISTING)) {
+        if (!MoveFileExA(o->tmp, o->name, MOVEFILE_REPLACE_EXISTING)) {
             errno = EACCES;
             rc = -1;
         }
 #else
-        rc = rename(o->tmp, o->path);
+        rc = renameat(o->dir, o->tmp, o->dir, o->name);
 #endif
     }
-    if (rc == 0) zxc_set_partial_output(NULL);
+    if (rc == 0) {  // on failure, zxc_output_discard() still needs the directory
+        zxc_set_partial_output(o, NULL);
+        zxc_output_close_dir(o);
+    }
     return rc;
 }
 
 /** @brief Removes what zxc_output_open() created. */
 void zxc_output_discard(const zxc_output_t* o) {
-    if (!o->special) unlink(o->tmp[0] ? o->tmp : o->path);
-    zxc_set_partial_output(NULL);
+    if (!o->special) zxc_output_unlink(o, o->tmp[0] ? o->tmp : o->name);
+    zxc_set_partial_output(o, NULL);
+    zxc_output_close_dir(o);
 }
 
 #ifdef _WIN32
+/**
+ * @brief 1 if @p h is the entry @p want, by identity: no query climbs the path, so a
+ * share whose upper directories may not be read still works. An ID of 0 (a file
+ * system without IDs, and so without junctions) is not checked.
+ */
+int zxc_handle_is(const HANDLE h, const zxc_walk_id_t* want) {
+    BY_HANDLE_FILE_INFORMATION bh;
+    if (!GetFileInformationByHandle(h, &bh)) return 0;
+    const unsigned long long id = ((unsigned long long)bh.nFileIndexHigh << 32) | bh.nFileIndexLow;
+    return bh.dwVolumeSerialNumber == want->volume && (want->id == 0 || id == want->id);
+}
+
 /** @brief A file's identity: volume serial and file ID, tagged by how it was read. */
 typedef struct {
     int kind;  // 1: FileIdInfo, 2: file index
@@ -405,6 +477,25 @@ int zxc_is_input_file(FILE* in, const char* path) {
 #endif
 }
 
+/** @brief 1 if @p a and @p b are open on the same file. */
+int zxc_same_file(FILE* a, FILE* b) {
+#ifdef _WIN32
+    zxc_file_id_t ia, ib;
+    const HANDLE ha = (HANDLE)_get_osfhandle(_fileno(a));
+    const HANDLE hb = (HANDLE)_get_osfhandle(_fileno(b));
+    return ha != INVALID_HANDLE_VALUE && hb != INVALID_HANDLE_VALUE && zxc_get_file_id(ha, &ia) &&
+           zxc_get_file_id(hb, &ib) && memcmp(&ia, &ib, sizeof(ia)) == 0;
+#else
+    struct stat sa, sb;
+    return fstat(fileno(a), &sa) == 0 && fstat(fileno(b), &sb) == 0 && sa.st_dev == sb.st_dev &&
+           sa.st_ino == sb.st_ino;
+#endif
+}
+
+#ifdef __linux__
+#define ZXC_ACL_XATTR "system.posix_acl_access"
+#endif
+
 /** @brief Records the attributes of @p f if it is a regular file. */
 void zxc_get_file_attrs(FILE* f, zxc_file_attrs_t* a) {
 #ifdef _WIN32
@@ -413,13 +504,17 @@ void zxc_get_file_attrs(FILE* f, zxc_file_attrs_t* a) {
                GetFileTime(h, NULL, &a->atime, &a->mtime);
 #else
     a->valid = fstat(fileno(f), &a->st) == 0 && S_ISREG(a->st.st_mode);
+#ifdef __linux__
+    a->acl_size = fgetxattr(fileno(f), ZXC_ACL_XATTR, a->acl, sizeof(a->acl));
+    if (a->acl_size < 0 && (errno == ENODATA || errno == ENOTSUP)) a->acl_size = 0;
+#endif
 #endif
 }
 
 /**
  * @brief Copies recorded attributes to @p f, a flushed output file zxc created.
- * @return 0, or -1 if the mode or times could not be set (the owner and group
- *         are best effort).
+ * @return 0, or -1 if the mode or times could not be set (the owner, group and
+ *         ACL are best effort).
  */
 int zxc_set_file_attrs(FILE* f, const zxc_file_attrs_t* a) {
 #ifdef _WIN32
@@ -431,14 +526,29 @@ int zxc_set_file_attrs(FILE* f, const zxc_file_attrs_t* a) {
     const int fd = fileno(f);
     mode_t mode = a->st.st_mode & 0777;  // no setuid, setgid, sticky
     // Owner needs root; a group not kept loses the group bits
-    if (fchown(fd, a->st.st_uid, a->st.st_gid) != 0 && fchown(fd, (uid_t)-1, a->st.st_gid) != 0)
-        mode &= ~(mode_t)S_IRWXG;
+    const int group_kept =
+        fchown(fd, a->st.st_uid, a->st.st_gid) == 0 || fchown(fd, (uid_t)-1, a->st.st_gid) == 0;
+    if (!group_kept) mode &= ~(mode_t)S_IRWXG;
+#ifdef __linux__
+    // With an ACL the group bits set its mask: the output takes the input's ACL,
+    // or none, not its directory's; failing that, only the owner's bits
+    int acl_ok, acl_set = 0;
+    if (a->acl_size == 0)
+        acl_ok = fremovexattr(fd, ZXC_ACL_XATTR) == 0 || errno == ENODATA || errno == ENOTSUP;
+    else
+        acl_ok = acl_set = group_kept && a->acl_size > 0 &&
+                           fsetxattr(fd, ZXC_ACL_XATTR, a->acl, (size_t)a->acl_size, 0) == 0;
+    if (!acl_ok) mode &= (mode_t)S_IRWXU;
+#else
+    const int acl_set = 0;
+#endif
 #ifdef __APPLE__
     const struct timespec times[2] = {a->st.st_atimespec, a->st.st_mtimespec};
 #else
     const struct timespec times[2] = {a->st.st_atim, a->st.st_mtim};
 #endif
-    const int rc_mode = fchmod(fd, mode);
+    // A set ACL gave the mode its bits, from one read: st_mode, read before it, may be stale
+    const int rc_mode = acl_set ? 0 : fchmod(fd, mode);
     const int rc_times = futimens(fd, times);
     return (rc_mode == 0 && rc_times == 0) ? 0 : -1;
 #endif

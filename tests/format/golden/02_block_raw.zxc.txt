@@ -1,5 +1,5 @@
 file:             02_block_raw
-size:             4133 bytes
+size:             293 bytes
 
 [file header]
 raw:              F5 2E B0 9C 09 13 00 00 00 00 00 00 00 00 ED 80
@@ -10,19 +10,19 @@ flags:            0x00  (checksum=0 dict=0 seek=0)
 header_checksum:  0x80ED
 
 [block 0 @16]
-raw:              00 00 00 00 10 00 00 EA
+raw:              00 00 00 00 01 00 00 5F
 type:             RAW (0)
-comp_size:        4096
-header_checksum:  0xEA
-raw_range:        [0, 4096)
-payload_hash:     0xD0CEA854
+comp_size:        256
+header_checksum:  0x5F
+raw_range:        [0, 256)
+payload_hash:     0xAF32A13B
 
-[block 1 @4120]
+[block 1 @280]
 raw:              FF 00 00 00 00 00 00 83
 type:             EOF (255)
 header_checksum:  0x83
 
 [footer]
-raw:              00 10 25 10 11
-src_size:         4096 (2 bytes)
-compressed_size:  4133 (2 bytes)
+raw:              00 01 25 01 11
+src_size:         256 (2 bytes)
+compressed_size:  293 (2 bytes)

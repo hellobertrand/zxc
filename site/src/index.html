@@ -84,7 +84,7 @@
 
 <p class="note">Size is the compressed size as a percentage of <code>silesia.tar</code>. Speeds are single-threaded on Apple M3 with {{BENCH_TOOL}}. Blocks are 512&nbsp;KB by default; use <code>-B 256K</code> for streaming or memory-constrained targets.</p>
 
-<p><strong>Level 7 fills the gap between LZ4HC and Zstandard.</strong> LZ4HC decodes fast but stops at a lower ratio, and moving to Zstandard means a much lower decoding speed. Level 7 reaches 33.09&nbsp;%, better than <code>zstd -1</code> (34.53&nbsp;%), and decodes 2.2x to almost 3x faster than it, depending on the processor.</p>
+<p><strong>Level 7 fills the gap between LZ4HC and Zstandard.</strong> LZ4HC decodes fast but stops at a lower ratio, and moving to Zstandard means a much lower decoding speed. Level 7 reaches 33.06&nbsp;%, better than <code>zstd -1</code> (34.53&nbsp;%), and decodes 2.2x to 3.2x faster than it, depending on the processor.</p>
 
 <h2 id="benchmarks">Benchmarks</h2>
 
@@ -95,7 +95,7 @@
   <figcaption>Figure 2. Compression ratio of <code>silesia.tar</code> against single-threaded decompression speed (logarithmic scale), on two ARM64 and two x86_64 processors; up and to the right is better. From the <a href="/docs/whitepaper/">whitepaper</a>.</figcaption>
 </figure>
 
-<p>The decoder's speed is paid for at compression time, and on this axis LZ4 and Zstandard are ahead. Levels 1 and 2 still compress at several hundred MB/s; levels 6 and 7 run at about 10&nbsp;MB/s, slower than <code>lz4hc -9</code>, and are meant for data that is compressed once and read many times.</p>
+<p>The decoder's speed is paid for at compression time, and on this axis LZ4 and Zstandard are ahead. Levels 1 and 2 still compress at several hundred MB/s; levels 6 and 7 run at 11 to 23&nbsp;MB/s, close to <code>lz4hc -12</code> (12 to 18&nbsp;MB/s), and are meant for data that is compressed once and read many times.</p>
 
 <figure class="pareto">
   <a href="/assets/figures/bench-pareto-compression.svg"><img src="/assets/figures/bench-pareto-compression.svg" width="960" height="846" alt="Compression ratio against compression speed, on a logarithmic scale, for ZXC, LZ4, Zstandard, LZAV, Snappy and zlib, with the Pareto frontier, one panel per processor: Apple M3, Google Axion, AMD EPYC 9B45 and AMD EPYC 7B13." loading="lazy"></a>
@@ -136,6 +136,8 @@
   <dd><pre class="code" data-lang="sh"><code>conan install -r conancenter --requires="zxc/[*]" --build=missing</code></pre></dd>
   <dt>Winget</dt>
   <dd><pre class="code" data-lang="sh"><code>winget install hellobertrand.zxc</code></pre></dd>
+  <dt>Scoop</dt>
+  <dd><pre class="code" data-lang="sh"><code>scoop install zxc</code></pre></dd>
 </dl>
 
 <p>Which version each distribution currently ships is tracked by <a href="https://repology.org/project/zxc/versions">Repology</a>:</p>
@@ -219,6 +221,7 @@ zxc_free_dctx(d);</code></pre>
     <tr><td>Go (native, no cgo)</td><td><code>go get github.com/chmike/zxc-go</code></td><td><a href="https://github.com/chmike/zxc-go">zxc-go</a></td></tr>
     <tr><td>Nim</td><td><code>nimble install zxc</code></td><td><a href="https://github.com/openpeeps/zxc-nim">zxc-nim</a></td></tr>
     <tr><td>Free Pascal</td><td>build from source</td><td><a href="https://github.com/Xelitan/Free-Pascal-port-of-ZXC-compressor-decompressor">Free Pascal port</a></td></tr>
+    <tr><td>C++ (C++23, header-only)</td><td>build from source</td><td><a href="https://github.com/toge/zxcpp">zxcpp</a></td></tr>
   </tbody>
 </table>
 </div>
@@ -229,6 +232,7 @@ zxc_free_dctx(d);</code></pre>
   <li>Fuzzed around the clock by Google <a href="https://github.com/google/oss-fuzz">OSS-Fuzz</a>, with eight harnesses covering compression, decompression, the block API, in-place decoding, streaming, seekable archives and dictionaries; they reach over 80&nbsp;% of the library's lines (<a href="https://introspector.oss-fuzz.com/project-profile?project=zxc">coverage history</a>).</li>
   <li>The same harnesses run under ClusterFuzzLite on every pull request.</li>
   <li>AddressSanitizer, UndefinedBehaviorSanitizer and Valgrind in continuous integration; Cppcheck, the Clang Static Analyzer and CodeQL on every change; continuous security analysis of the code and its dependencies by Snyk.</li>
+  <li>Enrolled in Anthropic's <a href="https://github.com/anthropics/oss-scanner">OSS Scanner</a>, an AI security scan of the main branch against a project <a href="https://github.com/anthropics/oss-scanner/blob/main/projects/zxc/threat_model.md">threat model</a>.</li>
   <li>Decoder conformance vectors and byte-exact tests of the encoder output, so that the wire format cannot change by accident.</li>
   <li>Builds and tests across several operating systems, compilers and eight processor architectures.</li>
   <li>Pinned CI dependencies, tracked by the <a href="https://scorecard.dev/viewer/?uri=github.com/hellobertrand/zxc">OpenSSF Scorecard</a>.</li>

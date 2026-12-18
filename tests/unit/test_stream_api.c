@@ -1173,6 +1173,21 @@ RT_WRAPPER(test_roundtrip_offset16_large, "16-bit Offsets (Large Distance)", gen
 RT_WRAPPER(test_roundtrip_offset16_lvl5, "16-bit Offsets (Level 5)", gen_large_offset_data, RT_BUF,
            5, 1)
 
+/* Regression: hundreds of 1-byte offsets per block at alternating distances,
+ * checksum off, so an offset stored for the wrong sequence shows as a content
+ * mismatch. clang 18 miscompiled their writer for AVX-512 without VBMI. */
+int test_roundtrip_offset8_varied(void) {
+    const size_t size = 32 * 1024;
+    uint8_t* buf = malloc(size);
+    if (!buf) return 0;
+    gen_varied_small_offset_data(buf, size);
+    int ok = 1;
+    for (int level = ZXC_LEVEL_FASTEST; level <= ZXC_LEVEL_ULTRA && ok; level++)
+        ok = test_round_trip("8-bit Offsets (Varied Distances)", buf, size, level, 0);
+    free(buf);
+    return ok;
+}
+
 /* Mixed offsets: two generators populate two halves of the buffer. */
 int test_roundtrip_offset_mixed(void) {
     uint8_t* buf = malloc(RT_BUF);
@@ -2315,6 +2330,126 @@ int test_stream_block_batches(void) {
     return 1;
 }
 
+/* Tiny RAW blocks of a frame declaring large ones share a job from a file, next to
+ * compressed blocks that decode to a full one. Built by hand: the encoder only
+ * leaves a frame's last block short. */
+int test_stream_tiny_blocks(void) {
+    printf("=== TEST: Stream - tiny blocks of a large-block frame share jobs ===\n");
+    enum { BLOCKS = 1200, GROUP = 600 };
+    const size_t bs = 256 * 1024;  // One full block to a job
+    const size_t one_cap = zxc_compress_bound(bs);
+    const size_t cap = 2 * one_cap + BLOCKS * 16;
+    const size_t out_cap = 2 * bs + BLOCKS * 2;
+    uint8_t* const big = malloc(bs);
+    uint8_t* const one = malloc(one_cap);
+    uint8_t* const arc = malloc(cap);
+    uint8_t* const bad = malloc(cap);
+    uint8_t* const want = malloc(out_cap);
+    uint8_t* out[3] = {malloc(out_cap), malloc(out_cap), malloc(out_cap)};
+    FILE* const f_reg = tmpfile();
+    FILE* const f_mid = tmpfile();
+    FILE* const f_out = tmpfile();
+    int ok =
+        big && one && arc && bad && want && out[0] && out[1] && out[2] && f_reg && f_mid && f_out;
+
+    // The block that expands, from a one-block frame without checksums.
+    zxc_block_header_t bh = {0};
+    if (ok) {
+        gen_periodic_blocks(big, bs, bs);
+        ok = test_compress_cfg(big, bs, one, one_cap, 3, bs, 0, 0) > 0 &&
+             zxc_read_block_header(one + ZXC_FILE_HEADER_SIZE, ZXC_BLOCK_HEADER_SIZE, &bh) ==
+                 ZXC_OK &&
+             bh.block_type != ZXC_BLOCK_RAW;
+    }
+    const size_t big_len = ZXC_BLOCK_HEADER_SIZE + (size_t)bh.comp_size;
+
+    // Each group ends with one block that expands; the others hold 0 to 2 bytes.
+    size_t len = ZXC_FILE_HEADER_SIZE;
+    size_t n = 0;
+    size_t first_big = 0;
+    uint64_t digest = 0;
+    ok = ok && zxc_write_file_header(arc, cap, bs, 1, 0, 0, 0) == ZXC_FILE_HEADER_SIZE;
+    for (size_t b = 0; ok && b < BLOCKS; b++) {
+        const size_t sz = b % GROUP == GROUP - 1 ? bs : b % 3;
+        if (sz == bs) {
+            if (!first_big) first_big = len;
+            memcpy(want + n, big, bs);
+            memcpy(arc + len, one + ZXC_FILE_HEADER_SIZE, big_len);
+            len += big_len;
+        } else {
+            const zxc_block_header_t raw = {.block_type = ZXC_BLOCK_RAW, .comp_size = (uint32_t)sz};
+            memset(want + n, (int)b, sz);
+            ok = zxc_write_block_header(arc + len, cap - len, &raw) == ZXC_BLOCK_HEADER_SIZE;
+            memcpy(arc + len + ZXC_BLOCK_HEADER_SIZE, want + n, sz);
+            len += ZXC_BLOCK_HEADER_SIZE + sz;
+        }
+        const uint32_t sum = zxc_checksum(want + n, sz, b, ZXC_CHECKSUM_RAPIDHASH);
+        zxc_store_le32(arc + len, sum);
+        len += ZXC_BLOCK_CHECKSUM_SIZE;
+        digest = zxc_digest_combine(digest, sum);
+        n += sz;
+    }
+    if (ok) {
+        const zxc_block_header_t eof = {.block_type = ZXC_BLOCK_EOF};
+        ok = zxc_write_block_header(arc + len, cap - len, &eof) == ZXC_BLOCK_HEADER_SIZE;
+        len += ZXC_BLOCK_HEADER_SIZE;
+        const int fw = zxc_write_file_footer(arc + len, cap - len, len, n, digest, 1);
+        ok = ok && fw > 0;
+        if (ok) len += (size_t)fw;
+    }
+    ok = ok && test_decompress_verified(arc, len, out[0], out_cap) == (int64_t)n &&
+         memcmp(out[0], want, n) == 0 && fwrite(arc, 1, len, f_reg) == len;
+    if (!ok) printf("Failed: could not build the frame\n");
+
+    // From a file: the right bytes, in far fewer jobs than blocks.
+    for (int t = 1; ok && t <= 4; t++) {
+        zxc_dctx* const dopts = dctx_for(t, 1);
+        zxc_dctx_set_progress(dopts, count_jobs, NULL);
+        jobs_written = 0;
+        fseek(f_reg, 0, SEEK_SET);
+        fseek(f_out, 0, SEEK_SET);
+        const int64_t r = zxc_stream_decompress(f_reg, f_out, dopts);
+        zxc_free_dctx(dopts);
+        fseek(f_out, 0, SEEK_SET);
+        ok = r == (int64_t)n && fread(out[0], 1, n, f_out) == n && memcmp(out[0], want, n) == 0 &&
+             jobs_written >= 1 && jobs_written < BLOCKS / 8;
+        if (!ok) printf("Failed: %d threads -> %lld in %d jobs\n", t, (long long)r, jobs_written);
+    }
+
+#if !defined(_WIN32)
+    // File, mid-file and live stream agree: intact, then cut or corrupted around the
+    // first block that expands.
+    for (int t = 1; ok && t <= 4; t++) {
+        int64_t r = 0;
+        ok = input_kinds_agree(f_reg, f_mid, f_out, arc, len, out, out_cap, t, 1, &r) &&
+             r == (int64_t)n && memcmp(out[0], want, n) == 0;
+    }
+    for (size_t t = first_big - 6; ok && t <= first_big + 6; t += 3) {
+        int64_t r = 0;
+        ok =
+            input_kinds_agree(f_reg, f_mid, f_out, arc, t, out, out_cap, 1 + t % 4, 1, &r) && r < 0;
+        memcpy(bad, arc, len);
+        bad[t] ^= 0xFF;
+        ok = ok && input_kinds_agree(f_reg, f_mid, f_out, bad, len, out, out_cap, 1 + t % 4, 0, &r);
+    }
+#else
+    (void)first_big;
+#endif
+
+    free(big);
+    free(one);
+    free(arc);
+    free(bad);
+    free(want);
+    for (int k = 0; k < 3; k++) free(out[k]);
+    if (f_reg) fclose(f_reg);
+    if (f_mid) fclose(f_mid);
+    if (f_out) fclose(f_out);
+    if (!ok) return 0;
+    printf("PASS\n\n");
+    return 1;
+}
+
 /* The FILE* path carries ZXC_C_FAVOR_DECODE_SPEED to its workers: level 1 is
  * identical, levels 3 and 7 differ, grow by little and decode back. */
 int test_stream_favor_decode_speed(void) {
@@ -2396,6 +2531,82 @@ int test_stream_favor_decode_speed(void) {
 done:
     free(out[0]);
     free(out[1]);
+    free(input);
+    free(back);
+    return ok;
+}
+
+/* Compresses input with 2 threads at level, encode speed on or off, into a fresh
+ * buffer, and checks the round trip; the stream size, 0 if tmpfile failed, or
+ * -1 on a failure. */
+static long stream_encode_speed(const uint8_t* input, const size_t size, uint8_t* back,
+                                const int level, const int on, uint8_t** out) {
+    FILE* const f_in = tmpfile();
+    FILE* const f_comp = tmpfile();
+    FILE* const f_dec = tmpfile();
+    zxc_cctx* const co = cctx_for(2, level, 0);
+    long sz = -1;
+    if (!f_in || !f_comp || !f_dec) {
+        sz = 0;
+    } else if (co && zxc_cctx_set_param(co, ZXC_C_FAVOR_ENCODE_SPEED, on) == ZXC_OK &&
+               fwrite(input, 1, size, f_in) == size && fseek(f_in, 0, SEEK_SET) == 0 &&
+               zxc_stream_compress(f_in, f_comp, co) > 0) {
+        fseek(f_comp, 0, SEEK_END);
+        const long n = ftell(f_comp);
+        fseek(f_comp, 0, SEEK_SET);
+        *out = n > 0 ? malloc((size_t)n) : NULL;
+        const int read_ok = *out && fread(*out, 1, (size_t)n, f_comp) == (size_t)n;
+        fseek(f_comp, 0, SEEK_SET);
+        const int64_t d = zxc_stream_decompress(f_comp, f_dec, NULL);
+        fseek(f_dec, 0, SEEK_SET);
+        if (read_ok && d == (int64_t)size && fread(back, 1, size, f_dec) == size &&
+            memcmp(back, input, size) == 0)
+            sz = n;
+    }
+    zxc_free_cctx(co);
+    if (f_in) fclose(f_in);
+    if (f_comp) fclose(f_comp);
+    if (f_dec) fclose(f_dec);
+    return sz;
+}
+
+/* ZXC_C_FAVOR_ENCODE_SPEED reaches the workers of a multi-threaded stream:
+ * levels 3 to 7 write another stream, level 1 the same. */
+int test_stream_favor_encode_speed(void) {
+    printf("=== TEST: Stream - ZXC_C_FAVOR_ENCODE_SPEED reaches the workers ===\n");
+
+    const size_t size = 512 * 1024;
+    uint8_t* const input = malloc(size);
+    uint8_t* const back = malloc(size);
+    int ok = 0;
+    if (!input || !back) goto done;
+    gen_split_data(input, size);
+
+    static const int levels[] = {1, 3, 4, 5, 6, 7};
+    for (size_t li = 0; li < sizeof(levels) / sizeof(levels[0]); li++) {
+        uint8_t* out[2] = {NULL, NULL};
+        long sz[2];
+        for (int k = 0; k < 2; k++)
+            sz[k] = stream_encode_speed(input, size, back, levels[li], k, &out[k]);
+        const int same = sz[0] > 0 && sz[0] == sz[1] && memcmp(out[0], out[1], (size_t)sz[0]) == 0;
+        free(out[0]);
+        free(out[1]);
+        if (sz[0] == 0 || sz[1] == 0) {
+            printf("  [SKIP] tmpfile failed\n");
+            ok = 1;
+            goto done;
+        }
+        if (sz[0] < 0 || sz[1] < 0 || (levels[li] <= 2 ? !same : same)) {
+            printf("  [FAIL] level %d: %ld -> %ld bytes, streams %s\n", levels[li], sz[0], sz[1],
+                   same ? "identical" : "differ");
+            goto done;
+        }
+        printf("  [PASS] level %d: %ld -> %ld bytes\n", levels[li], sz[0], sz[1]);
+    }
+    ok = 1;
+    printf("PASS\n\n");
+
+done:
     free(input);
     free(back);
     return ok;
