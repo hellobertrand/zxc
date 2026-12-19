@@ -712,7 +712,7 @@ its position), so it is verified after decoding.
 Blocks carry no format version. `zxc_compress_block()` and
 `zxc_compress_block_destsize()` write format version 9, and later releases will
 keep doing so by default: a newer format will have to be requested explicitly.
-Version 9 blocks stay readable by every later release ([FORMAT.md](FORMAT.md) §10.3).
+Version 9 blocks stay readable by every later release ([FORMAT.md, Compatibility Rules](FORMAT.md#compatibility-rules)).
 
 ### `zxc_compress_block_bound`
 
@@ -1437,7 +1437,7 @@ must know it *before* calling `init`. Four patterns cover every use case:
 
 3. **Stream / buffer archive — peek the 16-byte file header.** The block
    size is encoded at offset `0x05` (the *Chunk Size Code*, see
-   [FORMAT.md §3](FORMAT.md)). Read the first `ZXC_FILE_HEADER_SIZE`
+   [FORMAT.md, File Header](FORMAT.md#file-header)). Read the first `ZXC_FILE_HEADER_SIZE`
    bytes, validate the magic word, then decode:
 
    ```c

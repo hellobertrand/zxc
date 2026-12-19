@@ -57,7 +57,7 @@ describe("compress/decompress roundtrip", () => {
   });
 
   test("concatenated archives decode as one", () => {
-    // FORMAT.md 2.1: frames back to back; the size query sums them.
+    // FORMAT.md, Concatenated Frames: frames back to back; the size query sums them.
     const a = Buffer.from("first frame ".repeat(50));
     const b = Buffer.from("second frame ".repeat(70));
     const joined = Buffer.concat([

@@ -703,8 +703,9 @@ archive that was compressed with a table requires passing that same table as
 `dict_huf` — omitting it (or supplying a different one) fails the id check with
 `ZXC_ERROR_DICT_MISMATCH`. So a decoder reads `zxc_requires_dict()` first, then
 `zxc_get_dict_id()` (0 is a valid ID), fetches the matching `.zxd`, and attaches its loaded `content` + `zxc_dict_huf()` table
-with `zxc_dctx_set_dict()`. See `docs/FORMAT.md` §12 for the on-disk
-dictionary format and §3.1 for the header fields.
+with `zxc_dctx_set_dict()`. See the Pre-Trained Dictionary Support section of `docs/FORMAT.md`
+for the on-disk dictionary format, and its File Header section for the
+header fields.
 
 ---
 

@@ -1045,7 +1045,7 @@ static int inplace_forged_footer(void) {
 }
 
 /* Padding between the EOF block and the footer is refused: only the SEK block
- * belongs there (Sec 5.5). The frame loop used to skip it, which accepted hidden
+ * belongs there (FORMAT.md, SEK Block). The frame loop used to skip it, which accepted hidden
  * bytes and let each one slide the in-place read/write separation closer to the
  * output, the archive size being attacker-controlled. The bound is still asserted:
  * it must stay conservative on a padded input, which the decode then refuses.

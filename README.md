@@ -415,7 +415,7 @@ The archive records only the dictionary's `dict_id`: decompressing without it re
 `ZXC_ERROR_DICT_REQUIRED`, with the wrong one `ZXC_ERROR_DICT_MISMATCH`. From C:
 [EXAMPLES.md](docs/EXAMPLES.md#using-a-pre-trained-dictionary) and
 [API.md §11b](docs/API.md#11b-dictionary-api). Wire format:
-[FORMAT.md §12](docs/FORMAT.md#12-pre-trained-dictionary-support).
+[FORMAT.md, Pre-Trained Dictionary Support](docs/FORMAT.md#pre-trained-dictionary-support).
 
 ## Block Size Tuning
 

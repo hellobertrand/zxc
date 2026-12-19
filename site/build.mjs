@@ -201,6 +201,7 @@ function makeMarkdown(doc) {
   const seen = new Map();
   const toc = [];
   let title = null;
+  let shiftHeadings = false;
   const baseDir = path.posix.dirname(doc.file);
 
   function uniqueSlug(text) {
@@ -244,6 +245,7 @@ function makeMarkdown(doc) {
         plain.image = () => "";
         const text = unesc(this.parser.parseInline(tokens, plain));
         if (depth === 1 && title === null) { title = text; return ""; }
+        if (shiftHeadings) depth = Math.min(depth + 1, 6);
         const id = uniqueSlug(text);
         if (depth === 2 || (depth === 3 && doc.slug !== "changelog" && doc.slug !== "api")) {
           toc.push({ depth, id, text });
@@ -283,6 +285,10 @@ function makeMarkdown(doc) {
         // Link PR / issue references to GitHub.
         src = src.replace(/\(#(\d+)\)/g, `([#$1](${GH}/pull/$1))`);
       }
+      // RFC-style source (FORMAT.md since the IETF draft): sections are H1
+      // after the title, so render each heading one level down. Decided per
+      // file because Pages may build from a release whose FORMAT.md predates it.
+      shiftHeadings = marked.lexer(src).filter((t) => t.type === "heading" && t.depth === 1).length > 1;
       const html = marked.parse(src);
       return { html, toc, title };
     },
@@ -632,7 +638,8 @@ async function build() {
   const v = (k) => (constants.match(new RegExp(`#define\\s+ZXC_VERSION_${k}\\s+(\\d+)`)) || [])[1];
   const version = [v("MAJOR"), v("MINOR"), v("PATCH")].join(".");
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Could not read version from include/zxc_constants.h");
-  const formatVersion = ((await readRepo("docs/FORMAT.md")).match(/\*\*Format Version\*\*:\s*(\d+)/) || [])[1] || "";
+  const formatVersion = ((await readRepo("src/lib/zxc_internal.h")).match(/#define\s+ZXC_FILE_FORMAT_VERSION\s+(\d+)/) || [])[1];
+  if (!formatVersion) throw new Error("Could not read ZXC_FILE_FORMAT_VERSION from src/lib/zxc_internal.h");
   const bench = JSON.parse(await readFile(path.join(SRC, "data/benchmarks.json"), "utf8"));
   const stars = await githubStars();
   META.stars = stars;

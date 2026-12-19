@@ -136,7 +136,7 @@ static size_t build_base(const uint8_t* in, size_t in_size, const recipe_t* r, u
     return (size_t)n;
 }
 
-/* Total length of a prefix varint, known from its first byte alone (Sec 6). */
+/* Total length of a prefix varint, known from its first byte alone (Prefix Varint Encoding). */
 static size_t varint_len(uint8_t b0) {
     if (b0 < 0x80U) return 1;
     if (b0 < 0xC0U) return 2;
@@ -311,7 +311,7 @@ static int build_invalid(invalid_bases_t* b, const char* name, uint8_t** out, si
         d[10] = 0xDE;
         zxc_file_header_sign(d);
     } else if (!strcmp(name, "sek_flag_no_table")) {
-        /* Sec 3.1: the flag announces a seek table between EOF and the footer.
+        /* File Header: the flag announces a seek table between EOF and the footer.
          * Set on an archive that carries none, the tail no longer parses. */
         d[6] |= ZXC_FILE_FLAG_HAS_SEEK_TABLE;
         zxc_file_header_sign(d);
@@ -371,7 +371,7 @@ static int build_invalid(invalid_bases_t* b, const char* name, uint8_t** out, si
             zxc_store_le32(d + seq0, w);
         }
 
-        /* --- Seek table (Sec 5.5) ------------------------------------------- */
+        /* --- Seek table ----------------------------------------------------- */
     } else if (!strcmp(name, "sek_forged_entry")) {
         /* Advisory: a sequential decode never reads the table, so this only
          * surfaces in the seekable reader, when the block is accessed. */
@@ -385,7 +385,7 @@ static int build_invalid(invalid_bases_t* b, const char* name, uint8_t** out, si
             d[sek + ZXC_BLOCK_HEADER_SIZE] ^= 0xFFU; /* group 0's anchor only */
         }
     } else if (!strcmp(name, "sek_reserved_set") || !strcmp(name, "sek_flags_set")) {
-        /* Sec 5.5: SEK Block Flags and Reserved must be zero, even re-signed. */
+        /* SEK Block: Block Flags and Reserved must be zero, even re-signed. */
         const size_t eof = find_eof_block(d, len, 0);
         const size_t sek = eof ? eof + ZXC_BLOCK_HEADER_SIZE : 0;
         if (!sek || sek + ZXC_BLOCK_HEADER_SIZE > len || d[sek] != ZXC_BLOCK_SEK) {
@@ -396,7 +396,7 @@ static int build_invalid(invalid_bases_t* b, const char* name, uint8_t** out, si
             resign_block_header(d + sek);
         }
     } else if (!strcmp(name, "eof_reserved_set") || !strcmp(name, "eof_flags_set")) {
-        /* Sec 5.4: the EOF header has one form, every field but its type zero. */
+        /* EOF Block: the header has one form, every field but its type zero. */
         const size_t eof = find_eof_block(d, len, 0);
         if (!eof) {
             fprintf(stderr, "  no EOF block found\n");
@@ -417,7 +417,7 @@ static int build_invalid(invalid_bases_t* b, const char* name, uint8_t** out, si
             d[at] ^= 0xFFU; /* trailing block checksum */
         }
     } else if (!strcmp(name, "corrupt_payload")) {
-        /* A raw literal, past tok_comp when present (Sec 5.2): only the checksum catches it. */
+        /* A raw literal, past tok_comp when present (SPL Block): only the checksum catches it. */
         const size_t lit = PAY0 + ZXC_SPL_HEADER_BINARY_SIZE +
                            (d[PAY0 + 9] == ZXC_SECTION_ENCODING_HUFFMAN ? 4U : 0U);
         if (d[BLK0] != ZXC_BLOCK_SPL || d[PAY0 + 8] != ZXC_SECTION_ENCODING_RAW ||
@@ -434,11 +434,11 @@ static int build_invalid(invalid_bases_t* b, const char* name, uint8_t** out, si
     } else if (!strcmp(name, "truncated_mid_block")) {
         len = PAY0 + 20;
 
-        /* --- Remaining rows of the error table (FORMAT.md Sec 11.1) -------- */
+        /* --- Remaining rows of the error table (FORMAT.md, Error Classes) -- */
     } else if (!strcmp(name, "bad_block_header_checksum")) {
         d[BLK0 + 7] ^= 0xFFU; /* left wrong: the header checksum is the defect */
     } else if (!strcmp(name, "bad_footer_size") || !strcmp(name, "bad_footer_digest")) {
-        /* Sec 8: [digest][source size][compressed size][L], the lengths in L. */
+        /* File Footer: [digest][source size][compressed size][L], the lengths in L. */
         uint64_t dsize = 0, frame = 0;
         size_t sizes = 0;
         if (zxc_parse_file_footer(d + len, len, &dsize, &frame, &sizes) != ZXC_OK) {
@@ -450,7 +450,7 @@ static int build_invalid(invalid_bases_t* b, const char* name, uint8_t** out, si
         }
     } else if (!strcmp(name, "trailing_not_magic") || !strcmp(name, "trailing_short")) {
         /* After the footer, the next 4 bytes must be the magic word or nothing
-         * (FORMAT.md, Concatenated frames). A magic word off by one bit, then
+         * (FORMAT.md, Concatenated Frames). A magic word off by one bit, then
          * its first 3 bytes: a decoder that compares fewer bytes, or reads a
          * short tail as the end, accepts one of them. */
         zxc_store_le32(d + len, ZXC_MAGIC_WORD);
@@ -484,7 +484,7 @@ static int build_invalid(invalid_bases_t* b, const char* name, uint8_t** out, si
         }
     } else if (!strcmp(name, "spl_output_overflow")) {
         /* Saturated LL reads a varint from extras; this legal 3-byte one
-         * (Sec 6's own example, 100003) asks for more than the chunk holds. */
+         * (the Prefix Varint Encoding example, 100003) asks for more than the chunk holds. */
         spl_layout_t L;
         if (!spl_layout(d, len, &L)) {
             fprintf(stderr, "  block 0 is not a RAW-section SPL - cannot forge extras\n");
@@ -495,7 +495,7 @@ static int build_invalid(invalid_bases_t* b, const char* name, uint8_t** out, si
             d[L.extras + 2] = 0x0C;
         }
     } else if (!strcmp(name, "varint_too_long")) {
-        /* A first byte >= 0xE0 announces four bytes, out of spec per Sec 6.
+        /* A first byte >= 0xE0 announces four bytes, out of spec (Prefix Varint Encoding).
          * Patch the ML varint: LL and the offset stay valid, so the read gets
          * this far instead of failing earlier. */
         spl_layout_t L;

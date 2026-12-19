@@ -39,7 +39,7 @@
 #include "../../include/zxc_buffer.h"
 #include "../../include/zxc_dict.h"
 
-/* Block-type ids, mirrored from docs/FORMAT.md Sec 4.1 so this header stays
+/* Block-type ids, mirrored from docs/FORMAT.md (Block Types) so this header stays
  * decoupled from the private src/lib/zxc_internal.h enum. */
 #define GC_BLOCK_RAW 0U
 #define GC_BLOCK_SPL 1U
@@ -189,8 +189,9 @@ static size_t gc_make_rle_literals(uint8_t** out) {
  *     appear in such an archive.
  *   - 12_spl_huffman_dict: dictionary WITH the shared literal Huffman table
  *     (the .zxd / CLI path, where the table is always present). The header
- *     dict_id binds the (content, table) pair (FORMAT.md Sec 12.3) and blocks
- *     may use enc_lit == 3 (Sec 5.2.2).
+ *     dict_id binds the (content, table) pair (FORMAT.md, dictionary File
+ *     Header Encoding) and blocks may use enc_lit == 3 (Shared-Table
+ *     Huffman Literal Section).
  * Both flavours are decoder-reachable and must stay frozen. */
 static const uint8_t gc_dict_content[] =
     "GET /api/v1/users/ HTTP/1.1\r\nHost: api.example.com\r\n"
@@ -213,8 +214,9 @@ static size_t gc_make_dict_payload(uint8_t** out) {
 
 /* Dictionary payload with LCG-varied request paths: enough dictionary matches
  * to engage the dict, enough skewed literals (digits, lowercase ids) for the
- * shared dictionary Huffman table (enc_lit == 3, FORMAT.md Sec 5.2.2) to beat
- * both the per-block table (no 128-byte header) and RAW/RLE. */
+ * shared dictionary Huffman table (enc_lit == 3, FORMAT.md, Shared-Table
+ * Huffman Literal Section) to beat both the per-block table (no 128-byte
+ * header) and RAW/RLE. */
 static size_t gc_make_huffman_dict_payload(uint8_t** out) {
     const size_t cap = 4096;
     uint8_t* b = gc_alloc(cap);
@@ -306,7 +308,7 @@ typedef struct {
     int use_dict_huf;         /* attach gc_dict_huf_table() to the recipe */
 } golden_case_t;
 
-/* The corpus. Each entry maps onto one or more sections of docs/FORMAT.md Sec 5. */
+/* The corpus. Each entry maps onto one or more block sections of docs/FORMAT.md. */
 static const golden_case_t GOLDEN_CASES[] = {
     /* name                 input              {level, blk,   csum, seek}                       data
        type    enc_lit min seek dhuf */

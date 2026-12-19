@@ -1,1264 +1,1851 @@
-# ZXC Compressed File Format (Technical Specification)
-
-**Date**: October 2026
-**Format Version**: 9
-
-This document describes the on-disk binary format of a ZXC compressed file.
-It formalizes the current reference implementation of format version **9**.
-
-## 1. Conventions
-
-- **Byte order**: all multi-byte integers are **little-endian**.
-- **Unit**: offsets are in bytes, zero-based from the start of each structure.
-- **Checksum mode**: enabled globally by a flag in the file header.
-- **Block model**: a frame is a sequence of blocks terminated by an EOF block, then a footer.
-  A file is one or more frames (§ 2.1).
-
+<!--rfc
 ---
+title: "ZXC: A Seekable, Block-Oriented Compressed File Format"
+abbrev: ZXC Format
+docname: draft-lebonnois-zxc-format-00
+category: info
+ipr: trust200902
+area: Applications
+submissionType: independent
+keyword:
+  - compression
+  - lossless
+  - lz77
+  - random access
 
-## 2. Full File Layout
+stand_alone: yes
+pi:
+  toc: yes
+  tocompact: yes
+  tocdepth: 3
+  symrefs: yes
+  sortrefs: yes
+  comments: no
+  inline: no
+  iprnotified: no
+  strict: yes
 
-```text
-+----------------------+ 16 bytes
-| File Header          |
-+----------------------+
-| Block #0             |
-|  - 8B Block Header   |
-|  - Block Payload     |
-|  - Optional 4B Cksum |
-+----------------------+
-| Block #1             |
-|  ...                 |
-+----------------------+
-| EOF Block            | 8 bytes (type=255, comp_size=0)
-+----------------------+
-| SEK Block           | iff HAS_SEEK_TABLE: table of contents for random access
-+----------------------+
-| File Footer          | 3 to 17 bytes, plus 8 with a digest
-+----------------------+
-```
+author:
+  -
+    ins: B. Lebonnois
+    name: Bertrand Lebonnois
+    email: zxc.codec@gmail.com
 
-This is one **frame**. Sections 3 to 8 describe it; a file holds one or more.
+normative:
+  RFC6838:
+  RAPIDHASH:
+    title: "rapidhash V3"
+    target: https://github.com/Nicoshev/rapidhash/tree/rapidhash_v3
+    author:
+      -
+        ins: N. De Carli
+        name: Nicolas De Carli
+    date: false
 
-### 2.1 Concatenated frames
+informative:
+  RFC5116:
+  RFC8878:
+  LZ4:
+    title: "LZ4 - Extremely fast compression"
+    target: https://lz4.github.io/lz4/
+    author:
+      -
+        ins: Y. Collet
+        name: Yann Collet
+    date: false
+  PIVCO:
+    title: "PivCo-Huffman"
+    target: https://marcinzukowski.github.io/pivco-huffman/paper-1.0/ph.html
+    author:
+      -
+        ins: M. Żukowski
+        name: Marcin Żukowski
+        asciiInitials: M.
+        asciiSurname: Zukowski
+        asciiFullname: Marcin Zukowski
+    date: 2026
+  ZXC-WP:
+    title: "ZXC: High-Performance Asymmetric Lossless Compression"
+    target: https://github.com/hellobertrand/zxc/blob/v1.0.0/docs/WHITEPAPER.md
+    author:
+      -
+        ins: B. Lebonnois
+        name: Bertrand Lebonnois
+    date: 2026-11
+  ZXC-IMPL:
+    title: "ZXC reference implementation, version 1.0.0"
+    target: https://github.com/hellobertrand/zxc/releases/tag/v1.0.0
+    author:
+      -
+        ins: B. Lebonnois
+        name: Bertrand Lebonnois
+    date: 2026-11
 
-A file holds one or more frames back to back, each the layout above starting
-with the ZXC magic word `0x9CB02EF5`. Frames are independent: each has its own
-header, block size, flags, block indices (the checksum seed of § 7.2 restarts
-at 0) and footer. Their outputs are concatenated in order, so
-`cat a.zxc b.zxc` decodes to `cat a b`.
+-->
+<!--rfc --- abstract -->
 
-After each footer, the decoder reads the next 4 bytes:
+# ZXC: A Seekable, Block-Oriented Compressed File Format <!--gh-->
 
-| Next bytes                  | Action                                 |
-|-----------------------------|----------------------------------------|
-| end of input                | done                                   |
-| `0x9CB02EF5`                | decode the next frame                  |
-| anything else, or 1-3 bytes | reject as corrupt data                 |
+ZXC is a lossless data compression format designed for high
+decompression throughput and random access. A ZXC file is a sequence
+of independently decodable blocks, optionally indexed by a seek table,
+so any block can be decompressed without reading the blocks before it.
 
-An empty file is truncated; a bad magic word at offset 0 is a bad magic word.
+This document describes the format, registers the "application/zxc"
+media type, and specifies wire-format version 9, the format frozen
+by version 1.0.0 of the reference implementation.
 
-Each footer stores its frame's `compressed_frame_size` (§ 8), so a reader can
-also walk the frames back from the end of the input without decoding them, as
-the size queries and the seekable reader (§ 5.5) do. Seekable frames
-concatenated stay seekable when every frame carries a table.
+<!--rfc --- middle -->
 
----
+# Introduction
 
-## 3. File Header (16 bytes)
+ZXC is a general-purpose lossless compression format designed around
+three goals:
 
-```text
-Offset  Size  Field
-0x00    4     Magic Word
-0x04    1     Format Version
-0x05    1     Chunk Size Code
-0x06    1     Flags
-0x07    7     Reserved (must be 0)
-0x0E    2     Header Checksum
-```
+1. Decompression throughput in the multi-gigabyte-per-second range
+   on commodity CPUs, in the same family as LZ4 [\[LZ4\]](https://lz4.github.io/lz4/) rather than
+   the higher-ratio family of Zstandard [\[RFC8878\]](https://www.rfc-editor.org/rfc/rfc8878).
+2. Random access via an optional seek table appended to the archive,
+   allowing constant-time navigation to any block.
+3. Kernel-space friendliness: no dynamic allocation in the hot path,
+   no dependency on the C standard I/O library, and a small
+   self-contained core suitable for embedding in operating system
+   kernels or freestanding environments.
 
-### 3.1 Field definitions
+The format is block-oriented. A frame is a sequence of independently
+decodable blocks of a fixed maximum decompressed size, terminated by
+a distinguished end-of-stream block and followed by a small footer
+carrying the original source size, the frame's compressed size and,
+when checksums are enabled, a digest of the whole frame. A file is one
+or more frames back to back, so archives concatenated as they are
+decode as one.
 
-- **Magic Word** (`u32`): `0x9CB02EF5`.
-- **Format Version** (`u8`): `9`. A decoder implementing version N accepts `9` to N (§10.3)
-  and rejects any other value as an unsupported version.
-- **Chunk Size Code** (`u8`):
-  - The value is an **exponent** in the range `[12, 21]`: `block_size = 2^code`.
-    - `12` = 4 KB, `13` = 8 KB, ..., `19` = 512 KB (default), ..., `21` = 2 MB.
-  - All other values are rejected as an invalid chunk size code.
-  - Valid block sizes are powers of 2 in the range **4 KB – 2 MB**.
-- **Flags** (`u8`):
-  - Bit 7 (`0x80`): `HAS_CHECKSUM`.
-  - Bit 6 (`0x40`): `HAS_DICTIONARY` — a pre-trained dictionary is required for decompression.
-  - Bit 5 (`0x20`): `HAS_SEEK_TABLE` — a SEK block (§5.5) sits between the EOF block and the
-    footer. Clear, the footer follows the EOF block directly.
-  - Bits 0..3: checksum algorithm id (`0` = RapidHash-based folding).
-  - Bit 4: reserved, must be 0. A decoder **MUST** reject the header when it is set.
-- **Reserved / Dictionary ID**: 7 bytes.
-  - When `HAS_DICTIONARY` is set: bytes `0x07..0x0A` contain a `dict_id` (`u32` LE), a 32-bit hash of the dictionary content. Bytes `0x0B..0x0D` remain zero.
-  - When `HAS_DICTIONARY` is clear: all 7 bytes are zero.
-  - A decoder **MUST** reject the header when a byte required to be zero is not.
-- **Header Checksum** (`u16`): the 16-bit header checksum of [7.1](#71-header-checksums), computed over the 16-byte header with bytes `0x0E..0x0F` zeroed.
+Three payload encodings are defined: RAW (uncompressed), SPL
+(general LZ at higher ratio, with separated streams and optional
+Huffman coding of literals), and PAK (general LZ at higher
+throughput, with packed 32-bit sequence words).
 
----
+This document specifies the on-disk binary format only. It does not
+mandate any particular encoder strategy. Any byte sequence that
+satisfies the syntactic and integrity constraints of this document
+is a conforming ZXC stream.
 
-## 4. Generic Block Container
+# Conventions and Terminology
 
-Each block starts with a fixed 8-byte block header.
+## Requirements Language
 
-```text
-Offset  Size  Field
-0x00    1     Block Type
-0x01    1     Block Flags
-0x02    1     Reserved
-0x03    4     Compressed Payload Size (comp_size)
-0x07    1     Header Checksum
-```
+<!--rfc {::boilerplate bcp14-tagged} -->
+The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in BCP 14 [\[RFC2119\]](https://www.rfc-editor.org/rfc/rfc2119) [\[RFC8174\]](https://www.rfc-editor.org/rfc/rfc8174) when, and only when, they appear in all capitals, as shown here. <!--gh-->
 
-### 4.1 Header semantics
+## Byte Order and Units
 
-- **Block Type**:
-  - `0` = RAW
-  - `1` = SPL
-  - `2` = PAK
-  - `254` = SEK
-  - `255` = EOF
-- **Block Flags**: no flag is defined; must be 0. A decoder **MUST** reject a non-zero value.
-- **Reserved**: must be 0. A decoder **MUST** reject a non-zero value, in every block type
-  (§10.3).
-- **Compressed Payload Size** (`comp_size`): payload size in bytes (does **not** include the optional trailing 4-byte block
-  checksum). For a data block (RAW, SPL, PAK) it never exceeds the `block_size` declared in the
-  file header: a block that would grow falls back to RAW, whose payload equals its content, so
-  `block_size` is reached exactly and never passed. A decoder **MUST** reject a larger value.
-  This does not apply to SEK, which is not a data block: its payload is a table of block
-  groups (a `u64` anchor and one `u32` size per block) and routinely exceeds `block_size`.
-- **Header Checksum**: the 8-bit header checksum of [7.1](#71-header-checksums), computed over the 8-byte header with byte `0x07` zeroed.
+All multi-byte integers in this format are encoded in little-endian
+byte order. Offsets are expressed in bytes and are zero-based from
+the start of each enclosing structure unless otherwise stated.
 
-### 4.2 Block physical layout
+## Definitions
 
-```text
-[8B Block Header] + [comp_size bytes payload] + [optional 4B checksum]
-```
+- **Block**: A self-contained unit produced by the encoder, consisting of an 8-byte
+  block header, a payload of Compressed Payload Size bytes, and an
+  OPTIONAL 4-byte trailing checksum.
 
-When checksums are enabled at file level, each data block carries one trailing 4-byte checksum of its decompressed bytes (§7.2).
+- **Frame**: A File Header, its data blocks, the EOF block, the SEK block when
+  flagged, and the File Footer: the unit [Overall Structure of a ZXC File](#overall-structure-of-a-zxc-file) lays out.
+  A file holds one or more frames ([Concatenated Frames](#concatenated-frames)).
 
----
+- **Block size**: The maximum decompressed size of a single block, derived from the
+  chunk-size code in the file header. A block size is a power of two
+  in the range \[4 KiB, 2 MiB\].
 
-## 5. Block Types and Payload Formats
+- **Sequence**: In LZ-coded blocks, the triple (literal length, match length,
+  match offset) emitted by the LZ77-style parser.
 
-## 5.1 RAW block (`type=0`)
+- **Conforming decoder**: An implementation that, given a syntactically valid ZXC stream
+  produced by a conforming encoder for the same Format Version,
+  reproduces the original input bytes exactly and detects every
+  error condition listed in [Error Handling](#error-handling); the two checksum
+  comparisons apply to a decoder that verifies checksums
+  ([Minimum Conforming Decoder](#minimum-conforming-decoder)).
 
-Payload is uncompressed data.
+# Overall Structure of a ZXC File
 
-### RAW payload layout
+A ZXC frame is the concatenation, in this order, of:
 
-```text
-+-------------------------------+
-| Literal bytes (uncompressed)  |
-+-------------------------------+
-```
+~~~
++-----------------------------+
+|   File Header (16 bytes)    |
++-----------------------------+
+|   Data Block #0             |
+|   Data Block #1             |
+|   ...                       |
+|   Data Block #N-1           |
++-----------------------------+
+|   EOF Block (8 bytes)       |
++-----------------------------+
+|   SEK Block (if flagged)    |
++-----------------------------+
+| File Footer (3 to 17 bytes, |
+|   plus 8 with a digest)     |
++-----------------------------+
+~~~
 
-No internal sub-header: unlike SPL and PAK, the payload starts at the first
-byte. The decoded size is therefore the Compressed Payload Size, and a RAW
-block is the only one whose payload reaches that bound exactly.
+The File Footer always ends the frame. Its last byte gives the lengths
+of its two sizes ([File Footer](#file-footer)), so a decoder MAY parse it back from
+the end of the frame without reading the File Header.
 
----
+The SEK block is present if and only if the File Header sets
+HAS_SEEK_TABLE ([File Header](#file-header)). A conforming encoder MUST emit exactly
+one EOF block per stream, then the SEK block when HAS_SEEK_TABLE = 1,
+then the footer.
 
-## 5.2 SPL block (`type=1`)
+## Concatenated Frames
 
-"SPLit streams": LZ format whose tokens, literals, offsets and extras live in
-separate sections, trading decode throughput for ratio.
+A file holds one or more frames back to back, each starting with the
+Magic 0x9CB02EF5. Frames are independent: each has its own File Header,
+block size, flags, block indices (the checksum seed of
+[Per-Block Checksum](#per-block-checksum) restarts at 0) and File Footer. Their outputs are
+concatenated in order, so two archives concatenated as they are decode to
+their two sources concatenated.
 
-### SPL payload layout
+After each File Footer, a decoder reads the next 4 bytes:
 
-```text
+- at the end of the input, decoding is complete;
+- the Magic starts the next frame;
+- anything else, including 1 to 3 trailing bytes, MUST be rejected as
+  corrupt data.
+
+An empty input is truncated, and a bad Magic at offset 0 is a bad magic.
+A single-frame file is the frame layout alone. Support for concatenated
+frames is REQUIRED ([Minimum Conforming Decoder](#minimum-conforming-decoder)).
+
+Each File Footer stores its frame's Compressed Frame Size, so a reader
+MAY also walk the frames back from the end of the input without decoding
+them ([SEK Block (Type 254)](#sek-block-type-254)).
+
+# File Header
+
+The File Header is 16 bytes long and is laid out as follows:
+
+~~~
+ Offset  Size  Field
+ 0x00    4     Magic
+ 0x04    1     Format Version
+ 0x05    1     Chunk Size Code
+ 0x06    1     Flags
+ 0x07    7     Reserved / Dictionary ID
+ 0x0E    2     Header Checksum
+~~~
+
+## Field Definitions
+
+- **Magic (u32)**: MUST be 0x9CB02EF5. Stored little-endian, the on-disk byte
+  sequence is F5 2E B0 9C.
+
+- **Format Version (u8)**: The wire-format version. This document specifies version 9. A
+  decoder implementing version N accepts 9 to N
+  ([Compatibility Rules](#compatibility-rules)) and MUST reject any other value as an
+  unsupported version ([Error Handling](#error-handling)).
+
+- **Chunk Size Code (u8)**: Values from 12 to 21 inclusive are interpreted as exponents, where
+  block size = 2^code. This yields valid block sizes from 4 KiB
+  (code 12) to 2 MiB (code 21). The default block size in the
+  reference implementation is 512 KiB (code 19). All other values
+  MUST be rejected.
+
+- **Flags (u8)**: Bit 7 (0x80) is HAS_CHECKSUM. When set, each data block carries a
+  trailing 4-byte checksum of its decompressed bytes
+  ([Per-Block Checksum](#per-block-checksum)) and the File Footer carries an Archive Digest
+  ([Archive Digest](#archive-digest)). Bit 6 (0x40) is HAS_DICTIONARY; when set, the
+  archive was compressed against a pre-trained dictionary
+  ([Pre-Trained Dictionary Support](#pre-trained-dictionary-support)) and the Reserved field carries that dictionary's
+  identifier. Bit 5 (0x20) is HAS_SEEK_TABLE; when set, a SEK block
+  ([SEK Block (Type 254)](#sek-block-type-254)) sits between the EOF block and the File Footer, and
+  when clear the footer follows the EOF block directly. Bits 0..3 encode
+  the checksum algorithm identifier; value 0 denotes a 32-bit folding of
+  the RapidHash function [\[RAPIDHASH\]](https://github.com/Nicoshev/rapidhash/tree/rapidhash_v3); other values are RESERVED and a
+  decoder MUST reject them.
+  Bit 4 is RESERVED; encoders MUST set it to zero and decoders MUST
+  reject a header in which it is set.
+
+- **Reserved / Dictionary ID**: 7 bytes. When HAS_DICTIONARY is clear, all seven bytes are
+  RESERVED and encoders MUST set them to zero. When HAS_DICTIONARY is
+  set, the four bytes at offsets 0x07..0x0A carry the Dictionary ID as
+  a u32 in little-endian order ([File Header Encoding](#file-header-encoding)) and
+  the three bytes at offsets 0x0B..0x0D MUST be zero. A decoder MUST
+  reject a header in which a byte required to be zero is not.
+
+- **Header Checksum (u16)**: The 16-bit header checksum of [Header Checksums](#header-checksums), computed over
+  the 16-byte header with the two bytes at 0x0E..0x0F treated as
+  zero.
+
+# Block Container
+
+Every block in a ZXC file begins with an 8-byte block header:
+
+~~~
+ Offset  Size  Field
+ 0x00    1     Block Type
+ 0x01    1     Block Flags
+ 0x02    1     Reserved
+ 0x03    4     Compressed Payload Size
+ 0x07    1     Header Checksum
+~~~
+
+## Block Types
+
+The following Block Type values are assigned by this document:
+
+| Value | Mnemonic | Reference          |
+|------:|----------|--------------------|
+|   0   | RAW      | [RAW Block (Type 0)](#raw-block-type-0)      |
+|   1   | SPL      | [SPL Block (Type 1)](#spl-block-type-1)      |
+|   2   | PAK      | [PAK Block (Type 2)](#pak-block-type-2)      |
+|  254  | SEK      | [SEK Block (Type 254)](#sek-block-type-254)      |
+|  255  | EOF      | [EOF Block (Type 255)](#eof-block-type-255)      |
+
+All other values are unassigned. A decoder MUST reject any block
+whose type is not defined for the version it implements, rather
+than skipping it ([Compatibility Rules](#compatibility-rules)).
+
+## Block Header Semantics
+
+- **Block Flags (u8)**: RESERVED: no flag is defined. Encoders MUST write 0. Decoders MUST
+  reject a non-zero value, whatever the block type
+  ([Compatibility Rules](#compatibility-rules)).
+
+- **Reserved (u8)**: MUST be set to 0 by encoders. Decoders MUST reject a non-zero
+  value, whatever the block type, as for Block Flags.
+
+- **Compressed Payload Size**: The size in bytes of the block payload. This size does NOT
+  include the 8-byte block header nor the OPTIONAL trailing 4-byte
+  checksum.
+
+  For a data block (RAW, SPL, PAK) this size MUST NOT exceed the block
+  size selected by the File Header's Chunk Size Code ([File Header](#file-header)).
+  A block that would grow under compression falls back to RAW, whose
+  payload equals its content, so the block size is reached exactly and
+  never passed. Decoders MUST reject a larger value.
+
+  This bound does not apply to the SEK block ([SEK Block (Type 254)](#sek-block-type-254)), which is
+  not a data block: its payload is a table of block groups, an 8-byte
+  anchor and one 4-byte size per data block, and therefore routinely
+  exceeds the block size. Its Compressed Payload Size holds the table
+  size folded to 32 bits ([SEK Layout](#sek-layout)).
+
+- **Header Checksum (u8)**: The 8-bit header checksum of [Header Checksums](#header-checksums), computed over
+  the 8-byte block header with byte 0x07 treated as zero.
+
+## Decoded Block Sizes
+
+An encoder MUST cut the source into blocks of exactly the block size,
+the last one alone being allowed to be shorter, and MUST NOT emit a data
+block that decodes to zero bytes: an empty source has no data block.
+The seek table depends on this rule ([SEK Layout](#sek-layout)), which is how the
+number of blocks follows from Source Size.
+
+A decoder MUST reject a block that decodes to more than the block size.
+It is not required to reject a short or empty block ahead of the last
+one when it reads the frame sequentially, and the SEK block check does
+not catch every such frame: N derived from Source Size can still equal
+the block count. A decoder that reads a block through the seek table
+rejects it instead ([Backward Reading](#backward-reading), step 8).
+
+## Physical Block Layout
+
+~~~
+[ 8-byte Block Header ]
+[ Payload (Compressed Payload Size bytes) ]
+[ 4-byte Trailing Checksum (only if HAS_CHECKSUM=1, data blocks) ]
+~~~
+
+Only data blocks (RAW, SPL, PAK) carry the trailing checksum. The EOF
+block (type 255) and the SEK block (type 254) MUST NOT carry one, even
+when HAS_CHECKSUM=1 is set in the file header.
+
+# RAW Block (Type 0)
+
+A RAW block carries uncompressed data. The payload of a RAW block
+is Compressed Payload Size bytes of literal input data, with no internal
+sub-header.
+
+~~~
+decoded size = Compressed Payload Size
+~~~
+
+Encoders MAY emit a RAW block whenever a compressed encoding would
+not yield a worthwhile size reduction. A conforming decoder MUST
+support RAW blocks.
+
+# SPL Block (Type 1)
+
+The SPL block ("SPLit streams") is the primary
+compressed encoding.
+It uses an LZ77-style sequence stream with literal, token, offset,
+and extras streams stored contiguously, and OPTIONAL Huffman coding
+of the literal stream.
+
+## SPL Payload Layout
+
+~~~
 +-------------------------------+
 | SPL Header (12 bytes)         |
+| Section descriptors (0/4/8 B) |
+| Literals stream               |
+| Tokens stream                 |
+| Offsets stream                |
+| Extras stream (+ slack pad)   |
 +-------------------------------+
-| Section descriptors (0/4/8B)  |
-+-------------------------------+
-| Literals section              |
-+-------------------------------+
-| Tokens section                |
-+-------------------------------+
-| Offsets section               |
-+-------------------------------+
-| Extras section (+ slack pad)  |
-+-------------------------------+
-```
+~~~
 
-### SPL Header (12 bytes)
+## SPL Header
 
-```text
-Offset  Size  Field
-0x00    4     Sequence Count (n_sequences)
-0x04    4     Literal Count (n_literals)
-0x08    1     Literal Encoding (enc_lit)
-0x09    1     Token Encoding (enc_tok)
-0x0A    1     Match Length Encoding (enc_mlen)
-0x0B    1     Offset Encoding (enc_off)
-```
+~~~
+ Offset  Size  Field
+ 0x00    4     Sequence Count
+ 0x04    4     Literal Count
+ 0x08    1     Literal Encoding
+ 0x09    1     Token Encoding
+ 0x0A    1     Match-Length Encoding
+ 0x0B    1     Offset Encoding
+~~~
 
-#### SPL header semantics
+- **Sequence Count**: The number of LZ77 sequences encoded in the block.
 
-- **Sequence Count** (`u32`): number of sequences in the block. It sizes the
-  token and offset sections, so it cannot be forged against them.
-- **Literal Count** (`u32`): number of literal bytes before entropy coding.
-- **Literal Encoding** (`u8`): `0` = RAW, `1` = RLE, `2` = HUFFMAN,
-  `3` = HUFFMAN_DICT.
-- **Token Encoding** (`u8`): `0` = RAW tokens, `2` = HUFFMAN tokens (level 7 only).
-- **Match Length Encoding** (`u8`): reserved — match lengths share the token
-  byte. It follows the § 10.3 rule for reserved fields: encoders **MUST**
-  write `0`, decoders ignore it.
-- **Offset Encoding** (`u8`): `0` = 16-bit offsets, `1` = 8-bit offsets.
+- **Literal Count**: The total number of literal bytes the Literals section decodes to.
 
-**Literal Encoding**, **Token Encoding** and **Offset Encoding** are closed value
-sets: a SPL decoder **MUST** reject any value outside the ones listed above
-rather than fall back to a default. This is not a memory-safety requirement — a
-SPL block sizes its offset section and reads it from the same width, so the two
-cannot disagree — but it keeps the undefined byte values genuinely free for a
-later format version instead of aliasing them onto an existing meaning.
+- **Literal Encoding**: 0 = RAW, 1 = RLE ([RLE Literal Section](#rle-literal-section)), 2 = Huffman
+  ([Huffman Literal Section](#huffman-literal-section)), 3 = shared-table Huffman
+  ([Shared-Table Huffman Literal Section](#shared-table-huffman-literal-section)).
 
-### SPL section descriptors (0, 4 or 8 bytes)
+- **Token Encoding**: 0 = RAW tokens, 2 = Huffman tokens.
 
-Only the two sizes the header cannot imply are stored, each a `u32` and only
-when present, in this order:
+- **Match-Length Encoding**: RESERVED; match lengths share the token byte.
 
-| Descriptor | Present when | Meaning |
-|---|---|---|
-| **Literal Section Size** (`lit_comp`) | Literal Encoding `!= 0` | compressed size of the literal section |
-| **Token Section Size** (`tok_comp`) | Token Encoding `== 2` | compressed size of the token section |
+- **Offset Encoding**: 0 = 16-bit offsets, 1 = 8-bit offsets.
 
-Everything else is derived, so it cannot be forged inconsistently:
+Literal Encoding, Token Encoding, and Offset Encoding are closed value
+sets: a SPL decoder MUST reject any value outside those listed above
+rather than fall back to a default, so that unused values stay available
+to a later format version.
 
-- literals raw size = `n_literals`; when Literal Encoding is `0` the section
-  size is `n_literals` too, which is why no descriptor is written.
-- tokens size = `n_sequences` when Token Encoding is `0`.
-- offsets size = `n_sequences × (enc_off ? 1 : 2)`.
-- **extras size = whatever payload remains** after the three sections above.
+Match-Length Encoding is RESERVED: encoders MUST write 0, and decoders
+MUST ignore it ([Compatibility Rules](#compatibility-rules)).
 
-RAW literals and RAW tokens carry **no descriptor at all**. RLE or Huffman
-literals add 4 bytes (RLE at any SPL level, Huffman from level 6) and Huffman
-tokens (level 7) 4 more: 0 or 4 bytes at levels 3 to 6, up to 8 at level 7.
+## SPL Section Descriptors
 
-Because the extras section is sized as the residue and its values are read on
-demand, an end pointer sitting past the last real extra is harmless. That is
-what lets the slack padding below hide there at no cost in the header.
+Only the two section sizes that the header cannot imply are stored.
+Each present descriptor is a little-endian u32, and they appear in
+this order:
 
-### Literal section slack (normative)
+- **Literals Section Size**: Present when Literal Encoding != 0. The compressed size, in bytes, of
+  the Literals section.
 
-At least **32 bytes** of payload **MUST** follow the literal section:
+- **Tokens Section Size**: Present when Token Encoding = 2. The compressed size, in bytes, of the
+  Tokens section.
 
-```text
-comp_size - header - descriptors - lit_comp >= 32
-```
+A SPL block therefore carries 0, 4, or 8 bytes of descriptors.
+Every other section size is derived from the header, and so cannot
+be forged inconsistently with it:
 
-Decoders copy literals with an over-reading wild copy, and a RAW literal
-section points straight into the caller's buffer, so those bytes are what keeps
-the last copy of a block inside the payload. A decoder **MUST** reject a block
-that does not satisfy the inequality rather than read past the literals.
+- The Literals section decodes to Literal Count bytes. When Literal
+  Encoding = 0 it also occupies Literal Count bytes on the wire, which
+  is why no descriptor is written for it.
+- The Tokens section occupies Sequence Count bytes when Token
+  Encoding = 0.
+- The Offsets section occupies Sequence Count bytes when Offset
+  Encoding = 1, and twice that otherwise.
+- The Extras section occupies whatever payload remains after the three
+  sections above.
 
-The tokens, offsets and extras sections already cover it on any real block --
-32 bytes is reached from 16 sequences with 1-byte offsets, 11 with 2-byte ones.
-When they do not (a block of very few sequences), the encoder appends zero
-padding until they do. The padding falls inside the extras residue, so it needs
-no field of its own; its contents are unconstrained and **MUST NOT** be
-validated.
+## Literal Section Slack
 
-The same rule and the same reasoning apply to PAK (§ 5.3), where the sequences
-and extras sections play the role of tokens/offsets/extras.
+At least 32 bytes of payload MUST follow the Literals section:
 
-### SPL stream content
+~~~
+ Compressed Payload Size - header - descriptors
+   - Literals Section Size >= 32
+~~~
 
-- **Literals section**:
-  - raw literal bytes when Literal Encoding is `0`, or
-  - RLE tokenized when it is `1`
-    (see [§ 5.2.3 RLE literal section](#523-rle-literal-section)), or
-  - Huffman-coded when it is `2`
-    (see [§ 5.2.1 Huffman literal section](#521-huffman-literal-section)), or
-  - Huffman-coded with the dictionary's shared code lengths when it is `3`
-    (dictionary-compressed archives only; same section layout, no inline
-    lengths header).
-- **Tokens section**:
-  - one byte per sequence: `(LL << 4) | ML`, `LL` and `ML` being 4-bit fields.
-  - when Token Encoding is `0` (all levels ≤ 6), these `n_sequences` bytes are
-    stored verbatim and the Tokens section's compressed size equals `n_sequences`.
-  - when Token Encoding is `2` (level 7 only), the token bytes are Huffman-coded
-    over the token alphabet using the exact § 5.2.1 layout (inline 128-byte
-    lengths header included); the section's compressed size is the encoded
-    payload size and the decoder expands it back to `n_sequences` bytes.
-- **Offsets section**:
-  - `n_sequences × 1` byte when Offset Encoding is `1`, else `n_sequences × 2`
-    bytes LE.
-  - Values are **biased**: stored value = `actual_offset - 1`. Decoder adds `+ 1`.
-  - This makes `offset == 0` impossible by construction (minimum decoded offset = 1).
-- **Extras section**: prefix-varint overflow values for token saturations, per
-  the rules below.
+Decoders copy literals with an over-reading wild copy, so these
+trailing bytes keep a block's last copy inside its own payload. A
+decoder MUST reject a block that does not satisfy the inequality
+above.
 
-Overflow rules:
-- if `LL == 15`, read varint from Extras and add it to LL.
-- if `ML == 15`, read varint from Extras and add it to ML.
-- the decoded match length is then `ML + 5`, escaped or not (minimum match = 5).
+The Tokens, Offsets, and Extras sections normally cover the
+requirement on their own. When they do not, the encoder appends
+zero padding, which falls inside the Extras residue and so needs no
+wire field of its own; its contents are unconstrained and MUST NOT
+be validated.
 
-### 5.2.1 Huffman literal section
+The same rule applies to PAK ([PAK Block (Type 2)](#pak-block-type-2)), where the Sequences
+and Extras sections play the role of Tokens, Offsets, and Extras.
 
-Literal Encoding `2` carries a length-limited **canonical Huffman code** over the
-literal bytes. The bits are placed on the wire with the **PivCo layout**
-(level-ordered Huffman, after
-[Żukowski 2026](https://marcinzukowski.github.io/pivco-huffman/paper-1.0/ph.html)):
-the encoding is ordinary Huffman — same code lengths, same code bits, same
-size — and PivCo only reorders those bits, grouping them by TREE LEVEL rather
-than by symbol so decoding runs data-parallel list merges instead of a serial
-bit chain.
+## Stream Content
 
-```text
-Offset  Size  Field
-0x00    128   256 x 4-bit code lengths, packed two-per-byte (low nibble first).
-              code_len[i] in [0, 11] (0 means symbol absent).
-0x80    var   One run per EMITTING node of the canonical code tree, in BFS
-              order (parents before children, left before right). Runs are
-              LSB-first within bytes and each run is padded to a byte
-              boundary. Emitting nodes and run contents are defined below.
-```
+- **Literals**: If Literal Encoding = 0, raw literal bytes. If Literal Encoding = 1,
+  RLE-tokenised literals ([RLE Literal Section](#rle-literal-section)). If Literal
+  Encoding = 2, Huffman-coded
+  literals ([Huffman Literal Section](#huffman-literal-section)). If Literal Encoding = 3,
+  Huffman-coded using the dictionary's shared literal table
+  ([Shared-Table Huffman Literal Section](#shared-table-huffman-literal-section)); valid only in
+  dictionary-compressed archives.
 
-**Canonical code.** Codes are length-limited at `L = 11` bits (levels ≤ 6
-never emit codes longer than 8; level 7 / ULTRA may emit up to 11). Symbols
-are ordered by `(code_len, symbol)` and assigned consecutive code values in
-that order, starting at 0 and left-shifting when the length increases — the
-standard canonical construction. The **code tree** is the binary trie of
-these codewords read MSB-first: at depth `d`, a codeword's bit `code_len-1-d`
-selects the left (0) or right (1) child. The Kraft equality (validated below)
-makes this trie complete: every internal node has exactly two children.
+- **Tokens**: One byte per sequence, formed as (LL << 4) | ML. The high nibble is LL
+  (literal length) and the low nibble is ML (match length minus the
+  minimum match of 5). When Token Encoding = 0, the
+  Sequence Count token bytes are stored verbatim and the Tokens
+  section's compressed size equals Sequence Count. When Token
+  Encoding = 2, the token bytes are Huffman-coded over
+  the token alphabet using the [Huffman Literal Section](#huffman-literal-section) layout,
+  including the inline 128-byte code-length header; the section's
+  compressed size is the encoded payload size, and the decoder expands
+  it back to Sequence Count bytes.
 
-**Emitting nodes and flat subtrees.** Both sides derive, from the code
-lengths alone, the set of *flat roots*: an internal node is a flat root iff
+- **Offsets**: Sequence Count entries, each 1 byte if Offset Encoding = 1 or 2 bytes
+  (little-endian) if Offset Encoding = 0. Stored values are biased: the
+  decoder MUST add +1 to the stored value to obtain the actual match
+  offset. This makes a stored offset of zero impossible by
+  construction; the minimum decoded offset is 1.
 
-1. it is not itself inside another flat subtree (BFS order resolves this:
-   parents are classified first), and
-2. every leaf below it sits at the same relative depth `D`, and
-3. `D >= 2`.
+- **Extras**: A sequence of prefix-varints ([Prefix Varint Encoding](#prefix-varint-encoding)) carrying the overflow
+  values of [SPL Overflow Rules](#spl-overflow-rules).
 
-(Completeness of the trie makes condition 2 imply a perfect binary subtree of
-`2^D` leaves. Every maximal complete subtree of depth `D >= 2` is a flat
-root — a fixed format rule. The reference decoder unpacks the packed codes
-directly, with SIMD kernels for `D` in 2..6 and a scalar table lookup for
-`D >= 7`, instead of running the level-merge cascade.)
+## SPL Overflow Rules
 
-Every internal node that is neither a flat root nor a descendant of one is a
-**bitmap node**: its run holds one branch bit per symbol routed through it,
-in symbol-sequence order (0 = left child, 1 = right child). A **flat root**'s
-run instead holds `D` packed bits per symbol routed through it, in symbol
-sequence order: bit `j` (bit 0 first) is the branch taken at relative depth
-`j` below the flat root. Strict descendants of a flat root emit **no run at
-all** — they are skipped in the BFS enumeration.
+When LL == 15 is read from a token, the decoder MUST read a varint
+from the Extras stream and add it to LL.
 
-**Derived sizes.** There is no stored size field of any kind: the root
-handles `n_literals` symbols, the popcount of a bitmap node's bits equals its
-right child's symbol count, and a flat root consuming `c` symbols occupies
-exactly `ceil(c*D/8)` bytes, so every run length is derived while walking the
-BFS order once.
+When ML == 15 is read from a token, the decoder MUST read a varint
+from the Extras stream and add it to ML. The actual match length is
+then ML + 5.
 
-Selection is an encoder policy, not a format rule: the reference encoder
-requires level ≥ 6 and at least 139 literals for a per-block table (any
-non-empty section for the dictionary's shared table; level-7 tokens need 139
-sequences), prices every candidate
-(RAW / RLE / Huffman / shared-table Huffman) as
-`J = size + premium(level) * n_decoded_bytes`, and picks the minimum — a
-space-speed Lagrangian with a per-level decode-time premium. Before that
-pricing, the reference encoder also applies a joint flat/length *nudge* to
-the fitted code lengths at levels 6-7 (literals; level 7 also nudges the
-token table): it trades a few bytes of code-length optimality for a
-flatter tree whose PivCo runs decode faster. The nudged lengths remain an
-ordinary canonical, Kraft-exact code — decoders see nothing special.
+Otherwise, the actual match length is ML + 5.
 
-A second encoder-side policy governs match distances. At levels 1 to 5 the
-reference encoder refuses to emit a match closer than 32 bytes, so the
-decoder's match copy keeps to its single widest arm. It applies per block and
-only where a sampled scan of the block finds few repeats inside that distance:
-data built on short repeats — periodic runs, tightly structured records —
-keeps them, because banning them there costs size *and* decode time. Levels 6
-and 7 keep every distance. Like the nudge, this changes which sequences an
-encoder emits, never how they are encoded, so the archive stays an ordinary
-SPL/PAK block and any conforming decoder reads it.
+Within a sequence the LL varint, when present, precedes the ML varint
+in the Extras stream.
 
-A third encoder-side policy re-emits long matches inline. A SPL token holds
-the match length in its 4-bit ML field and escapes any match longer than 19
-bytes (`ML == 15`) to a varint. The reference encoder instead re-emits such
-a match, up to a cap, as a chain of inline matches of at most 19 bytes at the
-same offset (a 24-byte match as 19 + 5, a 38-byte match as 19 + 19), so the
-decoder never takes its ML escape. By default it does this at levels 3 to 5,
-per block and only when that escape looks poorly predicted: on regular data
-the branch is already predictable and splitting would only add sequences.
-When asked to favor decode speed (`ZXC_C_FAVOR_DECODE_SPEED`), it splits at
-levels 3 to 7 every such match of up to 128 bytes at an offset of at least
-32 bytes, shortest first, within a budget on the block's growth (the
-parameter's value, in percent; off by default, 25 when the reference CLI's
-option is given no value), so
-that data which compresses very well keeps most of its long matches whole. Levels 1 and 2 (PAK) never split. Like
-the distance floor, this changes which sequences an encoder emits, never how
-they are encoded, so the archive stays an ordinary SPL block and any
-conforming decoder reads it.
+## Sequence Execution
 
-Decoder validation requirements:
-- Every code length must satisfy `code_len[i] ≤ 11`.
-- At least one symbol must be present (`code_len[i] != 0` for some `i`).
-- The Kraft sum `Σ 2^(11 − code_len[i])` over present symbols must equal
-  `2^11`, except for the single-present-symbol degenerate case where exactly
-  one symbol has `code_len = 1` and the Kraft sum is `2^10`.
-- Every node's run (bitmap or flat) must lie within the section payload.
-- A popcount that routes symbols to an absent child is a corruption error.
-- A failure on any of the above **MUST** be reported as a corrupt-data error.
+A SPL or PAK block decodes to the bytes produced by the following
+procedure. The decoded Literals section (Literal Count bytes) is read
+through a cursor that starts at its first byte, and the output starts
+empty.
 
-### 5.2.2 Shared-table Huffman literal section
+For each of the Sequence Count sequences, in stream order:
 
-Literal Encoding `3` is only valid in archives compressed with a dictionary
-(`HAS_DICTIONARY` set): the payload is the same Huffman/PivCo section as
-§ 5.2.1 with the 128-byte lengths header **omitted** — the code lengths come
-from the shared literal
-table carried by the `.zxd` dictionary (see § 12.4), validated once when the
-dictionary is attached (same rules as § 5.2.1). Decoders **MUST** reject
-Literal Encoding `3` sections when no dictionary table is attached. The archive's `dict_id` binds the (content, table) pair, so a
-matching table is guaranteed present whenever the dictionary check passed.
+1. Obtain LL, the match length and the match offset, including any
+   overflow varints.
+2. Copy LL bytes from the literal cursor to the output and advance the
+   cursor by LL.
+3. Copy match-length bytes to the output, one byte at a time, each
+   taken offset bytes before the current end of the output. The offset
+   MAY be smaller than the match length: the copy then repeats the bytes
+   it has just written.
 
-The shared table is trained on the corpus' post-LZ literal distribution and
-covers only the symbols seen in training; the encoder falls back to a
-per-block table (Literal Encoding `2`) or RAW/RLE for any block containing a literal
-byte without a code.
+After the last sequence, the bytes left between the literal cursor and
+the end of the Literals section are copied to the output. These trailing
+literals belong to no sequence; a block whose Sequence Count is 0
+decodes to its literals alone.
 
-The level-7 token section reuses the § 5.2.1 layout (Token Encoding `2`, with the
-inline lengths header) over the token byte alphabet.
+The decoded size of the block is not stored: it is the number of bytes
+this procedure produces. A decoder MUST reject as corrupt data:
 
-### 5.2.3 RLE literal section
+- a sequence whose LL exceeds the literals left after the cursor;
+- an output that would exceed the block size ([File Header](#file-header));
+- a match offset greater than the number of bytes the block has produced
+  so far, plus the length of the dictionary content when a dictionary is
+  attached ([Pre-Trained Dictionary Support](#pre-trained-dictionary-support)). With a dictionary, an offset that reaches
+  before the start of the block's output designates dictionary bytes,
+  the last dictionary byte sitting immediately before the first output
+  byte.
 
-Literal Encoding `1`. The section is a sequence of runs, each starting with a
-control byte `t`:
+## RLE Literal Section
 
-- `t < 0x80`: a literal run. `t + 1` bytes (1 to 128) follow and are copied as is.
-- `t >= 0x80`: a repeat run. One byte `v` follows; it is written
-  `(t & 0x7F) + 4` times (4 to 131).
+When Literal Encoding = 1, the Literals section is a sequence of runs,
+each starting with a control byte t:
 
-The runs must produce exactly `n_literals` bytes and use the whole section: a
-run that overshoots `n_literals`, a section that ends before reaching it, or
-bytes left over once it is reached are corrupt data. An RLE section for
-`n_literals = 0` is empty.
+- t < 0x80: a literal run. The next t + 1 bytes (1 to 128) are copied
+  to the output as is.
+- t >= 0x80: a repeat run. The next byte is written (t & 0x7F) + 4
+  times (4 to 131).
 
-## 5.3 PAK block (`type=2`)
+The runs MUST produce exactly Literal Count bytes and MUST use the
+whole section. A decoder MUST reject as corrupt data a run that
+overshoots Literal Count, a section that ends before reaching it, and
+bytes left over once it is reached. When Literal Count is 0, the
+section is empty.
 
-"PAcKed sequences": LZ format with each sequence packed into one 32-bit word,
-trading ratio for decode throughput.
+## Huffman Literal Section
 
-### PAK payload layout
+When Literal Encoding = 2, the Literals stream carries a length-limited
+canonical Huffman code over the literal bytes. The code bits are
+placed on the wire with the PivCo layout (a level-ordered Huffman
+arrangement, after [\[PIVCO\]](https://marcinzukowski.github.io/pivco-huffman/paper-1.0/ph.html)): the code lengths, code bits, and
+total size are those of ordinary Huffman, but the bits are grouped
+by tree level rather than by symbol.
 
-```text
+~~~
+ Offset  Size  Field
+ 0x00    128   Code-length header (256 x 4-bit lengths, packed
+               two-per-byte, low nibble first). code_len[i] in
+               0 to 11; 0 means the symbol is absent.
+ 0x80    var   One run per emitting node of the canonical code tree,
+               in breadth-first order (parents before children, left
+               before right). Runs are LSB-first within bytes and
+               each run is padded to a byte boundary.
+~~~
+
+### Canonical Code
+
+Codes are length-limited at L = 11 bits, and a decoder MUST support
+every length up to 11. The reference encoder emits codes longer than 8
+bits only at its highest level. Symbols are ordered by (code_len, symbol) and assigned
+consecutive code values in that order, starting at zero and
+left-shifting by one whenever the length increases, the standard
+canonical construction. The code tree is the binary trie of these
+codewords read MSB-first: at depth d, bit code_len - 1 - d of a
+codeword selects the left (0) or right (1) child. The Kraft equality
+(see [Decoder Validation Requirements](#decoder-validation-requirements)) makes this trie complete: every
+internal node has exactly two children.
+
+### Emitting Nodes and Flat Subtrees
+
+Both encoder and decoder derive, from the code lengths alone, the set
+of flat roots. An internal node is a flat root if and only if:
+
+1. it is not itself contained in another flat subtree (breadth-first
+   order resolves this: parents are classified before children);
+2. every leaf below it lies at the same relative depth D; and
+3. D is at least 2.
+
+Completeness of the trie means condition 2 implies a perfect binary
+subtree of 2^D leaves. Every maximal complete subtree of depth D >= 2
+is a flat root: this is a fixed rule of the format.
+
+Every internal node that is neither a flat root nor a descendant of
+one is a bitmap node. Its run holds one branch bit per symbol routed
+through it, in symbol-sequence order (0 = left child, 1 = right
+child). A flat root's run instead holds D packed bits per symbol
+routed through it, in symbol-sequence order: bit j (bit 0 first) is
+the branch taken at relative depth j below the flat root. Strict
+descendants of a flat root emit no run at all; they are skipped in
+the breadth-first enumeration.
+
+### Derived Sizes
+
+The section carries no explicit size field for any run. The root
+handles Literal Count symbols; the population count of a bitmap node's
+bits equals its right child's symbol count; and a flat root consuming
+c symbols occupies exactly ceil(c * D / 8) bytes. Every run length is
+therefore derived while walking the breadth-first order once.
+
+### Decoder Validation Requirements
+
+A conforming decoder MUST enforce the following constraints:
+
+1. Every code length MUST satisfy `code_len[i]` <= 11.
+2. At least one symbol MUST be present (`code_len[i]` != 0 for some
+   i).
+3. The Kraft sum, defined as the sum of 2^(11 - `code_len[i]`) over
+   present symbols, MUST equal 2^11, except for the
+   single-present-symbol degenerate case in which exactly one symbol
+   has code_len = 1 and the Kraft sum equals 2^10.
+4. Every node's run, whether bitmap or flat, MUST lie within the
+   section payload.
+5. A population count that routes symbols to an absent child MUST be
+   treated as corruption.
+
+A violation of any of the above MUST be reported as a corrupt-data
+error.
+
+An encoder MUST NOT use Literal Encoding 2 or 3 when Literal Count is
+0. A decoder that meets one has no symbol to decode and MAY skip the
+section without applying the checks above.
+
+### Encoder Selection Policy
+
+Choosing among the literal encodings is an encoder policy, not a
+format rule: the reference encoder prices each candidate (RAW, RLE,
+per-block Huffman, shared-table Huffman) against a per-level
+decode-time premium and takes the minimum.
+
+Three further encoder-side choices are named here only because they are
+easily mistaken for wire requirements. The reference encoder nudges
+fitted code lengths toward a flatter tree at levels 6-7. At levels 1-5
+it may refuse matches closer than 32 bytes. It may also re-emit a match
+longer than 19 bytes, which a SPL token would otherwise escape to an
+Extras varint, as a chain of inline matches of at most 19 bytes at the
+same offset, so that the decoder never takes that escape. By default it
+does so at levels 3-5, within a cap, and only in blocks where the escape
+looks poorly predicted. When asked to favor decode speed, it does so at
+levels 3-7 for every such match of up to 128 bytes at an offset of at
+least 32 bytes, shortest first, within a budget on the block's growth,
+so that data which compresses very well keeps most of its long matches
+whole. Levels 1-2 (PAK) never split. These choices change which
+sequences an encoder emits, never
+how they are encoded. The nudged lengths remain an ordinary canonical,
+Kraft-exact code, the result is an ordinary SPL or PAK block, and none
+of the choices is observable on the wire.
+
+## Shared-Table Huffman Literal Section
+
+Literal Encoding = 3 is valid only in archives compressed with a
+dictionary (HAS_DICTIONARY set). The payload is the same Huffman section
+as [Huffman Literal Section](#huffman-literal-section) with the 128-byte code-length header
+OMITTED: the code lengths are taken instead from the shared literal
+table carried by the .zxd dictionary ([Dictionary File Format](#dictionary-file-format)), which is
+validated once, under the same rules as [Decoder Validation Requirements](#decoder-validation-requirements),
+when the dictionary is attached. The section payload therefore begins
+directly with the first emitting-node run.
+
+The shared table is trained on the corpus' post-LZ literal distribution
+and covers only the symbols seen during training. An encoder MUST fall
+back to a per-block table (Literal Encoding = 2) or to RAW/RLE for any
+block containing a literal byte that has no code in the shared table. A
+decoder MUST reject a Literal Encoding = 3 section when no dictionary
+table is attached ([Error Handling](#error-handling)); the archive's Dictionary ID
+guarantees a matching table whenever the dictionary check has passed.
+
+The Huffman-coded token section reuses the [Huffman Literal Section](#huffman-literal-section)
+layout (Token Encoding = 2, including the inline 128-byte code-length
+header) over the token byte alphabet.
+
+# PAK Block (Type 2)
+
+The PAK block ("PAcKed sequences") is an alternate
+compressed encoding optimised for raw decompression speed. It uses
+packed 32-bit sequence words rather than separated streams.
+
+## PAK Payload Layout
+
+~~~
 +-------------------------------+
 | PAK Header (12 bytes)         |
+| Literals stream               |
+| Sequences stream (N x 4 B)    |
+| Extras stream (+ slack pad)   |
 +-------------------------------+
-| Literals section              |
-+-------------------------------+
-| Sequences stream (N * 4B)     |
-+-------------------------------+
-| Extras section (+ slack pad)  |
-+-------------------------------+
-```
+~~~
 
-### PAK Header (12 bytes)
+## PAK Header
 
-Same binary layout as the SPL header: Sequence Count, Literal Count, Literal
-Encoding, Token Encoding, Match Length Encoding, Offset Encoding.
+The PAK header is binary-identical to the SPL header. In a PAK block
+Literal Encoding and Token Encoding MUST be 0, and a decoder MUST reject
+any other value; the Literals section therefore holds raw literals and
+occupies Literal Count bytes. Match-Length Encoding is written as 0 and
+ignored. Offset Encoding is written as 0 and MUST be ignored by
+decoders: PAK has no offset stream, and sequence words always store
+16-bit offsets.
 
-In practice for PAK:
-- **Literal Encoding** and **Token Encoding** MUST be `0` (raw literals, so the
-  literal section size is `n_literals`); a decoder rejects any other value.
-- **Match Length Encoding** is written as `0` and ignored.
-- **Offset Encoding** is written as `0` and **must be ignored on decode**: PAK has
-  no offset section, sequence words always store 16-bit offsets, so the field
-  bounds nothing.
+## PAK Section Descriptors
 
-### PAK section descriptors: none
+A PAK block carries no section descriptors at all. Every size
+follows from the header:
 
-Every size follows from the header, so PAK writes no descriptor at all:
+- The Literals section occupies Literal Count bytes, literals being
+  always RAW in a PAK block.
+- The Sequences section occupies 4 * Sequence Count bytes.
+- The Extras section occupies whatever payload remains, including
+  any slack padding.
 
-- literals = `n_literals` (always RAW)
-- sequences = `n_sequences × 4`
-- extras = the remaining payload, slack padding included
+The literal slack rule of [Literal Section Slack](#literal-section-slack) applies unchanged: at
+least 32 bytes of payload MUST follow the Literals section, and a
+decoder MUST reject a block that does not satisfy it.
 
-The § 5.2 literal-section slack rule applies here too.
+## Sequence Word Format
 
-### PAK sequence word format (32 bits)
+Each sequence is encoded as a 32-bit little-endian word:
 
-```text
-Bits 31..24 : LL (literal length, 8 bits)
-Bits 23..16 : ML (match length minus 5, 8 bits)
-Bits 15..0  : Offset - 1 (16 bits, biased; decode: stored + 1)
-```
+~~~
+Bits 31..24 : LL  (literal length, 8 bits)
+Bits 23..16 : ML  (match length minus 5, 8 bits)
+Bits 15..0  : Offset - 1 (16 bits, biased: decode = stored + 1)
+~~~
 
-Memory order (little-endian word):
+The little-endian memory order is:
 
-```text
+~~~
 byte0 = offset low
 byte1 = offset high
 byte2 = ML
 byte3 = LL
-```
+~~~
 
-Overflow rules:
-- if `LL == 255`, read varint from Extras and add it to LL.
-- if `ML == 255`, read varint, then add minimum match (`+5`).
-- otherwise decoded match length is `ML + 5`.
+## PAK Overflow Rules
 
----
+When LL == 255, the decoder MUST read a varint from the Extras
+stream and add it to LL.
 
-## 5.4 EOF block (`type=255`)
+When ML == 255, the decoder MUST read a varint from the Extras
+stream and add it to ML. The actual match length is then ML + 5.
 
-EOF marks end of block stream.
+Otherwise, the actual match length is ML + 5.
 
-Constraints:
-- block header is present (8 bytes), in its one valid form: type `255`, Block Flags,
-  Reserved and Compressed Payload Size **all 0**, and its header checksum; a decoder
-  rejects any other
-- no payload
-- no per-block trailing checksum
+Within a sequence the LL varint, when present, precedes the ML varint
+in the Extras stream. The sequences are then executed as in
+[Sequence Execution](#sequence-execution), trailing literals included.
 
-Immediately after EOF block header comes the SEK block when `HAS_SEEK_TABLE=1`, then the file footer (§ 8).
+# SEK Block (Type 254)
 
----
+The SEK block records where every data block starts and how long it is
+on disk, which gives constant-time random access to any block. It sits
+between the EOF block and the File Footer when, and only when, the File
+Header sets HAS_SEEK_TABLE. An archive of an empty source still carries
+one when the flag is set: a bare SEK block header whose Compressed
+Payload Size is 0.
 
-## 5.5 SEK block (`type=254`)
+## SEK Layout
 
-The **Seek Table** block sits between the EOF block and the File Footer when, and only when, the file header sets `HAS_SEEK_TABLE`. An empty source still gets one: a bare SEK header, payload size 0. It provides `O(1)` random-access capabilities by recording, in groups, where blocks start and how long each is on disk. Decompressed sizes and block indices are derived from the file header's `block_size` (all blocks are `block_size` except the last, which may be smaller).
+~~~
+ Offset   Size  Field
+ 0x00     8     Block Header (type 254)
+ 0x08     8     Group 0 Anchor (u64 LE), always 16
+ 0x10     4     Block 0 Size (u32 LE)
+ 0x14     4     Block 1 Size (u32 LE)
+ ...      4     ... one size per block, 64 per group
+ 0x110    8     Group 1 Anchor (u64 LE)
+ 0x118    4     Block 64 Size (u32 LE)
+ ...      ...   ...
+~~~
 
-**Layout of a SEK Block**:
-```text
-  Offset             Size    Field
-  0x00               8       Block Header (Block Type 254, Compressed Payload Size = table bytes, folded)
-  0x08               8       Group 0 anchor: offset of block 0 (u64 LE), always 16
-  0x10               4       Block 0 on-disk size (u32 LE)
-  0x14               4       Block 1 on-disk size
-  ...                4       ... one size per block, 64 per group
-  0x110              8       Group 1 anchor: offset of block 64 (u64 LE)
-  0x118              4       Block 64 on-disk size
-  ...                ...     ...
-```
+The table is a sequence of groups of 64 data blocks. A group is its
+Anchor, the byte offset of its first block's header from the start of
+the frame (its File Header) as a u64, followed by one u32 per block: the block's on-disk
+size, that is its header, payload and trailing checksum if any. Group j
+starts j x 264 bytes into the table, and only the last group MAY hold
+fewer than 64 sizes. Block i starts at the Anchor of group floor(i / 64)
+plus the sizes of the blocks before it in that group, so locating any
+block costs one bounded read.
 
-The table is a sequence of **groups** of `K = 64` blocks. A group is its **anchor** - the byte
-offset of its first block's header from the start of the archive, as a `u64` - followed by one
-`u32` per block: the block's on-disk size (header + payload + optional checksum). Group `j`
-starts `j × 264` bytes into the table; only the last group may hold fewer than 64 sizes. Block
-`i` starts at `anchor(i / 64)` plus the sizes of the blocks before it in its group, so locating
-any block costs one bounded read. The table is `T = ⌈N / 64⌉ × 8 + N × 4` bytes. The header's
-32-bit Compressed Payload Size holds `T` **folded**, `(T XOR (T >> 32)) mod 2^32`: `T` itself
-below 4 GiB, like every other block's payload size, with all 64 bits taking part above.
-Decoders never read the length from it: they derive `N` from the footer and compare the fold
-of `T`, so the field does not bound the table.
+For N data blocks the table occupies T bytes, and the block header's
+32-bit Compressed Payload Size holds T folded:
 
-**The table is not authenticated.** Bounds checks (step 7) reject damaged entries, but a
-table rewritten consistently can point a block at another well-formed block of the same
-on-disk size, whose bytes the read returns with no error; any seek index checked only against
-itself shares this. Only the per-block checksum, seeded with the block's position (§ 7.2),
-binds a block to its index.
+~~~
+T                       = ceil(N / 64) x 8 + N x 4
+Compressed Payload Size = (T XOR (T >> 32)) mod 2^32
+~~~
 
-**Backward Reading**, from the end of the input, one frame at a time (§ 2.1):
-1. Parse the **File Footer** back from the end (§ 8) -> `total_decompressed_size` and
-   `compressed_frame_size`, which gives where the frame's header starts.
-2. Read that **File Header** -> extract `block_size`; with `HAS_SEEK_TABLE` clear, the
-   input is not seekable.
-3. Derive `num_blocks = ceil(total_decompressed_size / block_size)`, in 64 bits: no field
-   holds `N`, so nothing caps it but the footer's 64-bit size.
-4. Calculate `seek_block_size = 8 + ⌈N / 64⌉ × 8 + N × 4`, in 64 bits.
-5. Seek backward by `seek_block_size` bytes from the start of the footer (its sizes, and the
-   8-byte digest before them with `HAS_CHECKSUM=1`) to read the Block Header.
-6. Require the 8-byte Block Header to be the one SEK header `N` admits: type `254`, Block
-   Flags and Reserved `0`, Compressed Payload Size the fold of `⌈N / 64⌉ × 8 + N × 4`, and
-   its header checksum; require an EOF block header 8 bytes before it.
-7. Nothing else is read at open. In a well-formed archive anchor + sizes lands exactly on
-   the next anchor, or on the EOF block for the last group. A decoder validates a group alone
-   when it accesses one of its blocks: anchor 0 is `16`, every anchor lies in
-   `[16, EOF block]`, every size in `[8, 8 + block_size + checksum_size]`, the group ends at
-   or before the EOF block, the last one exactly on it. It rejects a block whose header
-   disagrees with its entry's size, which catches an entry pointing into a block but not one
-   moved onto another block of the same size. A block's size is always its own entry, never
-   the gap to the next anchor. Checking that anchor is optional, and refuses an intact group
-   when it is damaged.
-8. Anchors are offsets from the frame's own header, so a frame's table reads the same once
-   concatenated. The frame before ends where this one starts: repeat from step 1 until the
-   start of the input. Blocks and decompressed offsets then run across the frames in order;
-   a block's checksum seed is still its index within its frame (§ 7.2).
+Below 4 GiB the fold is T itself, as for every other block's payload
+size; above it, all 64 bits of T take part. Decoders never read the
+table length from this field: they derive N from the footer and compare
+the fold of T, so the field does not bound the table.
 
-**Sequential Reading**: the file header says what follows the EOF block, so a decoder never
-guesses from those bytes, which is unreliable: the footer opens with the digest or the source
-size, and one value in about 65536 parses as a valid SEK header. With `HAS_SEEK_TABLE=1`, it reads the SEK
-block header and rejects it unless it is, byte for byte, the one header the frame admits: type
-`254`, Block Flags and Reserved `0`, a Compressed Payload Size equal to the fold of
-`T = ⌈N / 64⌉ × 8 + N × 4`, `N` derived from the bytes it produced, and its header checksum. It
-then skips `T` bytes, counted in 64 bits, and reads the footer. With the flag clear, the footer
-comes next.
+The decompressed size of each block and N are derived from the block
+size encoded in the File Header's Chunk Size Code and from the footer's
+Source Size: every block decompresses to the block size except the last,
+which MAY be shorter. No field holds N, so N and T MUST be computed in
+64-bit arithmetic.
 
-That header being fully determined, a decoder can check its bytes as they arrive: a differing
-byte is corruption, a matching but short prefix a truncation. With zero reserved bytes, a short
-footer behind a lying flag never matches its start, so it reads as corrupt, not truncated.
+The table is not authenticated ([Seek Table Integrity](#seek-table-integrity)).
 
----
+## Backward Reading
 
-## 6. Prefix Varint (Extras section)
+A decoder that accesses blocks without scanning the archive linearly MAY
+use the following procedure:
 
-ZXC extras use a prefix-length varint.
+1. Parse the File Footer back from the end of the input ([File Footer](#file-footer))
+   and extract Source Size and Compressed Frame Size, which gives where
+   the frame's File Header starts.
+2. Read that File Header and derive the block size from the Chunk Size
+   Code. If HAS_SEEK_TABLE is clear, the input is not seekable.
+3. Compute N = ceil(Source Size / block size).
+4. Compute the size of the SEK block as 8 + T ([SEK Layout](#sek-layout)).
+5. Seek backward by that many bytes from the start of the footer (its
+   sizes, preceded by the 8-byte Archive Digest when HAS_CHECKSUM = 1) to
+   locate the SEK block header.
+6. Validate that the located header is the one SEK block header N admits:
+   Block Type 254, Block Flags and Reserved 0, a Compressed Payload Size
+   equal to the fold of T, and its Header Checksum; and that the one valid
+   EOF block header ([EOF Block (Type 255)](#eof-block-type-255)) occupies the 8 bytes before it. A
+   decoder MUST reject an archive that fails this check. A decoder MAY
+   defer this check to the first access of the frame's blocks.
+7. Read nothing else when the archive is opened. A decoder validates a
+   group when it first accesses one of its blocks, and MUST reject the
+   access unless the Anchor of group 0 is 16, every Anchor lies between
+   16 and the offset of the EOF block, every size lies in \[8, 8 + block
+   size + checksum size\], the group ends at or before the EOF block,
+   and the last group ends exactly on it.
+8. When it reads a block through the table, a decoder MUST reject the
+   block if its header, payload and trailing checksum do not add up to
+   the block's size entry. This catches an entry pointing into the
+   middle of a block, but not one moved onto another block of the same
+   on-disk size. It MUST also reject the block if it decodes to a size
+   other than the block size, or for the last block Source Size minus
+   (N - 1) times the block size ([Decoded Block Sizes](#decoded-block-sizes)).
 
-The length is encoded in unary form in the high bits of the first byte: the
-number of leading `1` bits, followed by a terminating `0`, indicates how
-many additional payload bytes follow. The total length is therefore known
-from the first byte alone, and every following byte carries eight payload
-bits. This differs from LEB128, which spends a continuation bit in each byte
-and reveals the length only as the value is scanned.
+A block's size is always its own entry, never the gap to the next
+Anchor. In a well-formed archive each group's Anchor plus its sizes
+lands exactly on the next group's Anchor, or on the EOF block for the
+last group. Checking the next Anchor is OPTIONAL, and refuses an intact
+group when that Anchor is damaged.
 
-The scheme generalizes to N bytes
-(`11110xxx` = 5, `111110xx` = 6, ...), but the current ZXC spec caps the
-encoding at 3 bytes because no legitimate value exceeds 21 bits (see below).
+Anchors are offsets from the frame's own File Header, so a frame's table
+reads the same once concatenated ([Concatenated Frames](#concatenated-frames)). The frame
+before ends where this one starts: a decoder repeats the procedure from
+step 1 until the start of the input. Blocks and decompressed offsets then
+run across the frames in order, and a block's checksum seed remains its
+index within its frame.
 
-Encodings used:
+## Sequential Reading
 
-- `0xxxxxxx` -> 1 byte total (7 bits payload, value < 128)
-- `10xxxxxx` -> 2 bytes total (14 bits, value < 16384)
-- `110xxxxx` -> 3 bytes total (21 bits, value < 2 MiB)
+The File Header states what follows the EOF block, so a sequential
+decoder never guesses from those bytes. Guessing would be unreliable:
+the footer opens with the Archive Digest or Source Size, and about one
+digest in 2^32 has the type, zero bytes and checksum of a SEK block
+header.
 
-The first byte's payload bits — those below its unary prefix — are the least
-significant bits of the value, and each following byte contributes the next
-eight bits up. Writing `b0`, `b1`, `b2` for the bytes in stream order, the
-accepted forms decode as:
+With HAS_SEEK_TABLE = 1, a decoder reads the SEK block header and MUST
+reject it unless it is, byte for byte, the one header the frame admits:
+Block Type 254, Block Flags and Reserved 0, a Compressed Payload Size
+equal to the fold of T, with N derived from the bytes it produced, and
+its Header Checksum. It then skips T bytes, counted in 64 bits, and
+reads the footer. With HAS_SEEK_TABLE = 0, the footer comes next, and a
+SEK block found there MUST be rejected.
 
-```
+That header being fully determined, a decoder MAY check its bytes as
+they arrive: a differing byte is corrupt data, a matching but short
+prefix a truncation. With zero reserved bytes, a footer shorter than 8
+bytes behind a flag that lies never matches its start, so it reads as
+corrupt data, never as a truncated table.
+
+# EOF Block (Type 255)
+
+The EOF block marks the end of the data block stream.
+
+A conforming EOF block:
+
+- MUST have an 8-byte block header in its one valid form: Block
+  Type 255, Block Flags, Reserved and Compressed Payload Size all 0,
+  and its Header Checksum. Decoders MUST reject any other.
+- MUST NOT carry a payload.
+- MUST NOT be followed by a trailing 4-byte checksum, regardless of
+  the HAS_CHECKSUM flag.
+
+Immediately after the EOF block header, the encoder MUST emit the SEK
+block followed by the File Footer when HAS_SEEK_TABLE = 1, or the File
+Footer alone when HAS_SEEK_TABLE = 0.
+
+# Prefix Varint Encoding
+
+ZXC Extras streams use a prefix-length variable-length integer
+encoding. The total length is signalled in unary form in the high
+bits of the first byte, so it is known from that byte alone and
+every following byte carries eight payload bits. This differs from
+LEB128, which spends a continuation bit in each byte and reveals the
+length only as the value is scanned. The scheme is generalisable to
+any number of bytes by extending the prefix-length table below.
+
+| First-byte prefix | Total bytes | Payload bits | Version 9 |
+|-------------------|------------:|-------------:|-----------|
+| 0xxxxxxx          |      1      |      7       | accepted  |
+| 10xxxxxx          |      2      |     14       | accepted  |
+| 110xxxxx          |      3      |     21       | accepted  |
+| 1110xxxx          |      4      |     28       | rejected  |
+| 11110xxx          |      5      |     35       | rejected  |
+
+The 4- and 5-byte forms are listed to define the scheme; Format
+Version 9 caps encodings at three bytes and a decoder MUST reject
+the other two ([Length Cap](#length-cap)).
+
+The first byte's payload bits, those below its unary prefix, are
+the least significant bits of the value, and each following byte
+contributes the next eight bits up. Writing b0, b1, b2 for the
+bytes in stream order, the accepted forms decode as:
+
+~~~
 1 byte:   value = b0
 2 bytes:  value = (b0 AND 0x3F) OR (b1 << 6)
 3 bytes:  value = (b0 AND 0x1F) OR (b1 << 5) OR (b2 << 13)
-```
+~~~
 
-For example, the two bytes `AC 04` decode as the 2-byte form:
-`(0xAC AND 0x3F) OR (0x04 << 6)` = 44 + 256 = **300**. The three bytes
-`C3 35 0C` decode as the 3-byte form:
-`(0xC3 AND 0x1F) OR (0x35 << 5) OR (0x0C << 13)` = 3 + 1696 + 98304 =
-**100003**.
+For example, the two bytes AC 04 decode as the 2-byte form:
+(0xAC AND 0x3F) OR (0x04 << 6) = 44 + 256 = 300. The three bytes
+C3 35 0C decode as the 3-byte form: (0xC3 AND 0x1F) OR (0x35 << 5)
+OR (0x0C << 13) = 3 + 1696 + 98304 = 100003.
 
-Used by SPL/PAK to carry LL/ML overflows beyond token/sequence inline
-limits.
+## Length Cap
 
-**Value bound**: a varint encodes `(LL - MASK)` or `(ML - MASK)`.
-Since LL/ML are bounded by the largest block size a Chunk Size Code can
-select (2 MiB at code 21, see [3](#3-file-header-16-bytes)), every legitimate
-varint value is strictly less than 2^21 and therefore fits in **at most 3
-bytes**.
+A decoder MUST be parameterised by a maximum varint length L_MAX
+(in bytes) and reject any encoding whose first byte signals a
+total length greater than L_MAX.
 
-Any prefix indicating a length >= 4 bytes (first byte `>= 0xE0`) is out of
-spec for this format version: encoders must never emit such a varint, and
-conforming decoders reject it as corrupt input. This caps the varint
-surface to the format-defined block size limit and neutralizes
-integer-overflow attacks in downstream bounds arithmetic. A future version
-of the format that raises the per-block size limit would also extend the
-accepted prefix lengths.
+For Format Version 9, L_MAX is **3** (21-bit payload). The maximum
+legitimate decoded value is therefore (2^21 - 1) = 2,097,151: one
+less than the largest block size a Chunk Size Code can select
+(2 MiB at code 21, [File Header](#file-header)), and so the largest overflow
+value that can appear.
 
----
+A conforming decoder:
 
-## 7. Checksums and Integrity
+- MUST reject a first byte whose prefix signals 4 or 5 bytes
+  (high nibble 0xE.. or 0xF..).
+- MUST treat such an encoding as a fatal format error
+  (see [Error Handling](#error-handling)).
 
-## 7.1 Header checksums
+A conforming encoder:
 
-The file header carries a 16-bit checksum at `0x0E..0x0F`; every block header
-carries an 8-bit checksum at `0x07`. They are computed differently, because
-they are checked at different rates: the block checksum runs once per block, on
-the decode path, and must cost almost nothing; the file checksum runs once per
-archive, and can afford a guarantee.
+- MUST emit each value in its shortest form: 1 byte below 2^7, 2 bytes
+  below 2^14, 3 bytes otherwise.
+- MUST NOT emit a varint encoding longer than 3 bytes.
+- MUST NOT emit a value greater than (2^21 - 1).
 
-All arithmetic below is on unsigned 64-bit integers modulo 2^64, and all
+A decoder is not required to reject a value written on more bytes than
+it needs: the 2- and 3-byte forms decode whatever value they carry.
+
+Future format versions MAY raise L_MAX (and correspondingly the
+per-block size limit) without breaking the encoding scheme; the
+1- to 3-byte forms remain bit-compatible across versions.
+
+# Checksums and Integrity
+
+## Header Checksums
+
+The File Header carries a 16-bit checksum at offset 0x0E..0x0F
+([File Header](#file-header)); every block header carries an 8-bit checksum at
+offset 0x07 ([Block Container](#block-container)). They are computed differently because
+they are checked at different rates: the block checksum runs once per
+block, on the decode path, and must cost almost nothing, while the file
+checksum runs once per archive and can afford a stronger guarantee. All
+arithmetic below is on unsigned 64-bit integers modulo 2^64, and all
 shifts are logical.
 
-### Block header (8 bits)
+### Block Header Checksum
 
-The **8-bit block header checksum** takes the 8 header bytes as a single
-little-endian 64-bit integer `v`, with the checksum byte at `0x07` treated as
-zero, multiplies, and keeps the top byte:
+The 8-bit block header checksum takes the 8 header bytes as a single
+little-endian 64-bit integer v, with the checksum byte at offset 0x07
+treated as zero, multiplies, and keeps the top byte:
 
-```
+~~~
 h = (v XOR 0x9E3779B97F4A7C15) * 0x9E3779B97F4A7C15
 checksum8 = h >> 56
-```
+~~~
 
-Two properties are normative intent rather than implementation detail:
+The checksum MUST be taken from the top of the product. The low bits of
+a product depend only on the low bits of its input, so a checksum taken
+from the bottom would ignore most of the header, while the top byte
+depends on every input bit.
 
-- **Folding from the top is required.** A product's low bits depend only on the
-  input's low bits, so a checksum taken from the bottom would ignore most of the
-  header. The top byte is reached by every input bit.
-- **Every single-bit error is detected, not merely likely to be.** Flipping bit
-  `i` moves the product by exactly `±(constant << i)`, and no shift of the
-  constant over the 56 covered bits leaves `0x00` or `0xFF` in the top byte, so
-  the carry cannot absorb the difference. Errors of two or more bits are caught
-  with better than the 1/256 odds of a random function, but not by construction.
+Every single-bit error is detected by construction. Flipping bit i of v
+moves the product by exactly plus or minus the constant shifted left by
+i, and no such shift over the 56 covered bits leaves 0x00 or 0xFF in the
+top byte, so the carry cannot absorb the difference. Errors of two or
+more bits are detected with better than the 1/256 odds of a random
+function, but not by construction. The XOR with the constant before
+multiplying keeps an all-zero header from hashing to zero.
 
-The XOR with the constant before multiplying keeps an all-zero header from
-hashing to zero. The cost is three instructions.
+### File Header Checksum
 
-### File header (16 bits)
+The 16-bit File Header checksum takes the 16 header bytes as two
+little-endian 64-bit integers, v1 at offset 0x00 and v2 at offset 0x08,
+with the two checksum bytes at 0x0E..0x0F treated as zero. The two
+halves are chained, not summed: the first is mixed, and the second is
+added to the result and mixed again:
 
-The **16-bit file header checksum** takes the 16 header bytes as two
-little-endian 64-bit integers, `v1` at `0x00` and `v2` at `0x08`, with the two
-checksum bytes at `0x0E..0x0F` treated as zero. The halves are chained, not
-summed: the first is mixed, the second is added to the result and mixed again.
-
-```
+~~~
 h = (v1 XOR 0xD2D84A61D2D84A61) * 0xD2D84A61D2D84A61
 h = (h + v2 + 0x9E3779B97F4A7C15) * 0x9E3779B97F4A7C15
 checksum16 = h >> 48
-```
+~~~
 
-Why a chain and not a sum: with two independent products summed, a bit in each
-half can shift the two products by amounts whose top halfwords cancel, and
-that cancellation does not depend on the header content — a structural blind
-spot for two-bit errors. In the chain every flip still shifts the result by an
-exact amount (`±2^k` times the constants, the sign set by the bit's value), but
-the two halves no longer meet as equals, and the constants are chosen so that
-**no single-bit or two-bit error can leave the top halfword unchanged, whatever
-the header holds**. The order matters: `0xD2D84A61D2D84A61` must be the inner
-constant and `0x9E3779B97F4A7C15` the outer one; swapped, two-bit cancellations
-reappear. The reference decoder's test suite re-derives this from the
-constants. Beyond two bits, misses sit at the 1/65536 of a random function.
+With two independent products summed, a bit in each half could shift the
+two products by amounts whose top 16 bits cancel whatever the header
+holds, a structural blind spot for two-bit errors. In the chain every
+flip still shifts the result by an exact amount, but the two halves no
+longer meet as equals, and the constants are chosen so that no
+single-bit or two-bit error can leave the top 16 bits unchanged,
+whatever the header holds. The order of the constants is significant:
+0xD2D84A61D2D84A61 MUST be the inner constant and 0x9E3779B97F4A7C15 the
+outer one; swapped, two-bit cancellations reappear. Beyond two bits,
+errors go undetected at the 1/65536 rate of a random function.
 
-The same function checks the dictionary file header
-([§ 12](#12-pre-trained-dictionary-support)), over the same bytes.
+The same function protects the dictionary file header ([Dictionary File Format](#dictionary-file-format)).
 
-These protect metadata/navigation fields.
+These checksums protect metadata and navigation fields. A conforming
+decoder MUST validate both before relying on any other field of the
+corresponding header.
 
-## 7.2 Per-block checksum (optional)
+## Per-Block Checksum
 
-When file header has `HAS_CHECKSUM=1`:
-- each data block appends a 4-byte checksum after payload.
-- checksum input is the block's **decompressed bytes**, dictionary prefix
-  excluded. For a RAW block the payload is those bytes.
-- seed is the block's zero-based position among the frame's data blocks, as a
-  64-bit value; a frameless block (block API) uses `0`.
-- algorithm id currently `0`: `fold32(rapidhash(decompressed_block, index))`,
-  where `rapidhash` is rapidhash v3 (default secret) seeded with `index` and
-  `fold32(h) = (h XOR (h >> 32)) AND 0xFFFFFFFF`.
+When the File Header has HAS_CHECKSUM = 1:
 
-The seed binds a block to its position: a block moved elsewhere in the frame
-fails its own check, also under a range read through the seek table, which sees
-only the blocks it touches. The archive digest of § 7.3 is the ordered fold of
-these checksums, a whole-archive identity that a full decode verifies.
+- Every data block (RAW, SPL, PAK) MUST carry a 4-byte trailing
+  checksum.
+- The checksum input is the block's decompressed bytes, excluding any
+  dictionary prefix ([Pre-Trained Dictionary Support](#pre-trained-dictionary-support)). For a RAW block these are its
+  payload bytes.
+- The seed is the block's zero-based position among its frame's data
+  blocks, as a 64-bit value ([Concatenated Frames](#concatenated-frames)). A block encoded on its own, outside any
+  file, uses seed 0.
+- The algorithm identifier 0 denotes fold32 ([Per-Block Checksum](#per-block-checksum)) of RapidHash
+  [\[RAPIDHASH\]](https://github.com/Nicoshev/rapidhash/tree/rapidhash_v3) computed over that input with that seed.
 
-A decoder therefore verifies a block **after** decoding it, and a corrupted
-block reports whatever the decoder tripped on first. In exchange the checksum
-covers the whole pipeline: it catches a wrong dictionary accepted through a
-`dict_id` collision, an encoder or decoder defect, and a divergence between
-SIMD variants -- none of which touch the compressed bytes.
+The 32-bit fold of a 64-bit hash h is defined as:
 
-## 7.3 Archive digest (optional)
+~~~
+fold32(h) = (h XOR (h >> 32)) AND 0xFFFFFFFF
+~~~
 
-When the file header sets `HAS_CHECKSUM=1`, an 8-byte **digest** opens the
-footer, before the sizes. It is an ordered 64-bit fold of every data block's
-checksum, in stream order:
+Wherever this document refers to RapidHash, implementations MUST use
+the full rapidhash function of version 3 [\[RAPIDHASH\]](https://github.com/Nicoshev/rapidhash/tree/rapidhash_v3), as published
+under the tag rapidhash_v3 (rapidhash_withSeed in its C header), with
+the function's default secret; the seed is 0 unless a seed is stated
+explicitly. The Micro and Nano variants of version 3 and the other
+versions of the function produce different digests and are not
+interoperable.
 
-```text
+The seed binds a block to its position: a block moved elsewhere in its
+frame fails its own check, including under a range read through the seek
+table, which sees only the blocks it touches.
+
+A decoder therefore verifies a block after decoding it, and a corrupted
+block is reported as whatever error the decoder encounters first. In
+exchange the checksum covers the whole pipeline: it also detects a wrong
+dictionary accepted through a Dictionary ID collision, an encoder or
+decoder defect, and a divergence between implementations, none of which
+alter the compressed bytes.
+
+## Archive Digest
+
+When HAS_CHECKSUM = 1, the File Footer opens with an 8-byte Archive
+Digest, before the sizes. It is an ordered 64-bit fold of the checksums of all
+data blocks, in stream order, where c is the 4-byte value stored after a
+block, widened to 64 bits:
+
+~~~
 digest = 0
-for each data block, checksum c (the 4-byte value stored after the block):
-    x      = ((u64)c + 1) * 0x9E3779B97F4A7C15
+for each data block checksum c (in stream order):
+    x      = (c + 1) * 0x9E3779B97F4A7C15
     digest = mix(digest XOR x, 0x2545F4914F6CDD1D)
-mix(a, b): p = (u128)a * b; result = (u64)p XOR (u64)(p >> 64)
-```
 
-The digest identifies the archive as a whole: two archives of the same content
-at the same block size share it, and any block reordered, dropped or altered
-changes it. It is verified on a full decode with checksum verification on (and
-by `zxc -t`), never on a seekable range read, which cannot see every block. It
-is written into the footer and read back from it; it is not folded from the
-block payloads on the wire beyond their checksums.
+mix(a, b):
+    p = a * b                 (full 128-bit product)
+    return (p mod 2^64) XOR (p >> 64)
+~~~
 
-## 8. File Footer (3 to 17 bytes, plus 8 with a digest)
+The digest identifies the archive as a whole: two archives of the same
+content at the same block size share it, and any block reordered,
+dropped, or altered changes it. A decoder that verifies checksums MUST
+compare it at the end of a full decode. A range read through the seek
+table cannot verify it, since it does not see every block.
 
-Footer is mandatory, immediately after the EOF block header (or after the SEK
-block, on the seekable layout of § 5.5). It ends the frame.
+# File Footer
 
-```text
-Size      Field
-8         archive_digest (u64)              -- only when HAS_CHECKSUM=1
-nd        original_source_size (LE, nd = 1..8 bytes)
-nf        compressed_frame_size (LE, nf = 1..8 bytes)
-1         L = (nd - 1) | (nf - 1) << 4      -- bits 3 and 7 reserved, zero
-```
+The File Footer is mandatory and ends the frame. It follows the EOF
+block header, or the SEK block when HAS_SEEK_TABLE = 1.
 
-- **archive_digest**: the fold of § 7.3; present iff `HAS_CHECKSUM=1`.
-- **original_source_size**: full uncompressed size of the frame.
-- **compressed_frame_size**: bytes of the whole frame, from its magic word to `L` included.
-- **L**: the lengths of the two sizes, the frame's last byte.
+~~~
+ Size       Field
+ 8          Archive Digest (only when HAS_CHECKSUM = 1)
+ ss_bytes   Source Size (LE, ss_bytes = 1..8)
+ cfs_bytes  Compressed Frame Size (LE, cfs_bytes = 1..8)
+ 1          Size Lengths = (ss_bytes - 1) | (cfs_bytes - 1) << 4
+            (bits 3 and 7 RESERVED, 0)
+~~~
 
-Each size is written on the **fewest** bytes that hold it (0 takes one byte), and a
-decoder rejects any other length: a frame has exactly one valid footer. `compressed_frame_size`
-counts its own bytes; `nf` is the smallest length for which the total it yields fits
-in `nf` bytes, which is unique.
+- **Archive Digest**: The fold of the per-block checksums defined in [Archive Digest](#archive-digest).
+  Present if and only if HAS_CHECKSUM = 1.
 
-**Reading back from the end** (seekable reader, size queries): `L` gives `nd` and `nf`,
-so the two sizes are found without the file header; `compressed_frame_size` then gives the
-offset of the frame's header, and with `HAS_CHECKSUM=1` the digest sits right before
-the sizes.
+- **Source Size**: The total uncompressed size of the frame, in bytes. After decoding,
+  a conforming decoder MUST verify that its produced output size
+  matches this value.
 
-**Reading forward** (sequential decoders): a decoder knows the bytes it produced and
-the offset the footer starts at, so it computes the one footer the frame implies and
-compares it byte for byte, the digest aside; it reads no byte past `L`.
+- **Compressed Frame Size**: The size of the whole frame in bytes, from its Magic to Size Lengths
+  included.
 
-Example: 10 000 000 source bytes compressed to a 3 000 000-byte prefix, no checksums:
-`80 96 98 | C7 C6 2D | 22` (size 0x989680 on 3 bytes, compressed frame size 3 000 007 on 3, `L = 0x22`).
+- **Size Lengths**: The frame's last byte. Its low nibble holds ss_bytes - 1, the number
+  of bytes of Source Size less one, and its high nibble cfs_bytes - 1,
+  the same for Compressed Frame Size.
 
----
+Each size MUST be written on the fewest bytes that hold it (0 takes one
+byte), and a decoder MUST reject any other length or a non-zero reserved
+bit of Size Lengths: a frame has exactly one valid footer. Compressed
+Frame Size counts its own bytes; cfs_bytes is the smallest count for
+which the total it yields fits in cfs_bytes bytes, which is unique. The footer is 3 to 17 bytes
+long, plus 8 with the Archive Digest.
 
-## 9. Decoder Validation Checklist (Practical)
+Reading back from the end (the seekable reader, size queries), Size
+Lengths gives ss_bytes and cfs_bytes, so the two sizes are found without
+the File Header; Compressed Frame Size then gives the offset of the
+frame's File Header, and with HAS_CHECKSUM = 1 the Archive Digest sits
+right before the sizes.
 
-1. Validate file header magic/version/checksum.
-2. Parse blocks sequentially:
-   - validate block header checksum,
-   - check block bounds using the Compressed Payload Size.
-3. Decode payload according to block type. For SPL/PAK:
-   - reject Literal Encoding, Token Encoding and (SPL) Offset Encoding values
-     outside § 5.2 (PAK: Literal or Token Encoding other than 0, § 5.3),
-   - reject a block leaving fewer than 32 bytes behind its literal section,
-   - check the derived section sizes still fit the payload.
-4. If enabled, verify the trailing block checksum over the decoded bytes,
-   seeded with the block's position (§ 7.2).
-5. On EOF:
-   - require the EOF header's one form § 5.4 (Block Flags, Reserved and `comp_size` all 0),
-   - if `HAS_SEEK_TABLE=1`, read the SEK block header, require it to be the one
-     § 5.5 derives from the output, Block Flags and Reserved 0, and skip the table,
-   - compute the footer § 8 implies from the produced output size and the bytes read so
-     far, read exactly that many bytes, and require them to match, the digest aside,
-   - if verifying, compare the archive digest (§ 7.3) with the fold of the block checksums.
-6. After the footer, read the next 4 bytes and follow § 2.1: end of input,
-   another frame (back to step 1), or reject.
+Reading forward (sequential decoders), a decoder knows the bytes it
+produced and the offset the footer starts at, so it computes the one
+footer the frame implies and compares it byte for byte, the Archive
+Digest aside; it reads no byte past Size Lengths.
 
----
+For example, 10 000 000 source bytes compressed to a 3 000 000-byte
+prefix without checksums end with 80 96 98 | C7 C6 2D | 22: Source Size
+0x989680 on 3 bytes, Compressed Frame Size 3 000 007 on 3, Size
+Lengths = 0x22.
 
-## 10. Versioning Policy
+# Pre-Trained Dictionary Support
 
-### 10.1 Format version field
+ZXC defines an OPTIONAL pre-trained dictionary mechanism that
+improves the compression ratio of small, mutually similar payloads
+(for example JSON API responses, game assets, or structured log
+records) by prefilling the LZ77 sliding window at the start of each
+block.
 
-The format version is a single byte at offset `0x04` of the file header.
-Version 9 is frozen as of ZXC 1.0.0: later versions are added alongside it and never
-change how a v9 archive is read. Compatibility follows the format version, not the
-release number: a release that still implements version N, such as a patch on an
-older line, rejects archives of any later version (§10.3).
+A dictionary is a standalone file, conventionally carrying the .zxd
+extension ([Dictionary File Format](#dictionary-file-format)), referenced from a ZXC archive by a
+32-bit identifier stored in the File Header
+([File Header Encoding](#file-header-encoding)). Dictionary support is purely
+additive: an archive compressed without a dictionary is bit-identical
+to one produced by an encoder that has no dictionary support. A
+decoder without dictionary support MUST reject an archive that sets
+HAS_DICTIONARY, as it would a missing dictionary
+([Error Handling](#error-handling)).
 
-### 10.2 Version bump criteria
+## Mechanism
 
-ZXC has **no forward compatibility**: the set of block types and the meaning of
-every field are fixed per format version. Any change a decoder must understand —
-adding a block type, assigning meaning to a reserved field/flag bit, changing an
-encoding, layout, or the checksum algorithm — requires a **version bump**.
+A dictionary contains raw byte content of at most 65535 bytes,
+bounded by the 64 KiB LZ77 sliding window. At compression time the
+dictionary is logically prepended to each block's input, seeding the
+match finder so that it MAY reference dictionary content from the
+first byte of the block. At decompression time the dictionary is
+prepended to the output buffer, so that match copies referencing
+dictionary bytes resolve by ordinary pointer arithmetic.
 
-| Change class | Version action | Example |
-|---|---|---|
-| New block type added | **Version bump** (decoders reject unknown types) | Adding a hypothetical `GLR` block type |
-| Reserved field/flag bit assigned meaning | **Version bump** | Defining a reserved flag bit |
-| Existing block encoding changed | **Version bump** | Changing SPL token layout |
-| Header/footer layout changed | **Version bump** | Resizing the file header |
-| Checksum algorithm changed | **Version bump** | Replacing RapidHash with Komihash |
+Because every block is independently decodable, the dictionary
+prefill is applied per block. This preserves the constant-time
+random access property of [SEK Block (Type 254)](#sek-block-type-254): a decoder loads the
+dictionary once and then decodes any block in isolation.
 
-### 10.3 Compatibility rules
+## File Header Encoding
 
-- **Version compatibility**: a decoder that implements version N **MUST** accept every version from 9 to N, reading each archive by the rules of the version it declares, and **MUST** reject any version above N and any version below 9 (pre-1.0 formats, see `MIGRATION.md`). Because block-type numbering and payload formats may change between versions, a decoder **MUST NOT** interpret an archive under the rules of another version.
-- **Frameless blocks**: a block stored without a file header (block API) declares no version, so its block header identifies it. A frameless block whose Block Flags and Reserved bytes are both 0 is a version 9 block, in every later version. A later version **MUST** mark its frameless blocks with a non-zero Reserved byte, which version 9 decoders reject (§4.1).
-- **Unknown block types**: a decoder **MUST reject** any block whose type is not defined for the archive's format version. The block-type set is fixed per version; introducing a new type is a version bump (decoders do **not** skip unknown blocks — silently advancing past untrusted, unrecognised data is unsafe).
-- **Reserved fields**: all reserved bytes and flag bits **MUST** be written as zero by encoders. Assigning a reserved field any meaning is a **version bump**, never a same-version extension. A decoder rejects a file header that sets flag bit 4 or a reserved byte (§3), a block header whose Block Flags or Reserved byte is non-zero, whatever the block type (§4.1), and a footer whose `L` byte sets bit 3 or 7 (§8); a dictionary loader rejects a `.zxd` header with non-zero Flags or Reserved bytes (§12.4). The SPL/PAK sub-header fields written as 0 and ignored on decode (Match Length Encoding, PAK Offset Encoding, §5.2, §5.3) are the exception.
-- **Defined-but-bounded fields**: where only specific values are defined (e.g. the checksum-algorithm id, currently `0` = RapidHash only), the decoder **rejects** out-of-range values as a corrupt header.
+When the HAS_DICTIONARY flag (Flags bit 6, 0x40; see
+[File Header](#file-header)) is set, the four reserved bytes at offsets
+0x07..0x0A of the File Header carry the Dictionary ID as a u32 in
+little-endian order, and the remaining reserved bytes at offsets
+0x0B..0x0D are zero.
 
-### 10.4 Minimum conforming decoder
+A decoder processing an archive whose File Header has HAS_DICTIONARY
+set MUST:
 
-A minimal conforming decoder for version 9 **MUST** support:
-- File header parsing and checksum validation
-- **RAW** blocks (type 0) - passthrough copy.
-- **SPL** blocks (type 1) - full LZ decode with extras varint, including Huffman
-  entropy sections (§5.2.1, PivCo layout) with code lengths up to 11 bits.
-- **PAK** blocks (type 2) - full LZ decode with extras varint.
-- **EOF** block (type 255) - stream termination.
-- **SEK** block (type 254) - header check and table skip when `HAS_SEEK_TABLE=1` (§5.5).
-- File footer validation (§8: both sizes, minimal lengths, `L` byte).
-- Concatenated frames (§2.1).
-- Deriving section sizes from the header and the two optional descriptors
-  (§5.2), and rejecting a block that leaves fewer than 32 bytes behind its
-  literal section.
+1. Verify that a dictionary has been supplied by the caller. If not,
+   it MUST reject the archive (dictionary required; see
+   [Error Handling](#error-handling)).
+2. Verify that the identifier of the supplied dictionary equals the
+   Dictionary ID in the File Header. If not, it MUST reject the
+   archive (dictionary mismatch). The identifier binds both the
+   dictionary content and its shared literal table ([Dictionary File Format](#dictionary-file-format)),
+   so a matching Dictionary ID identifies, short of a 32-bit collision
+   (see below), the (content, table) pair required to decode Literal
+   Encoding = 3 literal sections
+   ([Shared-Table Huffman Literal Section](#shared-table-huffman-literal-section)).
 
-Support for checksum verification is **RECOMMENDED** but not strictly required for a minimal implementation.
+The identifier of a dictionary that carries a shared literal table
+is defined in [Dictionary File Format](#dictionary-file-format). A dictionary supplied without one,
+which a .zxd file cannot express and which therefore reaches the
+decoder only through an in-memory interface, is identified by its
+content alone:
 
----
+~~~
+Dictionary ID = fold32(rapidhash(content))
+~~~
 
-## 11. Error Handling
+The HAS_DICTIONARY flag alone tells whether an archive requires a
+dictionary. Every 32-bit value is a valid Dictionary ID, 0 included:
+a decoder MUST NOT read a Dictionary ID of 0 as the absence of a
+dictionary, and an encoder that compresses against a dictionary MUST
+set HAS_DICTIONARY whatever the identifier.
 
-### 11.1 Error classes
+Blocks compressed against a dictionary contain match offsets that
+reference dictionary content, so decoding them without the dictionary
+produces incorrect output.
+When checksums are enabled, the per-block checksums
+([Per-Block Checksum](#per-block-checksum)) detect this divergence, because they cover the
+decompressed bytes. They also cover the residual risk of a 32-bit
+Dictionary ID collision, where the header check passes on the wrong
+dictionary. An encoder that uses a dictionary SHOULD therefore also
+enable checksums.
 
-Decoders **MUST** detect and handle the following error conditions.
-The recommended behavior for each class is specified below.
+## Dictionary File Format
 
-| Error | Detection point | Required behavior |
-|---|---|---|
-| **Bad magic** | File header, offset 0x00 | Reject immediately. Not a ZXC file. |
-| **Unsupported version** | File header, offset 0x04 | Reject immediately. Version not supported. |
-| **File header checksum mismatch** | File header, offset 0x0E | Reject. Header is corrupt or truncated. |
-| **File header reserved bit or byte set** | File header, offsets 0x06-0x0D | Reject. Flag bit 4, or a byte of `0x07..0x0D` outside the `dict_id` (§3). |
-| **Invalid chunk size code** | File header, offset 0x05 | Reject. Code outside the valid range `[12..21]`. |
-| **Block header checksum mismatch** | Block header, offset 0x07 | Reject block. Stream is corrupt. |
-| **Block Flags or Reserved non-zero** | Block header, offsets 0x01-0x02 | Reject. No flag is defined and the reserved byte has no meaning in this version (§4.1, §10.3). |
-| **Unknown block type** | Block header, offset 0x00 | Reject. The block-type set is fixed per format version (see §10.3); a decoder must not skip past unrecognised data. |
-| **Block payload truncated** | While reading the Compressed Payload Size bytes | Reject. Unexpected end of stream. |
-| **Block checksum mismatch** | Trailing 4-byte checksum, after decoding the block | Reject block. The decoded bytes are wrong: corrupt payload, wrong dictionary, or a block out of place. |
-| **EOF header not in its one form** | EOF block header | Reject. Non-zero comp_size, Block Flags or Reserved (§5.4). |
-| **Data block comp_size above block size** | Block header, offset 0x03 | Reject. A data block never compresses past its own content (§4.1). |
-| **Block walk ends without an EOF block** | End of the block walk | Reject. A forged Compressed Payload Size can span the EOF marker; the resulting short decode must not be reported as success. |
-| **Seek-table flag disagrees with the tail** | Between the EOF block and the footer | Reject. `HAS_SEEK_TABLE=1` without the SEK header §5.5 derives from the output (Block Flags and Reserved 0), or any byte there with `HAS_SEEK_TABLE=0`. |
-| **Seek table group inconsistent** | SEK payload | Reject. A size outside `[8, one block]`, an anchor outside the data area, a group running past the EOF block, or a last group not ending on it (§5.5). |
-| **Block disagrees with its seek entry** | Block header, when a seekable reader accesses the block | Reject. The entry's size is not header + payload + checksum of the block found there (§5.5). |
-| **Footer mismatch** | File footer, after the digest | Reject. The sizes or `L` are not the ones the frame implies: wrong output size, wrong compressed frame size, a non-minimal length or a reserved bit set (§ 8). |
-| **Archive digest mismatch** | File footer, first 8 bytes (when `HAS_CHECKSUM=1`) | Reject (if verifying). Blocks were reordered, dropped or altered (§7.3). |
-| **Decompressed output exceeds chunk size** | During LZ decode | Reject. Corrupt or malicious payload. |
-| **Match offset out of bounds** | During LZ copy | Reject. Offset references data before output start. |
-| **Varint exceeds maximum length** | Extras section | Reject. Overflow or corrupt extras data. |
+A dictionary is stored as a standalone file consisting of a 16-byte
+header, the raw dictionary content, and a mandatory 128-byte shared
+literal Huffman table:
 
-### 11.2 Severity levels
+~~~
+ Offset  Size  Field
+ 0x00    4     Magic
+ 0x04    1     Dictionary Format Version
+ 0x05    1     Flags
+ 0x06    2     Content Size
+ 0x08    4     Dictionary ID
+ 0x0C    2     Reserved
+ 0x0E    2     Header Checksum
+ 0x10    N     Dictionary Content
+ 0x10+N  128   Shared Literal Huffman Table
+~~~
 
-- **Fatal**: the decoder **MUST** stop processing and report an error. All errors in the table above are fatal by default.
-- **Warning**: not currently defined. Future versions may introduce non-fatal conditions (e.g. unknown flag bits set in reserved positions).
+- **Magic (u32)**: MUST be 0x9CB0D1C7. Stored little-endian, the on-disk byte
+  sequence is C7 D1 B0 9C. It shares the 0x9CB0 family prefix with
+  the ZXC archive magic ([File Header](#file-header)); an implementation MUST
+  compare the full 32-bit value to distinguish the two file types.
 
-### 11.3 Partial output
+- **Dictionary Format Version (u8)**: The dictionary file format version. This document specifies version 2.
+  Version 2 is frozen with Format Version 9: a loader that implements
+  dictionary format version M accepts 2 to M and MUST reject any other
+  version as unsupported. Version 1 dictionaries were
+  signed with the header checksum of Format Version 8, not the one of
+  [Header Checksums](#header-checksums), so they are rejected on this byte before the
+  checksum is compared. The dictionary format version is independent of
+  the archive Format Version.
 
-When a fatal error occurs mid-stream, the decoder **SHOULD**:
+- **Flags (u8)**: Bits 0..3 encode the checksum algorithm identifier, matching the
+  Flags field of the ZXC File Header; value 0 denotes the
+  RapidHash-based folding [\[RAPIDHASH\]](https://github.com/Nicoshev/rapidhash/tree/rapidhash_v3). Bits 4..7 are RESERVED;
+  encoders MUST set them to zero. A loader MUST reject any other
+  identifier or a reserved bit set.
+
+- **Content Size (u16)**: The length in bytes of the dictionary content that follows the
+  header. MUST be from 1 to 65535 inclusive.
+
+- **Dictionary ID (u32)**: A deterministic 32-bit identifier that binds the (content, table)
+  pair. It is computed as fold32 ([Per-Block Checksum](#per-block-checksum)) of the seeded RapidHash
+  [\[RAPIDHASH\]](https://github.com/Nicoshev/rapidhash/tree/rapidhash_v3) of the 128-byte Shared Literal Huffman Table, seeded
+  with fold32 of the RapidHash of the Dictionary Content, so that
+  each byte is hashed exactly once. It MUST equal the Dictionary ID
+  stored in the File Header of any ZXC archive compressed with this
+  dictionary. Every value is valid, 0 included
+  ([File Header Encoding](#file-header-encoding)).
+
+- **Reserved**: 2 bytes. Encoders MUST set these to zero; a loader MUST reject a
+  non-zero value.
+
+- **Header Checksum (u16)**: The 16-bit header checksum of [Header Checksums](#header-checksums), computed over
+  the 16-byte header with the two bytes at 0x0E..0x0F treated as
+  zero.
+
+- **Dictionary Content**: Content Size raw bytes that prefill the LZ77 window. The content
+  is not compressed.
+
+- **Shared Literal Huffman Table**: A fixed 128-byte block of 256 4-bit code lengths, packed
+  two-per-byte (low nibble first) using the same layout as the
+  code-length header of [Huffman Literal Section](#huffman-literal-section). It is ALWAYS
+  present, immediately following the Dictionary Content. The code
+  lengths are trained on the corpus' post-LZ literal distribution
+  and drive the Literal Encoding = 3 literal sections
+  ([Shared-Table Huffman Literal Section](#shared-table-huffman-literal-section)); symbols absent from the
+  training distribution carry length 0.
+
+A dictionary whose content size exceeds 65535 bytes cannot be
+represented by this format and MUST be rejected when the dictionary
+is loaded.
+
+## Dictionary Training
+
+A dictionary is produced by analysing a corpus of representative
+samples and selecting byte segments that maximise LZ77 match
+coverage. The reference implementation places the most frequently
+matched segments at the end of the dictionary, so that they yield
+the shortest match offsets (closest to the start of the block in the
+virtual window). Training additionally builds the shared literal
+Huffman table from the post-LZ literal distribution observed while
+compressing the corpus against the trained content. Both procedures
+are encoder concerns and do not affect the on-disk format; any file
+that satisfies [Dictionary File Format](#dictionary-file-format) is a conforming dictionary.
+
+## Naming and Lookup Conventions
+
+The .zxd extension is a tooling convention only. A dictionary file
+is identified by its magic word at offset 0x00, never by its
+extension, and the extension does not affect any bytes on the wire.
+The reference CLI applies the following conventions:
+
+- Training writes the dictionary as `dictionary_<dict_id>.zxd`, where
+  `<dict_id>` is the lowercase eight-digit hexadecimal form of the
+  Dictionary ID. Embedding it in the file name keeps the name
+  unique per dictionary and easy to match against the value reported
+  by archive-inspection tooling.
+- A dictionary is never located automatically at decompression time.
+  An archive compressed with a dictionary MUST be decompressed by
+  supplying that dictionary explicitly. Absent it, decompression
+  fails because a dictionary is required; supplied with the wrong
+  dictionary, it fails because the Dictionary ID does not match.
+
+# Decoder Operation
+
+A conforming decoder SHOULD process a ZXC stream according to the
+following procedure:
+
+1. Read the 16-byte File Header. Validate the Magic, Format
+   Version, Chunk Size Code, and Header Checksum. If the HAS_DICTIONARY
+   flag is set, validate the supplied dictionary against the
+   Dictionary ID ([File Header Encoding](#file-header-encoding)).
+2. Loop over blocks:
+
+   a. Read the 8-byte block header. Validate the Header Checksum.
+   b. If the block is the EOF block, require its one valid form
+      ([EOF Block (Type 255)](#eof-block-type-255)) and exit the loop.
+   c. Validate Compressed Payload Size against the block size
+      ([Block Container](#block-container)), then read that many bytes of payload.
+   d. Decode the payload according to the Block Type
+      ([RAW Block (Type 0)](#raw-block-type-0), [SPL Block (Type 1)](#spl-block-type-1), [PAK Block (Type 2)](#pak-block-type-2)).
+   e. If HAS_CHECKSUM = 1, read the 4-byte trailing checksum, verify it
+      against the decoded bytes seeded with the block's position
+      ([Per-Block Checksum](#per-block-checksum)), and fold it into the Archive Digest
+      ([Archive Digest](#archive-digest)).
+
+3. If HAS_SEEK_TABLE = 1, read the SEK block header, require the one
+   header [SEK Block (Type 254)](#sek-block-type-254) derives from the produced output, and skip the
+   table. If HAS_SEEK_TABLE = 0, the footer follows the EOF block
+   directly.
+4. Compute the File Footer the frame implies from the produced output
+   size and the bytes read so far ([File Footer](#file-footer)), read exactly that
+   many bytes, and require them to match, the Archive Digest aside. If
+   HAS_CHECKSUM = 1 and checksums are being verified, verify that the
+   recomputed digest matches the footer's Archive Digest.
+5. Read the next 4 bytes and follow [Concatenated Frames](#concatenated-frames): the end of
+   the input completes decoding, the Magic starts another frame at
+   step 1, anything else is rejected.
+
+A decoder MUST NOT return successfully if any of the validation
+steps above fail. In particular, exhausting the input before reaching
+an EOF block is a failure: a forged Compressed Payload Size can step
+over the EOF marker, and the resulting short output MUST NOT be
+reported as success.
+
+# Versioning Policy
+
+## Format Version Field
+
+The Format Version is a single byte at offset 0x04 of the File
+Header. Version 9 is frozen as of version 1.0.0 of the reference
+implementation: later versions are added alongside it and never
+change how a version 9 archive is read. Compatibility follows the
+Format Version, not the release number: an implementation that
+implements version N, such as a patch release on an older line,
+rejects archives of any later version ([Compatibility Rules](#compatibility-rules)).
+
+## Version Bump Criteria
+
+Any change a decoder must understand in order to parse an archive
+correctly requires a version bump:
+
+| Change class                             | Action       | Example                         |
+|------------------------------------------|--------------|---------------------------------|
+| New block type added                     | Version bump | Adding a hypothetical GLR block |
+| Reserved field or flag bit given meaning | Version bump | Defining a reserved flag bit    |
+| Existing block encoding changed          | Version bump | Changing SPL token layout       |
+| Header or footer layout changed          | Version bump | Resizing the File Header        |
+| Checksum algorithm changed               | Version bump | Replacing RapidHash             |
+
+## Compatibility Rules
+
+- **Version compatibility**: A decoder that implements version N MUST accept every version from
+  9 to N, reading each archive by the rules of the version it
+  declares, and MUST reject any version above N and any version below
+  9, which predate this document. Because block-type numbering and
+  payload layouts may change between versions, a decoder MUST NOT
+  interpret an archive under the rules of another version.
+
+- **Frameless blocks**: A block stored without a File Header declares no Format Version,
+  so its block header identifies it. A frameless block whose Block
+  Flags and Reserved bytes are both 0 is a version 9 block, in every
+  later version. A later version MUST mark its frameless blocks with
+  a non-zero Reserved byte, which version 9 decoders reject
+  ([Block Header Semantics](#block-header-semantics)).
+
+- **Unknown block types**: A decoder MUST reject any block whose type is not defined for the
+  archive's Format Version. The block-type set is fixed per version;
+  introducing a new type is a version bump. Decoders MUST NOT skip
+  unknown blocks: silently advancing past unrecognised data is
+  unsafe.
+
+- **Reserved fields**: All reserved bytes and flag bits MUST be written as zero by
+  encoders. Assigning a reserved field any meaning is a version
+  bump, never a same-version extension. A decoder MUST reject a File
+  Header that sets Flags bit 4 or a reserved byte ([File Header](#file-header)),
+  a block header whose Block Flags or Reserved byte is non-zero,
+  whatever the block type ([Block Header Semantics](#block-header-semantics)), and a File
+  Footer whose Size Lengths byte has bit 3 or 7 set ([File Footer](#file-footer)); a
+  dictionary loader MUST reject a dictionary header with non-zero
+  reserved Flags bits or Reserved bytes ([Dictionary File Format](#dictionary-file-format)).
+  The SPL and PAK sub-header fields written as 0 and ignored on
+  decode (Match Length Encoding, PAK Offset Encoding) are the
+  exception.
+
+## Minimum Conforming Decoder
+
+A minimum conforming decoder for Format Version 9 MUST support:
+
+- File header parsing and checksum validation.
+- RAW blocks (type 0): passthrough copy.
+- SPL blocks (type 1): full LZ decoding with extras varints,
+  including the Huffman entropy sections ([Huffman Literal Section](#huffman-literal-section),
+  PivCo layout) with code lengths up to 11 bits.
+- PAK blocks (type 2): full LZ decoding with extras varints.
+- EOF block (type 255): stream termination.
+- SEK block (type 254): header check and table skip when
+  HAS_SEEK_TABLE = 1 ([SEK Block (Type 254)](#sek-block-type-254)).
+- File footer validation: sizes, lengths and Size Lengths ([File Footer](#file-footer)).
+- Concatenated frames ([Concatenated Frames](#concatenated-frames)).
+
+Because an archive can encode both literals and tokens with the
+Huffman/PivCo layout, support for [Huffman Literal Section](#huffman-literal-section) is
+REQUIRED. Dictionary support ([Pre-Trained Dictionary Support](#pre-trained-dictionary-support)) is OPTIONAL. Verification
+of the per-block checksums ([Per-Block Checksum](#per-block-checksum)) and of the Archive
+Digest ([Archive Digest](#archive-digest)) is RECOMMENDED but not REQUIRED; a decoder
+that does not verify them still reads and skips those bytes.
+
+# Error Handling
+
+## Error Classes
+
+A conforming decoder MUST detect and handle the following error
+conditions, the two marked "if verifying" only when it verifies
+checksums ([Minimum Conforming Decoder](#minimum-conforming-decoder)). The recommended behaviour
+for each is specified below; all errors in the table are fatal by
+default.
+
+| Error                                  | Detection point             | Required behaviour                              |
+|----------------------------------------|-----------------------------|-------------------------------------------------|
+| Bad magic                              | File header offset 0x00     | Reject immediately. Not a ZXC file.             |
+| Unsupported version                    | File header offset 0x04     | Reject immediately.                             |
+| File header checksum mismatch          | File header offset 0x0E     | Reject. Header is corrupt or truncated.         |
+| File header reserved bit or byte set   | File header offsets 0x06-0x0D | Reject. Flags bit 4, a non-zero checksum algorithm identifier, or a byte of 0x07..0x0D outside the Dictionary ID ([File Header](#file-header)). |
+| Invalid chunk size code                | File header offset 0x05     | Reject. Code outside the valid range \[12..21\].  |
+| Block header checksum mismatch         | Block header offset 0x07    | Reject block. Stream is corrupt.                |
+| Block Flags or Reserved non-zero       | Block header offsets 0x01-0x02 | Reject. No flag is defined and the reserved byte has no meaning in this version ([Block Header Semantics](#block-header-semantics), [Compatibility Rules](#compatibility-rules)). |
+| Unknown block type                     | Block header offset 0x00    | Reject. Type not defined for this version.      |
+| Block payload truncated                | During payload read         | Reject. Unexpected end of stream.               |
+| Block checksum mismatch                | Trailing checksum, after decoding | Reject block (if verifying). Wrong decoded bytes: corrupt payload, wrong dictionary, or block out of place. |
+| EOF block header not in its one form   | EOF block header            | Reject. Non-zero Compressed Payload Size, Block Flags or Reserved ([EOF Block (Type 255)](#eof-block-type-255)). |
+| Data block payload above the block size | Block header offset 0x03    | Reject. A data block never compresses past its own content. |
+| Block loop ends without an EOF block   | End of the block loop       | Reject. A forged size can step over the EOF marker.         |
+| Seek-table flag disagrees with the tail | Between EOF block and footer | Reject. HAS_SEEK_TABLE = 1 without the SEK block header [SEK Block (Type 254)](#sek-block-type-254) derives (Block Flags and Reserved 0), or a SEK block with HAS_SEEK_TABLE = 0. |
+| Seek-table group inconsistent          | SEK payload                 | Reject. A size outside one block, an Anchor outside the data area, or a group not ending where required ([SEK Block (Type 254)](#sek-block-type-254)). |
+| Block disagrees with its seek entry    | Block header, on seek access | Reject. The entry is not the block's header, payload and checksum size ([SEK Block (Type 254)](#sek-block-type-254)). |
+| Footer mismatch                        | File footer, after the digest | Reject. Sizes or Size Lengths are not the ones the frame implies: wrong output size, wrong frame size, a non-minimal length or a reserved bit set ([File Footer](#file-footer)). |
+| Archive Digest mismatch                | File footer, first 8 bytes  | Reject (if verifying). Blocks reordered, dropped, or altered ([Archive Digest](#archive-digest)). |
+| Bytes after a footer that open no frame | After the File Footer      | Reject. Not the Magic, or 1 to 3 trailing bytes ([Concatenated Frames](#concatenated-frames)). |
+| Decompressed output exceeds block size | During LZ decode            | Reject. Corrupt or malicious payload ([Sequence Execution](#sequence-execution)). |
+| Match offset out of bounds             | During LZ copy              | Reject. Offset reaches before the block's output and its dictionary prefix ([Sequence Execution](#sequence-execution)). |
+| Varint exceeds L_MAX (3 bytes)         | Extras stream               | Reject. See [Length Cap](#length-cap). Overflow or corrupt extras data.   |
+| Dictionary required but not supplied   | File header offset 0x06     | Reject. HAS_DICTIONARY set and no dictionary, or no dictionary support; see [File Header Encoding](#file-header-encoding). |
+| Dictionary ID mismatch                 | File header offset 0x07     | Reject. Supplied dictionary does not match the Dictionary ID.  |
+
+## Severity Levels
+
+- **Fatal**: The decoder MUST stop processing and report an error. All errors
+  in the table above are fatal by default.
+
+- **Warning**: No warning-class condition is defined by this document. Future
+  revisions MAY introduce non-fatal conditions (for example,
+  unknown flag bits set in RESERVED positions).
+
+## Partial Output
+
+When a fatal error occurs mid-stream, a conforming decoder SHOULD:
+
 1. Stop producing output immediately.
-2. Report the specific error condition (see `zxc_error_name` in the reference implementation).
+2. Report the specific error condition.
 3. Not return partially decompressed data as a valid result.
 
-Buffer-mode decoders **MUST** return a negative error code. Stream-mode decoders **MUST** signal the error and cease writing to the output.
+A decoder MUST signal the error to its caller and cease writing to
+the output.
 
-### 11.4 Decoder hardening recommendations
+## Decoder Hardening Recommendations
 
-For decoders processing untrusted input (e.g. network data, user uploads):
-- Validate **all** header checksums before processing payloads.
-- Enforce maximum allocation limits based on the Compressed Payload Size and Chunk Size Code.
-- Reject any data block whose Compressed Payload Size exceeds the block size (§4.1).
-- Use bounded memory copies - never trust decoded lengths without cross-checking against output buffer capacity.
+Decoders that process untrusted input (for example, network data or
+user uploads) SHOULD additionally:
 
----
+- Validate all header checksums before processing any payload.
+- Enforce a maximum allocation limit derived from Compressed Payload
+  Size and the chunk size code.
+- Reject any data block whose Compressed Payload Size exceeds the
+  block size ([Block Container](#block-container)).
+- Use bounded memory copies. Decoded lengths MUST NOT be trusted without
+  cross-checking against the output buffer capacity.
 
-## 12. Pre-Trained Dictionary Support
+# Security Considerations
 
-### 12.1 Overview
+ZXC is a lossless compression format. Like any binary format that
+will be parsed from untrusted sources, a faulty or malicious ZXC
+stream can be crafted to attempt to exploit a decoder. The
+following considerations apply.
 
-A pre-trained dictionary improves compression ratio on small, similar payloads
-(e.g. JSON API responses, game assets, structured logs) by prefilling the LZ77
-sliding window at the start of each block. The dictionary is an external file
-(`.zxd` format) referenced by a 32-bit ID in the ZXC file header.
+## Decompression Bomb Resistance
 
-### 12.2 Mechanism
+The per-block decompressed size is bounded by the Chunk Size Code
+in the File Header, which is constrained to the range
+\[4 KiB, 2 MiB\]. A decoder MUST enforce this bound while decoding.
+A decoder SHOULD additionally enforce an external bound on the
+total decompressed size (for example, derived from
+Source Size) before allocating large output buffers.
 
-The dictionary contains raw byte content (max 64 KB, bounded by the 64 KB LZ
-sliding window). At compression time, the dictionary is logically prepended to
-each block's input, seeding the hash tables so the match finder can reference
-dictionary content immediately. At decompression time, the dictionary is
-prepended to the output buffer so match copies that reference dictionary bytes
-resolve naturally via pointer arithmetic.
+## Memory Safety in LZ Decoding
 
-Since each block is independent, the dictionary prefill happens per-block.
-This preserves O(1) seekable random-access: load the dictionary once, then
-decompress any block independently.
+The LZ decoders for SPL and PAK MUST validate that every match
+reference stays within the bytes the block has already produced,
+extended by the dictionary content when a dictionary is attached. An
+offset reaching further back MUST be rejected as corrupt data
+([Sequence Execution](#sequence-execution)).
 
-### 12.3 File header encoding
+## Integer Overflow
 
-When `HAS_DICTIONARY` (flag bit 6) is set, the reserved bytes at offsets
-`0x07..0x0A` contain the `dict_id` (`u32` LE). A decoder **MUST**:
-1. Verify that a dictionary is provided; reject the archive if not.
-2. Verify that the dictionary id matches `header.dict_id`
-   ; reject on mismatch. For a raw in-memory dictionary without
-   a shared table, the id is `fold32(rapidhash(content))`
-   (`zxc_dict_compute_id(dict, dict_size, NULL)`). When a shared literal table is
-   attached, the id also binds the table:
-   `id = fold32(rapidhash(table_128_bytes, seed = fold32(rapidhash(content))))`
-   (`zxc_dict_compute_id(content, size, table)`). The seed is the **folded 32-bit**
-   content hash, zero-extended to rapidhash's 64-bit seed. `rapidhash` and
-   `fold32` are defined in [7.2](#72-per-block-checksum-optional).
+All length and size fields are bounded by their on-wire types. A
+decoder MUST perform arithmetic on these fields using types large
+enough to represent the result without overflow, and MUST treat any
+arithmetic overflow as a fatal error.
 
-Blocks compressed with a dictionary contain match offsets that reference dictionary content; decoding
-without the dictionary produces corrupt output. Per-block checksums (when
-enabled) detect it, because they cover the decompressed bytes (§7.2). This also
-covers the residual risk of a 32-bit `dict_id` collision, where the header check
-passes on the wrong dictionary.
+## Checksum Strength
 
-### 12.4 Dictionary file format (`.zxd`)
+The 8-bit and 16-bit header checksums, the 32-bit per-block checksum,
+and the 64-bit Archive Digest defined in this document are designed for
+the detection of accidental corruption only. They are NOT cryptographic.
+A ZXC archive MUST NOT be used as the sole integrity mechanism against
+an adversary capable of modifying the archive.
 
-Dictionaries are stored as standalone `.zxd` files with the following layout:
+Applications requiring authentication SHOULD wrap or sign the ZXC
+archive using a separate cryptographic mechanism such as an
+authenticated encryption scheme [\[RFC5116\]](https://www.rfc-editor.org/rfc/rfc5116).
 
-```text
-Offset  Size  Field
-0x00    4     Magic Word (0x9CB0D1C7 LE)
-0x04    1     Dictionary format version (currently 2)
-0x05    1     Flags (bits 0..3: checksum algorithm id; bits 4..7 reserved)
-0x06    2     Content size (u16 LE, max 65535)
-0x08    4     dict_id (u32 LE, binds content AND shared table, see below)
-0x0C    2     Reserved (0)
-0x0E    2     Header Checksum (see 7.1, computed with 0x0E-0x0F zeroed)
-0x10    N     Dictionary content (raw bytes)
-0x10+N  128   Shared literal Huffman table (256 × 4-bit packed code lengths,
-              same layout as the § 5.2.1 code-length header; always present)
-```
+## Seek Table Integrity
 
-- **Magic Word**: `0x9CB0D1C7`. Allows immediate rejection of non-dictionary files.
-- **Version**: `2`, frozen with format v9. A loader that implements `.zxd` version M
-  accepts `2` to M and rejects any other version as unsupported. Version 1 shipped
-  with format v8: its header was signed with the pre-v9 checksum, not the one § 7.1
-  now specifies, so it is rejected on the version byte before the checksum is ever
-  compared.
-- **Flags**: bits `0..3` carry the checksum algorithm id (`0` = RapidHash-based folding), matching the ZXC file header flags; bits `4..7` are reserved (must be 0). A loader **MUST** reject any other id or a reserved bit set.
-- **Reserved** (`0x0C..0x0D`): must be 0; a loader **MUST** reject a non-zero value.
-- **Shared literal Huffman table**: code lengths for the Literal Encoding `3` literal
-  sections (§ 5.2.2), trained on the corpus' post-LZ literal distribution.
-- **dict_id**: `fold32(rapidhash(table_128_bytes, seed = fold32(rapidhash(content))))`
-  (see [12.3](#123-file-header-encoding)) — binds the exact (content, table)
-  pair. Must match the `dict_id` stored in any ZXC file header that references
-  this dictionary.
-- **Header Checksum**: the 16-bit header checksum of [7.1](#71-header-checksums), computed over the 16-byte header with bytes `0x0E..0x0F` zeroed.
-- **Content**: raw bytes that prefill the LZ77 window. Not compressed.
+The seek table ([SEK Block (Type 254)](#sek-block-type-254)) is not authenticated. Its bounds checks
+reject damaged entries, but a table rewritten consistently can point a
+block index at another well-formed block of the same on-disk size, whose
+bytes a range read then returns without error; any seek index checked
+only against itself shares this weakness. Only the per-block checksum,
+seeded with the block's position ([Per-Block Checksum](#per-block-checksum)), binds a block
+to its index. Like every checksum in this document it guards against
+accident, not against an adversary ([Checksum Strength](#checksum-strength)).
 
-### 12.5 Dictionary training
+## Reserved Fields
 
-The `zxc_dict_train_content()` function analyzes a corpus of representative samples to
-select byte segments that maximize LZ77 match coverage. The most frequently
-matched segments are placed at the end of the dictionary so they produce the
-shortest offsets (closest to the block start in the virtual window).
+A decoder that follows [Compatibility Rules](#compatibility-rules) rejects non-zero
+values in RESERVED bytes and flag bits, so a forged header with a
+recomputed checksum does not pass on a reserved field. Encoder
+authors MUST NOT write anything but zero there; future revisions of
+this document MAY assign meaning to any RESERVED field.
 
-### 12.6 Naming convention
+## Side Channels
 
-The `.zxd` extension is cosmetic — files are identified by the magic word at
-offset `0x00`, never by extension. This is a tooling convention, not a format
-requirement; it does not affect bytes on the wire. The reference CLI applies it
-as follows:
+Decoding time and memory access patterns depend on the compressed
+data, as with any LZ77 and Huffman decoder, and the compressed size
+depends on the content. Implementers processing secrets through a ZXC
+encoder or decoder SHOULD perform their own side-channel analysis and
+consider constant-time alternatives where required.
 
-- `zxc --train -o <dir>/ <files>` writes the trained dictionary as
-  `<dir>/dictionary_<dict_id>.zxd`, where `<dict_id>` is the lowercase 8-digit
-  hex of the dictionary id (e.g. `dictionary_bc46eec1.zxd`). Embedding the id
-  keeps the name unique per dictionary and easy to match against the `Dict ID`
-  reported by `zxc -l`. With no `-o`, the file is written to the current
-  directory; with `-o <file>` it is written there verbatim.
-- On **decompression**, a dictionary is **not** auto-located: an archive that
-  was compressed with a dictionary must be decompressed by passing that
-  dictionary explicitly with `-D`. Without it, decompression fails with
-  a dictionary-required error (the `dict_id` in the header is still verified
-  against the supplied dictionary, yielding a dictionary-mismatch error on a
-  mismatch).
+# IANA Considerations
 
----
+This document requests the following actions from IANA.
 
-## 13. Summary of Useful Fixed Sizes
+## Media Type Registration
 
-- File header: **16** bytes
-- Block header: **8** bytes
-- Block checksum (optional): **4** bytes
-- SPL header: **12** bytes
-- PAK header: **12** bytes
-- Section descriptor: **4** bytes (`u32`, written only when needed)
-- SPL descriptors total: **0**, **4** or **8** bytes (+4 for RLE/Huffman literals, +4 for Huffman tokens)
-- PAK descriptors total: **0** bytes
-- Minimum slack behind the literal section: **32** bytes
-- File footer: **3** to **17** bytes (**+8** with a digest)
-- Dictionary file header (`.zxd`): **16** bytes
+The following media type registration is requested for ZXC streams,
+following the procedures of [\[RFC6838\]](https://www.rfc-editor.org/rfc/rfc6838).
 
-**Magic words** — both are little-endian `u32` at offset `0x00` and deliberately share the `0x9CB0...` family prefix, so check the full value (or the file extension) to tell them apart:
+- **Type name**: application
 
-| File | Magic (value) | On-disk bytes (LE) |
-|------|---------------|--------------------|
-| ZXC archive (`.zxc`) | `0x9CB02EF5` | `F5 2E B0 9C` |
-| ZXC dictionary (`.zxd`) | `0x9CB0D1C7` | `C7 D1 B0 9C` |
+- **Subtype name**: zxc
 
----
+- **Required parameters**: N/A
 
-## 14. Worked Example (Real Hexdump)
+- **Optional parameters**: N/A
 
-This example was produced with the CLI from a 10-byte input (`Hello ZXC\n`) using:
+- **Encoding considerations**: binary
 
-```bash
+- **Security considerations**: See [Security Considerations](#security-considerations).
+
+- **Interoperability considerations**: See this document.
+
+- **Published specification**: This document.
+
+- **Applications which use this media type**: File compression and archival.
+
+- **Fragment identifier considerations**: N/A
+
+<!--rfc ^ -->
+
+- **Additional information**:
+
+  - **Deprecated alias names for this type**: N/A
+
+  - **Magic number(s)**: The first four bytes of a ZXC stream are F5 2E B0 9C
+    (little-endian encoding of 0x9CB02EF5).
+
+  - **File extension(s)**: .zxc
+
+  - **Macintosh file type code(s)**: N/A
+<!--rfc {: newline="true"} -->
+
+<!--rfc ^ -->
+
+- **Person & email address to contact for further information**: Bertrand Lebonnois \<zxc.codec@gmail.com\>
+
+- **Intended usage**: COMMON
+
+- **Restrictions on usage**: N/A
+
+- **Author**: Bertrand Lebonnois
+
+- **Change controller**: Bertrand Lebonnois
+
+- **Provisional registration**: No
+
+## File Extension
+
+The conventional file extension for a ZXC archive is .zxc. A companion
+pre-trained dictionary file ([Dictionary File Format](#dictionary-file-format)) uses .zxd. Both are tooling
+conventions: a file of either kind is identified by its magic word
+rather than by its name ([Naming and Lookup Conventions](#naming-and-lookup-conventions)).
+
+## Registries
+
+This document creates no registry. The Block Type values of
+[Block Container](#block-container) are fixed per Format Version, and assigning a new
+one is a version bump ([Versioning Policy](#versioning-policy)), made by a revision of this
+specification.
+
+<!--rfc --- back -->
+
+# Worked Example
+
+This section is non-normative.
+
+The following example was produced by the reference encoder from a
+10-byte input ("Hello ZXC\\n") using the equivalent of:
+
+~~~
 zxc -z -C -1 sample.txt
-```
+~~~
 
-Generated archive size: **57 bytes**.
+The resulting archive is 57 bytes.
 
-### 14.1 Full hexdump
+## Hexdump
 
-```text
+~~~
 00000000: F5 2E B0 9C 09 13 80 00 00 00 00 00 00 00 6D 86
 00000010: 00 00 00 0A 00 00 00 A0 48 65 6C 6C 6F 20 5A 58
 00000020: 43 0A 90 BB A1 75 FF 00 00 00 00 00 00 83 BD 8A
 00000030: 9E 74 2A A2 9A B6 0A 39 00
-```
+~~~
 
-### 14.2 Byte-level decoding
+## File Header (offset 0x00, 16 bytes)
 
-#### A) File Header (offset `0x00`, 16 bytes)
-
-```text
+~~~
 F5 2E B0 9C | 09 | 13 | 80 | 00 00 00 00 00 00 00 | 6D 86
-```
+~~~
 
-- `F5 2E B0 9C` -> magic word (LE) = `0x9CB02EF5`.
-- `09` -> format version 9.
-- `13` -> chunk-size code 19 (exponent encoding: `2^19 = 524288` bytes, i.e. 512 KiB, the default).
-- `80` -> checksum enabled (`HAS_CHECKSUM=1`, algo id 0).
-- next 7 bytes are reserved zeros.
-- `6D 86` -> header checksum (LE value `0x866D`).
+- F5 2E B0 9C decodes to Magic = 0x9CB02EF5.
+- 09 means Format Version 9.
+- 13 means Chunk Size Code 19 (2^19 = 524288 bytes = 512 KiB).
+- 80 means HAS_CHECKSUM = 1, algorithm id 0.
+- Seven RESERVED zero bytes.
+- 6D 86 is the Header Checksum (LE value 0x866D).
 
-#### B) Data Block #0 (RAW)
+## Data Block 0 (RAW, offset 0x10)
 
-Block header at offset `0x10`:
+Block header:
 
-```text
+~~~
 00 | 00 | 00 | 0A 00 00 00 | A0
-```
+~~~
 
-- type `00` = RAW.
-- flags `00`, reserved `00`.
-- `comp_size = 0x0000000A = 10` bytes.
-- header checksum = `0xA0`.
+- Type 00 (RAW), flags 00, reserved 00.
+- Compressed Payload Size = 10.
+- Header Checksum = 0xA0.
 
-Payload at `0x18..0x21` (10 bytes):
+Payload at offset 0x18..0x21:
 
-```text
-48 65 6C 6C 6F 20 5A 58 43 0A
-```
+~~~
+48 65 6C 6C 6F 20 5A 58 43 0A   (ASCII "Hello ZXC\n")
+~~~
 
-ASCII: `Hello ZXC\n`.
+Trailing checksum at 0x22..0x25:
 
-Trailing block checksum at `0x22..0x25`:
+~~~
+90 BB A1 75   (LE = 0x75A1BB90)
+~~~
 
-```text
-90 BB A1 75
-```
+This is a RAW block, so its payload already is the decompressed data:
+the checksum input of [Per-Block Checksum](#per-block-checksum) is these same ten bytes,
+seeded with the block's position, 0.
 
-LE value: `0x75A1BB90`. This is a RAW block, so its payload already is the
-decompressed data and §7.2's input is those same ten bytes, seeded with the
-block's position, 0.
+## EOF Block (offset 0x26, 8 bytes)
 
-#### C) EOF Block (offset `0x26`, 8 bytes)
-
-```text
+~~~
 FF | 00 | 00 | 00 00 00 00 | 83
-```
+~~~
 
-- type `FF` = EOF.
-- `comp_size = 0` (mandatory).
-- header checksum = `0x83`.
+## File Footer (offset 0x2E, 11 bytes)
 
-#### D) File Footer (offset `0x2E`, 11 bytes)
-
-```text
+~~~
 BD 8A 9E 74 2A A2 9A B6 | 0A | 39 | 00
-```
+~~~
 
-- archive digest = `0xB69AA22A749E8ABD` (the fold of block #0's checksum, §7.3).
-- original source size = `0x0A = 10` bytes, on 1 byte.
-- compressed frame size = `0x39 = 57` bytes, the whole archive, on 1 byte.
-- `L = 0x00`: both sizes on 1 byte.
+- Archive Digest = 0xB69AA22A749E8ABD, the fold of the checksum of block
+  0 ([Archive Digest](#archive-digest)).
+- Source Size = 0x0A = 10, on 1 byte.
+- Compressed Frame Size = 0x39 = 57, the whole archive, on 1 byte.
+- Size Lengths = 0x00: both sizes on 1 byte.
 
-### 14.3 Structural view with absolute offsets
+## Structural View
 
-```text
-0x00..0x0F  File Header (16)
-0x10..0x17  RAW Block Header (8)
-0x18..0x21  RAW Payload (10)
-0x22..0x25  RAW Block Checksum (4)
-0x26..0x2D  EOF Block Header (8)
-0x2E..0x35  Archive Digest (8)
-0x36        File Source Size (1)
-0x37        Compressed Frame Size (1)
-0x38        Lengths byte L (1)
-```
+~~~
+0x00..0x0F  File Header                (16 B)
+0x10..0x17  RAW Block Header           ( 8 B)
+0x18..0x21  RAW Payload                (10 B)
+0x22..0x25  RAW Block Checksum         ( 4 B)
+0x26..0x2D  EOF Block Header           ( 8 B)
+0x2E..0x35  Archive Digest             ( 8 B)
+0x36        Source Size                ( 1 B)
+0x37        Compressed Frame Size      ( 1 B)
+0x38        Size Lengths               ( 1 B)
+~~~
 
-### 14.4 Seekable Variant (with Seek Table)
+## Seekable Variant
 
-Same 10-byte input (`Hello ZXC\n`), compressed with seekable mode enabled:
+The same input compressed with the seek table enabled (zxc -z -C -1
+-S sample.txt) yields a 77-byte archive:
 
-```bash
-zxc -z -C -1 -S sample.txt
-```
-
-Generated archive size: **77 bytes** (20 bytes larger than the non-seekable variant).
-
-#### Full hexdump
-
-```text
+~~~
 00000000: F5 2E B0 9C 09 13 A0 00 00 00 00 00 00 00 0D 45
 00000010: 00 00 00 0A 00 00 00 A0 48 65 6C 6C 6F 20 5A 58
 00000020: 43 0A 90 BB A1 75 FF 00 00 00 00 00 00 83 FE 00
 00000030: 00 0C 00 00 00 6F 10 00 00 00 00 00 00 00 16 00
 00000040: 00 00 BD 8A 9E 74 2A A2 9A B6 0A 4D 00
-```
+~~~
 
-#### Byte-level decoding
+The File Header differs in two fields: the Flags byte A0 sets both
+HAS_CHECKSUM and HAS_SEEK_TABLE (0x80 | 0x20), and the Header Checksum
+becomes 0D 45 (LE value 0x450D). The data and EOF blocks are unchanged.
 
-**A) File Header** (offset `0x00`, 16 bytes) - as non-seekable, but for two fields:
+A 20-byte SEK block is inserted between the EOF block and the File
+Footer. Its header is FE 00 00 0C 00 00 00 6F: Compressed Payload
+Size = 12, for one group made of an 8-byte Anchor and one 4-byte size
+(below 4 GiB the fold is the size itself), and Header Checksum = 0x6F.
+The group follows at offset 0x36:
 
-- `A0` -> `HAS_CHECKSUM=1` and `HAS_SEEK_TABLE=1` (`0x80 | 0x20`), algo id 0.
-- `0D 45` -> header checksum (LE value `0x450D`).
-
-**B) Data Block #0 (RAW)** (offset `0x10`, 22 bytes) - identical to non-seekable.
-
-**C) EOF Block** (offset `0x26`, 8 bytes) - identical to non-seekable.
-
-**D) SEK Block** (offset `0x2E`, 20 bytes)
-
-Block header at `0x2E`:
-
-```text
-FE | 00 | 00 | 0C 00 00 00 | 6F
-```
-
-- `FE` -> type 254 = SEK (Seek Table).
-- flags `00`, reserved `00`.
-- `comp_size = 0x0000000C = 12` bytes (one group: an 8-byte anchor and one 4-byte size; below 4 GiB the fold is the size itself).
-- header checksum = `0x6F`.
-
-Group 0 at `0x36`:
-
-```text
+~~~
 10 00 00 00 00 00 00 00 | 16 00 00 00
-```
+~~~
 
-- Anchor: block #0 starts at offset `0x10 = 16`, right after the file header.
-- Size of block #0: `0x16 = 22` bytes = header (8) + payload (10) + checksum (4).
-  Anchor + size = `0x26`, the EOF block: the group's sum lands where it must. ✓
+The Anchor 0x10 = 16 is the offset of data block 0, right after the File
+Header. The size 0x16 = 22 is the total on-disk size of that block: 8
+(header) + 10 (payload) + 4 (checksum). Anchor plus size is 0x26, the
+offset of the EOF block, as the group's sum must be.
 
-**E) File Footer** (offset `0x42`, 11 bytes)
+The File Footer still ends the frame, so a decoder that parses it from
+the end, starting with Size Lengths, works unchanged with seekable archives; only
+Compressed Frame Size grows by the 20 bytes of the SEK block: BD 8A 9E
+74 2A A2 9A B6 | 0A | 4D | 00 (Compressed Frame Size 0x4D = 77). A
+sequential decoder learns from HAS_SEEK_TABLE that a SEK block precedes
+the footer.
 
-```text
-BD 8A 9E 74 2A A2 9A B6 | 0A | 4D | 00
-```
+## Dictionary File
 
-- archive digest = `0xB69AA22A749E8ABD` (§7.3).
-- original source size = `10` bytes; compressed frame size = `0x4D = 77` bytes; `L = 0x00`.
+This subsection illustrates a minimal dictionary file
+([Dictionary File Format](#dictionary-file-format)) whose content is the five ASCII bytes "hello". The
+total file size is 149 bytes: a 16-byte header, 5 bytes of content,
+and the mandatory 128-byte shared literal Huffman table.
 
-#### Structural view with absolute offsets
-
-```text
-0x00..0x0F  File Header (16)
-0x10..0x17  RAW Block Header (8)
-0x18..0x21  RAW Payload (10)
-0x22..0x25  RAW Block Checksum (4)
-0x26..0x2D  EOF Block Header (8)
-0x2E..0x35  SEK Block Header (8)    <- seek table
-0x36..0x3D  Group 0 anchor (8)      <- offset of block #0
-0x3E..0x41  Block #0 size (4)
-0x42..0x49  Archive Digest (8)
-0x4A        File Source Size (1)
-0x4B        Compressed Frame Size (1)
-0x4C        Lengths byte L (1)
-```
-
-> **Compatibility note**: The SEK block is inserted between the EOF block and the file footer, so the footer stays at the very **end of the file** (§ 8). Decoders that parse it from the end, starting with its last byte `L`, work unchanged with seekable archives. **Streaming decoders**, which reach the footer sequentially, learn from `HAS_SEEK_TABLE` whether a SEK block comes first.
-
----
-
-## 15. Worked Example: Dictionary File (`.zxd` Hexdump)
-
-A minimal dictionary whose content is the 5 ASCII bytes `hello`. Total file size: **149 bytes** (16-byte header + 5-byte content + 128-byte shared Huffman table). This is the on-disk form produced by `zxc_dict_save()` (see §12.4); the table is always present.
-
-### 15.1 Full hexdump
-
-```text
+~~~
 00000000: C7 D1 B0 9C 02 00 05 00 34 07 FC 0C 00 00 C6 51
 00000010: 68 65 6C 6C 6F 00 00 00 00 00 00 00 00 00 00 00
 00000020: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
@@ -1269,44 +1856,59 @@ A minimal dictionary whose content is the 5 ASCII bytes `hello`. Total file size
 00000070: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
 00000080: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
 00000090: 00 00 00 00 00
-```
+~~~
 
-### 15.2 Byte-level decoding
+Dictionary header (offset 0x00, 16 bytes):
 
-#### A) Dictionary Header (offset `0x00`, 16 bytes)
-
-```text
+~~~
 C7 D1 B0 9C | 02 | 00 | 05 00 | 34 07 FC 0C | 00 00 | C6 51
-```
+~~~
 
-- `C7 D1 B0 9C` -> magic word (LE) = `0x9CB0D1C7` (`.zxd` dictionary).
-- `02` -> dictionary format version 2.
-- `00` -> flags (bits 0..3 = checksum algorithm id `0` = RapidHash; bits 4..7 reserved).
-- `05 00` -> content size (LE) = `5` bytes.
-- `34 07 FC 0C` -> `dict_id` (LE) = `0x0CFC0734`. Binds the **(content, table)** pair (see §12.4) and must match the `dict_id` stored in the file header of any `.zxc` archive compressed with this dictionary.
-- `00 00` -> reserved.
-- `C6 51` -> header checksum (LE) = `0x51C6`, computed over the 16-byte header with bytes `0x0E..0x0F` zeroed (same method as the ZXC file header — the checksum is the last 2 bytes of the header).
+- C7 D1 B0 9C decodes to Magic = 0x9CB0D1C7.
+- 02 means Dictionary Format Version 2.
+- 00 means Flags = 0 (checksum algorithm id 0, no reserved bits set).
+- 05 00 is Content Size = 5.
+- 34 07 FC 0C is the Dictionary ID = 0x0CFC0734. It binds the
+  (content, table) pair and matches the Dictionary ID stored in the
+  File Header of any archive compressed with this dictionary.
+- 00 00 are the two RESERVED bytes.
+- C6 51 is the Header Checksum (LE value 0x51C6), computed over the
+  16-byte header with bytes 0x0E..0x0F treated as zero.
 
-#### B) Dictionary Content (offset `0x10`, 5 bytes)
+Dictionary content (offset 0x10, 5 bytes):
 
-```text
-68 65 6C 6C 6F
-```
+~~~
+68 65 6C 6C 6F   (ASCII "hello")
+~~~
 
-ASCII: `hello`. Raw bytes that prefill the LZ77 window — not compressed.
+These raw bytes prefill the LZ77 window; they are not compressed.
 
-#### C) Shared Huffman Table (offset `0x15`, 128 bytes)
+Shared literal Huffman table (offset 0x15, 128 bytes):
 
-```text
-... 20 00 02 00 02 20 ...   (remaining bytes 0x00)
-```
+~~~
+... 20 00 02 00 02 20 ...   (all other bytes 0x00)
+~~~
 
-256 × 4-bit code lengths, packed two-per-byte (low nibble first), for the shared literal table (§5.2.2). Symbols absent from the training distribution have length `0`; here only the four bytes of `hello` carry codes (e.g. the nibble at table index `'e'`=0x65 gives length `2`), so all other entries are zero.
+256 4-bit code lengths packed two-per-byte (low nibble first;
+[Shared-Table Huffman Literal Section](#shared-table-huffman-literal-section)). Symbols absent from the training
+distribution carry length 0; here only the bytes of "hello" have
+codes (for example the nibble at table index 'e' = 0x65 gives length
+2), so every other entry is zero.
 
-### 15.3 Structural view with absolute offsets
+# Acknowledgements
+<!--rfc {:numbered="false"} -->
 
-```text
-0x00..0x0F  Dictionary Header (16)
-0x10..0x14  Dictionary Content (5)
-0x15..0x94  Shared Huffman Table (128)
-```
+The author thanks the contributors to the LZ77 and Huffman coding
+literature whose work this format builds upon, and the maintainers
+of the kramdown-rfc and xml2rfc toolchains used to produce this
+document.
+
+# Reference Implementation
+<!--rfc {:numbered="false"} -->
+
+The reference implementation of an encoder and decoder for the format
+defined by this document is version 1.0.0 of the ZXC library
+[\[ZXC-IMPL\]](https://github.com/hellobertrand/zxc/releases/tag/v1.0.0), which freezes Format Version 9. Its source tree carries
+conformance vectors, valid and invalid, and golden archives against
+which an independent implementation can be checked. See [\[ZXC-WP\]](https://github.com/hellobertrand/zxc/blob/v1.0.0/docs/WHITEPAPER.md) for
+design notes.

@@ -1141,7 +1141,7 @@ static void zxc_stream_finish_compress(zxc_stream_ctx_t* ctx, writer_args_t* w, 
         }
     }
 
-    // Footer (FORMAT.md 8)
+    // Footer (FORMAT.md, File Footer)
     uint8_t footer_buf[ZXC_FOOTER_MAX_SIZE_WITH_DIGEST];
     const size_t footer_len =
         (size_t)zxc_write_file_footer(footer_buf, sizeof(footer_buf), (uint64_t)w->total_bytes,
