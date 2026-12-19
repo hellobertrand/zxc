@@ -101,6 +101,41 @@ if(ZXC_BUILD_TESTS)
         set_tests_properties(${_name} PROPERTIES SKIP_RETURN_CODE 77)
     endforeach()
 
+    # --- SIMD kernels against their scalar definition -------------------------
+    # The kernels are static: the test compiles the codec sources into itself,
+    # once per ISA tier, with that tier's flags. One executable runs every tier
+    # the CPU has, so each platform registers the same test.
+    add_executable(zxc_simd_kernel_test tests/unit/test_simd_kernels_main.c)
+    zxc_apply_common_flags(zxc_simd_kernel_test)
+    set(_zxc_kt_tiers "")
+    if(NOT MSVC)
+        list(APPEND _zxc_kt_tiers BASE)
+        if(ZXC_TARGET_X86)
+            list(APPEND _zxc_kt_tiers AVX2 AVX512)
+        endif()
+    endif()
+    set(_zxc_kt_flags_AVX2 ${ZXC_AVX2_FLAGS})
+    set(_zxc_kt_flags_AVX512 ${ZXC_AVX512_FLAGS})
+    foreach(_tier IN LISTS _zxc_kt_tiers)
+        string(TOLOWER ${_tier} _t)
+        add_library(zxc_kt_${_t} OBJECT tests/unit/test_simd_kernels.c)
+        target_link_libraries(zxc_kt_${_t} PRIVATE ${ZXC_INTERNAL_LIB})
+        target_include_directories(zxc_kt_${_t} PRIVATE ${CMAKE_SOURCE_DIR}/include
+            ${CMAKE_SOURCE_DIR}/src/lib
+            ${RAPIDHASH_INCLUDE_DIR})
+        target_compile_definitions(zxc_kt_${_t} PRIVATE KT_TIER_${_tier})
+        target_compile_options(zxc_kt_${_t} PRIVATE ${_zxc_kt_flags_${_tier}})
+        zxc_apply_common_flags(zxc_kt_${_t})
+        target_sources(zxc_simd_kernel_test PRIVATE $<TARGET_OBJECTS:zxc_kt_${_t}>)
+        target_compile_definitions(zxc_simd_kernel_test PRIVATE KT_HAVE_${_tier})
+    endforeach()
+    target_link_libraries(zxc_simd_kernel_test PRIVATE ${ZXC_INTERNAL_LIB})
+    if(ZXC_ENABLE_COVERAGE)
+        target_link_options(zxc_simd_kernel_test PRIVATE --coverage)
+    endif()
+    add_test(NAME simd_kernels COMMAND zxc_simd_kernel_test)
+    set_tests_properties(simd_kernels PROPERTIES SKIP_RETURN_CODE 77)
+
     # --- Conformance suite ---------------------------------------------------
     add_executable(zxc_conformance_test tests/conformance/test_conformance.c)
     target_link_libraries(zxc_conformance_test PRIVATE ${ZXC_INTERNAL_LIB})
