@@ -242,7 +242,7 @@ static void test_pivco_unpack_flat(void) {
                 }
                 ref.p[i] = c2s.p[code];
             }
-            zxc_pivco_unpack_flat(out.p, n, D, bits.p, c2s.p);
+            zxc_pivco_unpack_flat(out.p, n, D, bits.p, nbytes, c2s.p);
             const int ok = memcmp(out.p, ref.p, n) == 0;
             kt_free(bits);
             kt_free(out);

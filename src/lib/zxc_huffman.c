@@ -1336,9 +1336,15 @@ int zxc_huf_dict_tree_build(const uint8_t* RESTRICT packed_lengths, zxc_pivco_tr
         i += (w);                   \
     } while (0)
 
-#if defined(ZXC_USE_NEON64) && !defined(__ARM_FEATURE_CSSC)
-// Before FEAT_CSSC, AArch64 counts bits through a vector register: four
-// instructions per byte in the merge loop, against one load from here.
+// Vector merge and leaf-pair kernels: the portable loops only finish them.
+#if defined(ZXC_USE_NEON64) || defined(ZXC_USE_NEON32) || defined(ZXC_USE_AVX512) || \
+    defined(ZXC_USE_AVX2) || (defined(ZXC_USE_SSE2) && defined(__SSSE3__))
+#define ZXC_PIVCO_VECTOR_KERNELS
+#endif
+
+#if !defined(__POPCNT__) && !defined(__ARM_FEATURE_CSSC) && \
+    (defined(ZXC_USE_NEON64) || !defined(ZXC_PIVCO_VECTOR_KERNELS))
+// No scalar popcount instruction: one load beats NEON or a libgcc call.
 #define ZXC_PC2(n) (n), (n) + 1, (n) + 1, (n) + 2
 #define ZXC_PC4(n) ZXC_PC2(n), ZXC_PC2((n) + 1), ZXC_PC2((n) + 1), ZXC_PC2((n) + 2)
 #define ZXC_PC6(n) ZXC_PC4(n), ZXC_PC4((n) + 1), ZXC_PC4((n) + 1), ZXC_PC4((n) + 2)
@@ -1347,8 +1353,28 @@ static const uint8_t zxc_pivco_popcnt8_tab[256] = {ZXC_PC6(0), ZXC_PC6(1), ZXC_P
 #undef ZXC_PC4
 #undef ZXC_PC2
 #define ZXC_PIVCO_POPCNT8(b) ((int)zxc_pivco_popcnt8_tab[b])
-#elif defined(ZXC_USE_NEON64)
+#else
 #define ZXC_PIVCO_POPCNT8(b) zxc_pivco_popcnt32(b)
+#endif
+
+#ifndef ZXC_PIVCO_VECTOR_KERNELS
+/**
+ * @brief Gathers eight bytes of @p comb into one word.
+ *
+ * Byte j of the result is `comb[byte j of ix]`. Written out: GCC -O2 does not
+ * unroll the loop form.
+ *
+ * @param[in] comb Merge scratch: L at offset 0, R at offset 16.
+ * @param[in] ix   Eight lane indices in [0, 31], one per byte, first in the low byte.
+ * @return The eight selected bytes, first in the low byte (store little-endian).
+ */
+static ZXC_ALWAYS_INLINE uint64_t zxc_pivco_select8(const uint8_t* RESTRICT comb,
+                                                    const uint64_t ix) {
+    return (uint64_t)comb[(uint8_t)ix] | (uint64_t)comb[(uint8_t)(ix >> 8)] << 8 |
+           (uint64_t)comb[(uint8_t)(ix >> 16)] << 16 | (uint64_t)comb[(uint8_t)(ix >> 24)] << 24 |
+           (uint64_t)comb[(uint8_t)(ix >> 32)] << 32 | (uint64_t)comb[(uint8_t)(ix >> 40)] << 40 |
+           (uint64_t)comb[(uint8_t)(ix >> 48)] << 48 | (uint64_t)comb[(uint8_t)(ix >> 56)] << 56;
+}
 #endif
 
 /**
@@ -1509,16 +1535,33 @@ static ZXC_ALWAYS_INLINE void zxc_pivco_merge(uint8_t* RESTRICT out, const uint8
     }
 #endif
 #endif /* x86 tiers */
-    // Portable 8-output path: byte selects from a 24-byte scratch laid out
-    // as the low half of the 32-lane view the shared index tables assume
-    // (L at offset 0, R at offset 16).
+    // Portable paths: L at comb[0], R at comb[16], as the index tables expect.
+#ifndef ZXC_PIVCO_VECTOR_KERNELS
+    while (i + 16 <= n) {
+        const uint8_t b0 = bits[i >> 3];
+        const uint8_t b1 = bits[(i >> 3) + 1];
+        uint8_t comb[32];
+        ZXC_MEMCPY(comb, L + lp, 16);
+        ZXC_MEMCPY(comb + 16, R + rp, 16);
+        const int pc0 = ZXC_PIVCO_POPCNT8(b0);
+        zxc_store_le64(out + i, zxc_pivco_select8(comb, zxc_le64(zxc_pivco_idxa_u8[b0])));
+        zxc_store_le64(out + i + 8, zxc_pivco_select8(comb, zxc_le64(zxc_pivco_idxb_pre[pc0][b1])));
+        const int pc = pc0 + ZXC_PIVCO_POPCNT8(b1);
+        ZXC_PIVCO_MERGE_STEP(16, pc);
+    }
+#endif
     while (i + 8 <= n) {
         const uint8_t b = bits[i >> 3];
         uint8_t comb[24];
         ZXC_MEMCPY(comb, L + lp, 8);
         ZXC_MEMCPY(comb + 16, R + rp, 8);
+#ifdef ZXC_PIVCO_VECTOR_KERNELS
+        // Rolled: unrolled costs GCC's NEON decode 1-2 % at L7.
         const uint8_t* ix = zxc_pivco_idxa_u8[b];
         for (int j = 0; j < 8; j++) out[i + (size_t)j] = comb[ix[j]];
+#else
+        zxc_store_le64(out + i, zxc_pivco_select8(comb, zxc_le64(zxc_pivco_idxa_u8[b])));
+#endif
         const int pc = zxc_pivco_popcnt32(b);
         ZXC_PIVCO_MERGE_STEP(8, pc);
     }
@@ -1537,10 +1580,11 @@ static ZXC_ALWAYS_INLINE void zxc_pivco_merge(uint8_t* RESTRICT out, const uint8
  * codes are packed LSB-first, D in [2, ZXC_HUF_MAX_CODE_LEN_ULTRA]; c2s maps
  * a packed path to its leaf symbol. SIMD paths cover D = 2..6 (in-register
  * unpack, then one table lookup over the subtree's 2^D entries); the scalar
- * bit-reader handles every D.
+ * paths handle every D. @p bits_avail bytes from @p bits are readable.
  */
 static void zxc_pivco_unpack_flat(uint8_t* RESTRICT out, const size_t n, const int D,
-                                  const uint8_t* RESTRICT bits, const uint8_t* RESTRICT c2s) {
+                                  const uint8_t* RESTRICT bits, const size_t bits_avail,
+                                  const uint8_t* RESTRICT c2s) {
     size_t i = 0;
 #if defined(ZXC_USE_NEON64)
     if (D == 2) {
@@ -2008,6 +2052,22 @@ static void zxc_pivco_unpack_flat(uint8_t* RESTRICT out, const size_t n, const i
     }
 #endif /* AVX-512 VBMI, else AVX2 + SSE */
 #endif
+    // i is a multiple of 8: eight codes start on a byte and span D bytes.
+    if (D <= 8) {
+        const uint32_t m = (1U << D) - 1U;
+        while (i + 8 <= n && (i >> 3) * (size_t)D + 8 <= bits_avail) {
+            const uint64_t w = zxc_le64(bits + (i >> 3) * (size_t)D);
+            out[i] = c2s[w & m];
+            out[i + 1] = c2s[(w >> D) & m];
+            out[i + 2] = c2s[(w >> (2 * D)) & m];
+            out[i + 3] = c2s[(w >> (3 * D)) & m];
+            out[i + 4] = c2s[(w >> (4 * D)) & m];
+            out[i + 5] = c2s[(w >> (5 * D)) & m];
+            out[i + 6] = c2s[(w >> (6 * D)) & m];
+            out[i + 7] = c2s[(w >> (7 * D)) & m];
+            i += 8;
+        }
+    }
     // Generic scalar bit-reader (any D).
     {
         uint64_t bitpos = i * (uint64_t)D;
@@ -2121,6 +2181,20 @@ static ZXC_ALWAYS_INLINE void zxc_pivco_emit_leaf_pair(uint8_t* RESTRICT out, co
     }
 #endif /* AVX-512, else AVX2 + SSE */
 #endif
+#ifndef ZXC_PIVCO_VECTOR_KERNELS
+    {
+        // Byte j keeps bit j; + 0x7F carries it to bit 7.
+        const uint64_t ones = 0x0101010101010101ULL;
+        const uint64_t v0 = ones * sym0;
+        const uint64_t vd = ones * (uint8_t)(sym0 ^ sym1);
+        while (i + 8 <= n) {
+            uint64_t m = (ones * bits[i >> 3]) & 0x8040201008040201ULL;
+            m = (((m + 0x7F7F7F7F7F7F7F7FULL) & 0x8080808080808080ULL) >> 7) * 0xFFU;
+            zxc_store_le64(out + i, v0 ^ (vd & m));
+            i += 8;
+        }
+    }
+#endif
     while (i < n) {
         const int bit = (bits[i >> 3] >> (i & 7)) & 1;
         out[i++] = bit ? sym1 : sym0;
@@ -2137,8 +2211,7 @@ static ZXC_ALWAYS_INLINE void zxc_pivco_emit_leaf_pair(uint8_t* RESTRICT out, co
  */
 static ZXC_ALWAYS_INLINE size_t zxc_pivco_whole_steps(const uint32_t count, const uint8_t flat_d,
                                                       const size_t avail) {
-#if defined(ZXC_USE_NEON64) || defined(ZXC_USE_NEON32) || defined(ZXC_USE_AVX512) || \
-    defined(ZXC_USE_AVX2) || (defined(ZXC_USE_SSE2) && defined(__SSSE3__))
+#ifdef ZXC_PIVCO_VECTOR_KERNELS
     const uint32_t whole = (count + 15U) & ~15U;
     if (flat_d <= ZXC_PIVCO_UNPACK_FLAT_SIMD_MAX && zxc_pivco_run_bytes(whole, flat_d) <= avail)
         return whole;
@@ -2250,7 +2323,8 @@ static int zxc_pivco_decode_core(const uint8_t* RESTRICT payload, const size_t p
                 if (fd[i]) {
                     const int D = fd[i];
                     const int leaves = zxc_pivco_flat_leaves(t, t->node_base[d] + i, d, D);
-                    zxc_pivco_unpack_flat(buf_d + off, w, D, run, t->syms + leaves);
+                    zxc_pivco_unpack_flat(buf_d + off, w, D, run, (size_t)(pend - run),
+                                          t->syms + leaves);
                 } else if (k2 + 1 < Lc) {
                     zxc_pivco_emit_leaf_pair(buf_d + off, w, csym[k2], csym[k2 + 1], run);
                 } else {
