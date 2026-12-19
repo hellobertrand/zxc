@@ -40,6 +40,8 @@
 #define zxc_huf_nudge_cost ZXC_CAT(zxc_huf_nudge_cost, ZXC_FUNCTION_SUFFIX)
 #define zxc_huf_dict_tree_build ZXC_CAT(zxc_huf_dict_tree_build, ZXC_FUNCTION_SUFFIX)
 #define kt_run ZXC_CAT(kt_run, ZXC_FUNCTION_SUFFIX)
+// Per tier: CodeQL merges same-named statics.
+#define huf_roundtrip ZXC_CAT(huf_roundtrip, ZXC_FUNCTION_SUFFIX)
 #include <stdio.h>
 #include <stdlib.h>
 
