@@ -54,6 +54,7 @@ typedef struct {
     // meaningful only when sz_opt > 0 (level >= ZXC_LEVEL_DENSITY).
     size_t off_opt;
     size_t off_opt_long;
+    size_t off_huf_memo;
     // both modes: [dict | data] concat scratch, present only when dict_size > 0.
     size_t off_dict;
     // both modes: dict Huffman tree-at-attach state, present only when dict_size > 0.
@@ -195,10 +196,12 @@ static zxc_cctx_layout_t compute_cctx_layout(const size_t chunk_size, const int 
         layout.total += ZXC_ALIGN_CL(sz_extras);
         layout.off_lit_cctx = layout.total;
         layout.total += ZXC_ALIGN_CL(sz_lit);
-        // opt_scratch and opt_long are appended last: absent for levels 1..5.
+        // opt_scratch, huf_memo and opt_long are appended last: absent for levels 1..5.
         if (layout.sz_opt) {
             layout.off_opt = layout.total;
             layout.total += ZXC_ALIGN_CL(layout.sz_opt);
+            layout.off_huf_memo = layout.total;
+            layout.total += ZXC_ALIGN_CL(ZXC_HUF_MEMO_N * sizeof(zxc_huf_memo_t));
             layout.off_opt_long = layout.total;
             layout.total += ZXC_OPT_LONG_SIZE(offset_bits);
         }
@@ -301,6 +304,8 @@ int zxc_cctx_init_in_workspace(zxc_cctx_t* RESTRICT ctx, void* RESTRICT workspac
         ctx->opt_long = mem + layout.off_opt_long;
         ctx->opt_long_bits = ZXC_OPT_LONG_HEAD_BITS(offset_bits);
         ZXC_MEMSET(ctx->opt_long, 0, 2 * ZXC_OPT_LONG_HEAD_SIZE(offset_bits));
+        ctx->huf_memo = (zxc_huf_memo_t*)(void*)(mem + layout.off_huf_memo);
+        ZXC_MEMSET(ctx->huf_memo, 0, ZXC_HUF_MEMO_N * sizeof(zxc_huf_memo_t));
     }
 
     ctx->compression_level = level;
@@ -456,6 +461,7 @@ void zxc_cctx_free(zxc_cctx_t* ctx) {
     ctx->pivco_scratch = NULL;
     ctx->opt_scratch = NULL;
     ctx->opt_long = NULL;
+    ctx->huf_memo = NULL;
     ctx->dict_buffer = NULL;
     ctx->dict_huf = NULL;
 

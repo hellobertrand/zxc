@@ -1100,6 +1100,24 @@ static inline int zxc_huf_enc_max_code_len(const int level) {
     return (level >= ZXC_LEVEL_ULTRA) ? ZXC_HUF_MAX_CODE_LEN_ULTRA : ZXC_HUF_MAX_CODE_LEN_DENSITY;
 }
 
+/**
+ * @brief One per-block Huffman candidate, a pure function of its histogram and
+ *        cap: destsize probes that land on the same cut reuse it.
+ */
+typedef struct {
+    uint32_t freq[ZXC_HUF_NUM_SYMBOLS];  /**< Histogram, the key. */
+    uint8_t pm_len[ZXC_HUF_NUM_SYMBOLS]; /**< Package-merge code lengths. */
+    uint8_t len[ZXC_HUF_NUM_SYMBOLS];    /**< Nudged code lengths, valid iff @c nudged. */
+    size_t size;                         /**< zxc_huf_calc_size() of @c len, valid iff @c nudged. */
+    uint64_t key;                        /**< Digest of @c freq, checked first. */
+    int cap;                             /**< Code-length cap; 0 marks an empty slot. */
+    int pm_ok;                           /**< Package-merge succeeded. */
+    int nudged;                          /**< @c len and @c size are set. */
+} zxc_huf_memo_t;
+
+/** @brief Huffman candidates kept: two sections per probe at level 7. */
+#define ZXC_HUF_MEMO_N 8
+
 /** @brief A live symbol and its weight, the package-merge sort key. */
 typedef struct {
     uint32_t w;  /**< Frequency. */
@@ -1110,14 +1128,21 @@ typedef struct {
  *         previous level. */
 #define ZXC_HUF_PM_LEVEL_BOUND (2 * ZXC_HUF_NUM_SYMBOLS)
 
+/** @brief Widest digit of the leaf radix sort: half the bits of a block's largest
+ *         weight (2^ZXC_BLOCK_SIZE_MAX_LOG2), so any block sorts in two passes. */
+#define ZXC_HUF_PM_RADIX_BITS ((ZXC_BLOCK_SIZE_MAX_LOG2 + 2) / 2)
+
 /** @brief Package-merge workspace: the leaf weights, two rolling levels of item
  *         weights, and what the trace-back reads. */
 typedef struct {
     uint32_t w[3][ZXC_HUF_PM_LEVEL_BOUND];
     int count[ZXC_HUF_MAX_CODE_LEN_ULTRA]; /**< Items of each level. */
-    /** Packages among the first i items of each level. */
-    uint16_t packs[ZXC_HUF_MAX_CODE_LEN_ULTRA][ZXC_HUF_PM_LEVEL_BOUND];
+    /** Packages among the first i items of level k, at k * ZXC_HUF_PM_LEVEL_BOUND;
+     *  before the levels, the digit counters of the leaf sort. */
+    uint16_t packs[ZXC_HUF_MAX_CODE_LEN_ULTRA * ZXC_HUF_PM_LEVEL_BOUND];
 } zxc_huf_pm_ws_t;
+static_assert(ZXC_HUF_MAX_CODE_LEN_ULTRA * ZXC_HUF_PM_LEVEL_BOUND >= 1 << ZXC_HUF_PM_RADIX_BITS,
+              "the leaf sort counters must fit in packs");
 
 /** @brief Scratch size (bytes) for ::zxc_huf_build_code_lengths. */
 #define ZXC_HUF_BUILD_SCRATCH_SIZE sizeof(zxc_huf_pm_ws_t)
@@ -2140,6 +2165,9 @@ typedef struct {
                                             nudge's scratch (::ZXC_HUF_NUDGE_SCRATCH_SIZE). */
     size_t opt_scratch_cap;            /**< Current capacity of opt_scratch in bytes. */
     uint8_t* opt_long;                 /**< Long-match chains, level >= 6 only. */
+    zxc_huf_memo_t* huf_memo;          /**< ::ZXC_HUF_MEMO_N recent Huffman candidates,
+                                            level >= 6 only. */
+    uint32_t huf_memo_next;            /**< Next huf_memo slot to replace. */
     uint32_t opt_long_epoch;           /**< opt_long epoch: per block, never restored. */
     uint32_t opt_long_bits;            /**< opt_long head bits: from the block size, not
                                             from a larger workspace kept for it. */
