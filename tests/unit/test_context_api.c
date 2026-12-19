@@ -272,6 +272,94 @@ int test_ctx_dict_copied(void) {
     return ok;
 }
 
+/* The id a context keeps for its dictionary follows every change: replace,
+ * table dropped, refused setter, reset; header and binding match a fresh hash. */
+int test_ctx_dict_id_cached(void) {
+    printf("=== TEST: Context API - cached dictionary id ===\n");
+    const size_t n = 16 * 1024, dsz = 4096;
+    uint8_t* src = malloc(n);
+    uint8_t* da = malloc(dsz);
+    uint8_t* db = malloc(dsz);
+    uint8_t* comp = malloc(zxc_compress_bound(n));
+    uint8_t* dec = malloc(n);
+    uint8_t huf[ZXC_HUF_TABLE_SIZE];
+    zxc_cctx* cctx = zxc_create_cctx();
+    zxc_dctx* dctx = zxc_create_dctx();
+    int ok = src && da && db && comp && dec && cctx && dctx;
+    if (ok) {
+        gen_lz_data(src, n);
+        for (size_t i = 0; i < dsz; i++) {
+            da[i] = src[(i * 7) % n];
+            db[i] = src[(i * 13 + 5) % n];
+        }
+        const void* const samples[] = {src};
+        ok = zxc_dict_train_huf(samples, &n, 1, da, dsz, huf) == ZXC_OK &&
+             zxc_cctx_set_param(cctx, ZXC_C_LEVEL, ZXC_LEVEL_ULTRA) == ZXC_OK;
+        if (!ok) printf("  [FAIL] setup\n");
+    }
+    const uint32_t id_ah = ok ? zxc_dict_compute_id(da, dsz, huf) : 0;
+    const uint32_t id_a = ok ? zxc_dict_compute_id(da, dsz, NULL) : 0;
+    const uint32_t id_b = ok ? zxc_dict_compute_id(db, dsz, NULL) : 0;
+    if (ok && (id_ah == id_a || id_a == id_b)) {
+        printf("  [FAIL] fixture ids collide\n");
+        ok = 0;
+    }
+
+    // Each step: the cctx dictionary to set (NULL = leave), the dctx one, the
+    // header id expected, the decode result expected.
+    typedef struct {
+        const char* name;
+        int cset;  // 0 leave, 1 set (cd, ch), 2 refused oversize, 3 reset
+        const uint8_t* cd;
+        const uint8_t* ch;
+        const uint8_t* dd;
+        const uint8_t* dh;
+        uint32_t want_id;
+        int64_t want_dec;  // 0 = n
+    } step_t;
+    const step_t steps[] = {
+        {"A+table", 1, da, huf, da, huf, id_ah, 0},
+        {"A+table again", 0, NULL, NULL, NULL, NULL, id_ah, 0},
+        {"A, table dropped", 1, da, NULL, NULL, NULL, id_a, ZXC_ERROR_DICT_MISMATCH},
+        {"dctx follows", 0, NULL, NULL, da, NULL, id_a, 0},
+        {"replaced by B", 1, db, NULL, NULL, NULL, id_b, ZXC_ERROR_DICT_MISMATCH},
+        {"refused setter keeps B", 2, NULL, NULL, db, NULL, id_b, 0},
+        {"reset drops it", 3, NULL, NULL, NULL, NULL, 0, 0},
+        {"A+table back", 1, da, huf, da, huf, id_ah, 0},
+    };
+    for (size_t s = 0; ok && s < sizeof(steps) / sizeof(steps[0]); s++) {
+        const step_t* t = &steps[s];
+        if (t->cset == 1) ok = zxc_cctx_set_dict(cctx, t->cd, dsz, t->ch) == ZXC_OK;
+        if (t->cset == 2)
+            ok = zxc_cctx_set_dict(cctx, da, (size_t)ZXC_DICT_SIZE_MAX + 1, NULL) ==
+                 ZXC_ERROR_DICT_TOO_LARGE;
+        if (t->cset == 3)
+            ok = zxc_cctx_reset(cctx) == ZXC_OK &&
+                 zxc_cctx_set_param(cctx, ZXC_C_LEVEL, ZXC_LEVEL_ULTRA) == ZXC_OK;
+        if (ok && t->dd) ok = zxc_dctx_set_dict(dctx, t->dd, dsz, t->dh) == ZXC_OK;
+        const int64_t csz = ok ? zxc_compress_cctx(cctx, src, n, comp, zxc_compress_bound(n)) : -1;
+        const uint32_t got = csz > 0 ? zxc_get_dict_id(comp, (size_t)csz) : 0;
+        const int64_t r = csz > 0 ? zxc_decompress_dctx(dctx, comp, (size_t)csz, dec, n) : csz;
+        const int64_t want = t->want_dec ? t->want_dec : (int64_t)n;
+        if (!ok || csz <= 0 || got != t->want_id || r != want ||
+            (r == (int64_t)n && memcmp(src, dec, n) != 0)) {
+            printf("  [FAIL] %s: csz=%lld id=%08x want %08x dec=%lld want %lld\n", t->name,
+                   (long long)csz, got, t->want_id, (long long)r, (long long)want);
+            ok = 0;
+        }
+    }
+    if (ok) printf("  [PASS] header id and binding track every dictionary change\n");
+    zxc_free_cctx(cctx);
+    zxc_free_dctx(dctx);
+    free(src);
+    free(da);
+    free(db);
+    free(comp);
+    free(dec);
+    if (ok) printf("PASS\n\n");
+    return ok;
+}
+
 /* One compression parameter: identifier, bounds and default. */
 typedef struct {
     zxc_cparam_t p;

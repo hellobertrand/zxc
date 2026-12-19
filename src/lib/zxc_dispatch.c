@@ -1076,6 +1076,7 @@ typedef struct {
     size_t size;
     uint8_t huf[ZXC_HUF_TABLE_SIZE]; /* copy of the shared table, when has_huf */
     int has_huf;
+    uint32_t id;  /* zxc_dict_compute_id() of the copy; 0 when none */
     uint64_t gen; /* bumped on every change, never reused; 0 = never set */
 } zxc_dict_copy_t;
 
@@ -1098,6 +1099,7 @@ static int zxc_dict_copy_set(zxc_dict_copy_t* c, const void* dict, const size_t 
     c->data = copy;
     c->size = copy ? dict_size : 0;
     c->has_huf = copy && dict_huf;
+    c->id = copy ? zxc_dict_compute_id(copy, dict_size, c->has_huf ? c->huf : NULL) : 0;
     c->gen++;
     return ZXC_OK;
 }
@@ -1111,6 +1113,14 @@ static int zxc_dict_copy_set(zxc_dict_copy_t* c, const void* dict, const size_t 
 static uint64_t zxc_dict_copy_gen(const zxc_dict_copy_t* c, const void* dict,
                                   const size_t dict_size) {
     return (dict && dict == c->data && dict_size == c->size) ? c->gen : 0;
+}
+
+/** @brief zxc_dict_compute_id(), read from @p c when the arguments are its copy. */
+static uint32_t zxc_dict_copy_id(const zxc_dict_copy_t* c, const void* dict, const size_t dict_size,
+                                 const void* dict_huf) {
+    if (zxc_dict_copy_gen(c, dict, dict_size) && dict_huf == (c->has_huf ? c->huf : NULL))
+        return c->id;
+    return zxc_dict_compute_id(dict, dict_size, dict_huf);
 }
 
 /**
@@ -1435,7 +1445,8 @@ static int64_t zxc_compress_cctx_resolved(zxc_cctx* cctx, const void* RESTRICT s
     const size_t eff_chunk =
         dict_size > 0 ? zxc_block_size_ceil(dict_size + o.block_size) : o.block_size;
     const int has_dict = dict && dict_size > 0;
-    const uint32_t did = has_dict ? zxc_dict_compute_id(dict, dict_size, dict_huf) : 0;
+    const uint32_t did =
+        has_dict ? zxc_dict_copy_id(&cctx->dict_copy, dict, dict_size, dict_huf) : 0;
 
     // Empty source: same writer as the one-shot, workspace left alone.
     if (UNLIKELY(src_size == 0))
@@ -1800,7 +1811,8 @@ static int64_t zxc_dctx_decode_frame(zxc_dctx* dctx, const uint8_t* src, const s
         return ZXC_ERROR_DICT_UNSUPPORTED;
 #endif
         if (UNLIKELY(!dict || dict_size == 0)) return ZXC_ERROR_DICT_REQUIRED;
-        if (UNLIKELY(zxc_dict_compute_id(dict, dict_size, dict_huf) != header_dict_id))
+        if (UNLIKELY(zxc_dict_copy_id(&dctx->dict_copy, dict, dict_size, dict_huf) !=
+                     header_dict_id))
             return ZXC_ERROR_DICT_MISMATCH;
     } else {
         // A frame without the flag decodes as if no dictionary were attached: no

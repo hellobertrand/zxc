@@ -230,6 +230,7 @@ int test_cctx_favor_decode_speed(void);
 int test_cctx_favor_encode_speed(void);
 int test_dctx_param_contract(void);
 int test_ctx_dict_copied(void);
+int test_ctx_dict_id_cached(void);
 int test_cctx_configured_archives(void);
 int test_estimate_cctx_size(void);
 int test_estimate_cctx_memory(void);
