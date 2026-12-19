@@ -63,9 +63,8 @@ const DOCS = [
     blurb: "Every public function, type, constant and error code, with ABI rules." },
   { group: "Reference", slug: "cli", file: MANPAGE, title: "CLI manual",
     blurb: "The zxc(1) manual page: modes, options, exit codes." },
-  // RFC source: top-level sections are H1, so render each heading one level down.
   { group: "Reference", slug: "format", file: "docs/FORMAT.md", title: "Format specification",
-    blurb: "The on-disk wire format, precise enough to write an independent decoder.", shiftHeadings: true },
+    blurb: "The on-disk wire format, precise enough to write an independent decoder." },
   { group: "Project", slug: "changelog", file: CHANGELOG, title: "Changelog",
     blurb: "What changed in each release." },
 ];
@@ -202,6 +201,7 @@ function makeMarkdown(doc) {
   const seen = new Map();
   const toc = [];
   let title = null;
+  let shiftHeadings = false;
   const baseDir = path.posix.dirname(doc.file);
 
   function uniqueSlug(text) {
@@ -245,7 +245,7 @@ function makeMarkdown(doc) {
         plain.image = () => "";
         const text = unesc(this.parser.parseInline(tokens, plain));
         if (depth === 1 && title === null) { title = text; return ""; }
-        if (doc.shiftHeadings) depth = Math.min(depth + 1, 6);
+        if (shiftHeadings) depth = Math.min(depth + 1, 6);
         const id = uniqueSlug(text);
         if (depth === 2 || (depth === 3 && doc.slug !== "changelog" && doc.slug !== "api")) {
           toc.push({ depth, id, text });
@@ -285,6 +285,10 @@ function makeMarkdown(doc) {
         // Link PR / issue references to GitHub.
         src = src.replace(/\(#(\d+)\)/g, `([#$1](${GH}/pull/$1))`);
       }
+      // RFC-style source (FORMAT.md since the IETF draft): sections are H1
+      // after the title, so render each heading one level down. Decided per
+      // file because Pages may build from a release whose FORMAT.md predates it.
+      shiftHeadings = marked.lexer(src).filter((t) => t.type === "heading" && t.depth === 1).length > 1;
       const html = marked.parse(src);
       return { html, toc, title };
     },
