@@ -1661,7 +1661,8 @@ static ZXC_ALWAYS_INLINE void zxc_copy16(void* dst, const void* src) {
  * @brief Copies 32 bytes from source to destination using SIMD when available.
  *
  * Uses AVX2/AVX-512, two SSE2/NEON halves, two 16-byte halves on fast-misaligned
- * RISC-V without V, otherwise one 32-byte memcpy.
+ * RISC-V without V, otherwise four 8-byte words. Every load precedes every
+ * store, so @p dst may overlap @p src.
  *
  * @param[out] dst Pointer to the destination memory block.
  * @param[in] src Pointer to the source memory block.
@@ -1687,7 +1688,17 @@ static ZXC_ALWAYS_INLINE void zxc_copy32(void* dst, const void* src) {
     ZXC_MEMCPY(dst, a, 16);
     ZXC_MEMCPY((uint8_t*)dst + 16, b, 16);
 #else
-    ZXC_MEMCPY(dst, src, 32);
+    const uint8_t* s = (const uint8_t*)src;
+    uint8_t* d = (uint8_t*)dst;
+    uint64_t w0, w1, w2, w3;
+    ZXC_MEMCPY(&w0, s, 8);
+    ZXC_MEMCPY(&w1, s + 8, 8);
+    ZXC_MEMCPY(&w2, s + 16, 8);
+    ZXC_MEMCPY(&w3, s + 24, 8);
+    ZXC_MEMCPY(d, &w0, 8);
+    ZXC_MEMCPY(d + 8, &w1, 8);
+    ZXC_MEMCPY(d + 16, &w2, 8);
+    ZXC_MEMCPY(d + 24, &w3, 8);
 #endif
 }
 
