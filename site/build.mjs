@@ -63,8 +63,9 @@ const DOCS = [
     blurb: "Every public function, type, constant and error code, with ABI rules." },
   { group: "Reference", slug: "cli", file: MANPAGE, title: "CLI manual",
     blurb: "The zxc(1) manual page: modes, options, exit codes." },
+  // RFC source: top-level sections are H1, so render each heading one level down.
   { group: "Reference", slug: "format", file: "docs/FORMAT.md", title: "Format specification",
-    blurb: "The on-disk wire format, precise enough to write an independent decoder." },
+    blurb: "The on-disk wire format, precise enough to write an independent decoder.", shiftHeadings: true },
   { group: "Project", slug: "changelog", file: CHANGELOG, title: "Changelog",
     blurb: "What changed in each release." },
 ];
@@ -244,6 +245,7 @@ function makeMarkdown(doc) {
         plain.image = () => "";
         const text = unesc(this.parser.parseInline(tokens, plain));
         if (depth === 1 && title === null) { title = text; return ""; }
+        if (doc.shiftHeadings) depth = Math.min(depth + 1, 6);
         const id = uniqueSlug(text);
         if (depth === 2 || (depth === 3 && doc.slug !== "changelog" && doc.slug !== "api")) {
           toc.push({ depth, id, text });
@@ -632,7 +634,8 @@ async function build() {
   const v = (k) => (constants.match(new RegExp(`#define\\s+ZXC_VERSION_${k}\\s+(\\d+)`)) || [])[1];
   const version = [v("MAJOR"), v("MINOR"), v("PATCH")].join(".");
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Could not read version from include/zxc_constants.h");
-  const formatVersion = ((await readRepo("docs/FORMAT.md")).match(/\*\*Format Version\*\*:\s*(\d+)/) || [])[1] || "";
+  const formatVersion = ((await readRepo("src/lib/zxc_internal.h")).match(/#define\s+ZXC_FILE_FORMAT_VERSION\s+(\d+)/) || [])[1];
+  if (!formatVersion) throw new Error("Could not read ZXC_FILE_FORMAT_VERSION from src/lib/zxc_internal.h");
   const bench = JSON.parse(await readFile(path.join(SRC, "data/benchmarks.json"), "utf8"));
   const stars = await githubStars();
   META.stars = stars;

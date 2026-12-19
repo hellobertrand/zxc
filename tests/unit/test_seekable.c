@@ -2116,7 +2116,7 @@ int test_seekable_forged_total_size(void) {
     return 1;
 }
 
-/* An EOF header announcing a payload is malformed (FORMAT 11.1), even with a valid
+/* An EOF header announcing a payload is malformed (FORMAT.md, EOF Block), even with a valid
  * header checksum: the seekable open must refuse it like the other decoders. */
 int test_seekable_eof_with_payload(void) {
     printf("=== TEST: Seekable - EOF Header With Non-Zero comp_size ===\n");

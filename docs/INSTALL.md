@@ -15,7 +15,7 @@ x86_64 builds dispatch AVX2/AVX-512 at runtime; ARM64 builds carry NEON. `zxc-<v
 the canonical source, reproducible with
 `git archive --format=tar --prefix=zxc-<version>/ v<version> | gzip -n -9`; `zxc-<version>.tar.zxc`
 is that same tar compressed with `zxc -7`. From 1.0.0 on, any `zxc` that implements its format
-version or a later one reads it (`FORMAT.md` §10.3); before 1.0.0, only a `zxc` of the same format
+version or a later one reads it ([FORMAT.md, Compatibility Rules](FORMAT.md#compatibility-rules)); before 1.0.0, only a `zxc` of the same format
 version does. The `.tar.gz` needs no `zxc` at all.
 
 Verify before extracting — the manifest is signed, so check it first:

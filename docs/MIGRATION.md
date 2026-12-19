@@ -167,11 +167,11 @@ shape, except:
 The compressed data is unchanged; the break is in the integrity fields and the seek
 table. Tools that parse archives directly need these changes:
 
-- **Header and block checksums are multiplicative** (`FORMAT.md` § 7.1). Block
+- **Header and block checksums are multiplicative** ([FORMAT.md, Header Checksums](FORMAT.md#header-checksums)). Block
   checksums cover the decoded bytes and are seeded with the block's position.
 - **The whole-archive hash is gone**, replaced by an optional 8-byte **archive digest**
-  in the footer (§ 7.3).
-- **The footer stores its sizes on the bytes they need** (§ 8). Read the lengths from
+  in the footer ([Archive Digest](FORMAT.md#archive-digest)).
+- **The footer stores its sizes on the bytes they need** ([File Footer](FORMAT.md#file-footer)). Read the lengths from
   its last byte, or call `zxc_get_frame_info()`. `ZXC_FILE_FOOTER_SIZE` is replaced by
   `ZXC_FILE_FOOTER_MIN_SIZE` / `ZXC_FILE_FOOTER_MAX_SIZE` (digest excluded).
 - **The seek table is rebuilt as groups** of one 64-bit anchor and 64 block sizes,
@@ -278,10 +278,10 @@ zxc-old -dc -D dict-v8.zxd old.zxc | zxc-new -z -D dict-v9.zxd -c > new.zxc
 ```
 
 **Convert byte for byte** to keep the content, the shared Huffman table and the
-`dict_id`. Edit the 16-byte header (`FORMAT.md` § 12.4):
+`dict_id`. Edit the 16-byte header ([FORMAT.md, Dictionary File Format](FORMAT.md#dictionary-file-format)):
 
 1. set the version byte at `0x04` to `02`;
-2. recompute the 2-byte header checksum of § 7.1 over the 16-byte header with
+2. recompute the 2-byte header checksum of [Header Checksums](FORMAT.md#header-checksums) over the 16-byte header with
    bytes `0x0E..0x0F` zeroed, and store it little-endian at `0x0E`.
 
 ## Verify the result

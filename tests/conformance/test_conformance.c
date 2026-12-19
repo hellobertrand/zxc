@@ -673,8 +673,8 @@ static int test_invalid_recipe(const char* invalid_dir, invalid_bases_t* bases, 
 
 /* ---------- per-version corpus ------------------------------------------- */
 
-/* Oldest format a decoder must still read: v9 is frozen as of 1.0 (FORMAT.md
- * Sec 10.3), so a version-N build decodes every corpus from v9 to vN. */
+/* Oldest format a decoder must still read: v9 is frozen as of 1.0 (FORMAT.md,
+ * Compatibility Rules), so a version-N build decodes every corpus from v9 to vN. */
 #define CONFORMANCE_OLDEST_VERSION 9U
 
 typedef struct {
