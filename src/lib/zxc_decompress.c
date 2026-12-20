@@ -1173,7 +1173,8 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_spl_impl(const zxc_cctx_t* RESTRIC
 
     // --- SAFE Loop: offset validation until d_bounds (4x unroll) ---
     if (safe) {
-        // SAFE variant: save per-batch state so overflow can rollback.
+        // SAFE variant: save per-batch state so an overflow can roll back and
+        // hand the batch over to the 1x loop.
         while (n_seq >= 4 && d_ptr < d_end_safe && l_ptr < l_stop_4x && d_ptr < d_bounds) {
             const uint8_t* const t_save = t_ptr;
             const uint8_t* const o_save = o_ptr;
@@ -1189,7 +1190,7 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_spl_impl(const zxc_cctx_t* RESTRIC
             e_ptr = e_save;
             d_ptr = d_save;
             l_ptr = l_save;
-            break;
+            goto spl_1x;
         }
     } else {
         while (n_seq >= 4 && d_ptr < d_end_safe && l_ptr < l_stop_4x && d_ptr < d_bounds) {
@@ -1198,6 +1199,8 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_spl_impl(const zxc_cctx_t* RESTRIC
     }
 
     // --- FAST Loop: After threshold, no offset validation needed (4x unroll) ---
+    // Entered only with d_ptr >= d_bounds: the SAFE loop exits on a condition
+    // this one shares, or on d_bounds, and a rollback skips past it.
     if (safe) {
         while (n_seq >= 4 && d_ptr < d_end_safe && l_ptr < l_stop_4x) {
             const uint8_t* const t_save = t_ptr;
@@ -1214,7 +1217,7 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_spl_impl(const zxc_cctx_t* RESTRIC
             e_ptr = e_save;
             d_ptr = d_save;
             l_ptr = l_save;
-            break;
+            goto spl_1x;
         }
     } else {
         while (n_seq >= 4 && d_ptr < d_end_safe && l_ptr < l_stop_4x) {
@@ -1222,6 +1225,7 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_spl_impl(const zxc_cctx_t* RESTRIC
         }
     }
 
+spl_1x:
     // Only corrupt input leaves l_ptr past l_end; the loops below rely on it.
     if (UNLIKELY(l_ptr > l_end)) return ZXC_ERROR_CORRUPT_DATA;
 
@@ -1405,8 +1409,8 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_pak_impl(const zxc_cctx_t* RESTRIC
 
     // --- SAFE loop: validate offsets until d_bounds (4x unroll) ---
     if (safe) {
-        // SAFE variant: save per-batch state so an OVERFLOW can rollback and
-        // hand over to the 1x loop / Safe Path. Wild writes already committed
+        // SAFE variant: save per-batch state so an overflow can roll back and
+        // hand the batch over to the 1x loop. Wild writes already committed
         // are deterministically overwritten when the 1x loop replays.
         while (n_seq >= 4 && d_ptr < d_end_fast && l_ptr < l_stop_4x && d_ptr < d_bounds) {
             const uint8_t* const t_save = seq_ptr;
@@ -1421,7 +1425,7 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_pak_impl(const zxc_cctx_t* RESTRIC
             extras_ptr = e_save;
             d_ptr = d_save;
             l_ptr = l_save;
-            break;
+            goto pak_1x;
         }
     } else {
         while (n_seq >= 4 && d_ptr < d_end_fast && l_ptr < l_stop_4x && d_ptr < d_bounds) {
@@ -1430,25 +1434,23 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_pak_impl(const zxc_cctx_t* RESTRIC
     }
 
     // --- FAST Loop: After threshold, check large margin to avoid individual bounds checks ---
+    // Entered only with d_ptr >= d_bounds, as in SPL.
     if (safe) {
-        // A rollback above can stop short of d_bounds: offsets still need checking.
-        if (d_ptr >= d_bounds) {
-            while (n_seq >= 4 && d_ptr < d_end_fast && l_ptr < l_stop_4x) {
-                const uint8_t* const t_save = seq_ptr;
-                const uint8_t* const e_save = extras_ptr;
-                uint8_t* const d_save = d_ptr;
-                const uint8_t* const l_save = l_ptr;
-                DECODE_PAK_BATCH_4X(DECODE_MATCH_FAST, goto rollback_fast_4x,
-                                    ZXC_PREFETCH_READ(l_ptr + ZXC_CACHE_LINE_SIZE));
-                continue;
+        while (n_seq >= 4 && d_ptr < d_end_fast && l_ptr < l_stop_4x) {
+            const uint8_t* const t_save = seq_ptr;
+            const uint8_t* const e_save = extras_ptr;
+            uint8_t* const d_save = d_ptr;
+            const uint8_t* const l_save = l_ptr;
+            DECODE_PAK_BATCH_4X(DECODE_MATCH_FAST, goto rollback_fast_4x,
+                                ZXC_PREFETCH_READ(l_ptr + ZXC_CACHE_LINE_SIZE));
+            continue;
 
-            rollback_fast_4x:
-                seq_ptr = t_save;
-                extras_ptr = e_save;
-                d_ptr = d_save;
-                l_ptr = l_save;
-                break;
-            }
+        rollback_fast_4x:
+            seq_ptr = t_save;
+            extras_ptr = e_save;
+            d_ptr = d_save;
+            l_ptr = l_save;
+            goto pak_1x;
         }
     } else {
         while (n_seq >= 4 && d_ptr < d_end_fast && l_ptr < l_stop_4x) {
@@ -1457,6 +1459,7 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_pak_impl(const zxc_cctx_t* RESTRIC
         }
     }
 
+pak_1x:
     // Only corrupt input leaves l_ptr past l_end; the loops below rely on it.
     if (UNLIKELY(l_ptr > l_end)) return ZXC_ERROR_CORRUPT_DATA;
 
