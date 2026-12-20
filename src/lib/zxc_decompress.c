@@ -1170,12 +1170,14 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_spl_impl(const zxc_cctx_t* RESTRIC
     const size_t off_span = SPL_OFF8 ? (1U << 8) : (1U << 16);
     const size_t span = (dict_size >= off_span) ? 0 : off_span - dict_size;
     const uint8_t* const d_bounds = (span >= dst_capacity) ? d_end : dst + span;
+    // The SAFE loop stops at whichever comes first.
+    const uint8_t* const d_safe_limit = d_bounds < d_end_safe ? d_bounds : d_end_safe;
 
     // --- SAFE Loop: offset validation until d_bounds (4x unroll) ---
     if (safe) {
         // SAFE variant: save per-batch state so an overflow can roll back and
         // hand the batch over to the 1x loop.
-        while (n_seq >= 4 && d_ptr < d_end_safe && l_ptr < l_stop_4x && d_ptr < d_bounds) {
+        while (n_seq >= 4 && d_ptr < d_safe_limit && l_ptr < l_stop_4x) {
             const uint8_t* const t_save = t_ptr;
             const uint8_t* const o_save = o_ptr;
             const uint8_t* const e_save = e_ptr;
@@ -1193,7 +1195,7 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_spl_impl(const zxc_cctx_t* RESTRIC
             goto spl_1x;
         }
     } else {
-        while (n_seq >= 4 && d_ptr < d_end_safe && l_ptr < l_stop_4x && d_ptr < d_bounds) {
+        while (n_seq >= 4 && d_ptr < d_safe_limit && l_ptr < l_stop_4x) {
             DECODE_SPL_BATCH_4X(DECODE_MATCH_SAFE, return ZXC_ERROR_OVERFLOW);
         }
     }
@@ -1406,13 +1408,14 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_pak_impl(const zxc_cctx_t* RESTRIC
     const size_t off_span = 1U << 16;
     const size_t span = (dict_size >= off_span) ? 0 : off_span - dict_size;
     const uint8_t* const d_bounds = (span >= dst_capacity) ? d_end : dst + span;
+    const uint8_t* const d_safe_limit = d_bounds < d_end_fast ? d_bounds : d_end_fast;
 
     // --- SAFE loop: validate offsets until d_bounds (4x unroll) ---
     if (safe) {
         // SAFE variant: save per-batch state so an overflow can roll back and
         // hand the batch over to the 1x loop. Wild writes already committed
         // are deterministically overwritten when the 1x loop replays.
-        while (n_seq >= 4 && d_ptr < d_end_fast && l_ptr < l_stop_4x && d_ptr < d_bounds) {
+        while (n_seq >= 4 && d_ptr < d_safe_limit && l_ptr < l_stop_4x) {
             const uint8_t* const t_save = seq_ptr;
             const uint8_t* const e_save = extras_ptr;
             uint8_t* const d_save = d_ptr;
@@ -1428,7 +1431,7 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_pak_impl(const zxc_cctx_t* RESTRIC
             goto pak_1x;
         }
     } else {
-        while (n_seq >= 4 && d_ptr < d_end_fast && l_ptr < l_stop_4x && d_ptr < d_bounds) {
+        while (n_seq >= 4 && d_ptr < d_safe_limit && l_ptr < l_stop_4x) {
             DECODE_PAK_BATCH_4X(DECODE_MATCH_SAFE, return ZXC_ERROR_OVERFLOW, (void)0);
         }
     }
