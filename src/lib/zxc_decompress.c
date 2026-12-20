@@ -1316,6 +1316,8 @@ spl_1x:
 
     // --- Trailing Literals ---
     // Copy remaining literals from source stream (literal exhaustion)
+    // Defence in depth: every copy above checked its room, so d_ptr <= d_end
+    // always holds here.
     if (UNLIKELY(d_ptr > d_end)) return ZXC_ERROR_OVERFLOW;
 
     const size_t remaining_literals = (size_t)(l_end - l_ptr);
@@ -1535,6 +1537,8 @@ pak_1x:
 
     // --- Trailing Literals ---
     // Copy remaining literals from source stream (literal exhaustion)
+    // Defence in depth: every copy above checked its room, so d_ptr <= d_end
+    // always holds here.
     if (UNLIKELY(d_ptr > d_end)) return ZXC_ERROR_OVERFLOW;
 
     const size_t remaining_literals = (size_t)(l_end - l_ptr);
