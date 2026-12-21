@@ -137,6 +137,21 @@ def test_estimate_cctx_memory():
     assert zxc.estimate_cctx_memory(4096, zxc.LEVEL_DEFAULT, -1) == 0
     assert zxc.estimate_cctx_memory(4096, zxc.LEVEL_DEFAULT, 1 << 16) == 0
     assert zxc.estimate_cctx_memory(4096, 8, 0) == 0
+    assert zxc.estimate_cctx_memory(1 << 100) == 0
+    assert zxc.estimate_cctx_memory(-(1 << 100)) == 0
+    assert zxc.estimate_cctx_memory(4096, 1 << 100) == 0
+    assert zxc.estimate_cctx_memory(4096, -(1 << 100)) == 0
+    assert zxc.estimate_cctx_memory(4096, dict_size=1 << 100) == 0
+    assert zxc.estimate_cctx_memory(4096, dict_size=-(1 << 100)) == 0
+
+    with pytest.raises(TypeError):
+        zxc.estimate_cctx_memory("4096")
+    with pytest.raises(TypeError):
+        zxc.estimate_cctx_memory(4096, 3.5)
+    with pytest.raises(TypeError):
+        zxc.estimate_cctx_memory(4096, dict_size="0")
+    with pytest.raises(TypeError):
+        zxc.estimate_cctx_memory(1 << 100, "bad")
 
     # Non-zero src_size below 512 KiB is raised to the default block size.
     small = zxc.estimate_cctx_memory(4096, zxc.LEVEL_DEFAULT, 0)

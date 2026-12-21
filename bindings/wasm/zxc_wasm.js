@@ -728,10 +728,12 @@ export default async function createZXC(moduleOverrides, factory) {
       typeof srcSize !== "number" ||
       typeof level !== "number" ||
       typeof dictSize !== "number" ||
-      !Number.isFinite(srcSize) ||
+      !Number.isInteger(srcSize) ||
       !Number.isInteger(level) ||
-      !Number.isFinite(dictSize) ||
+      !Number.isInteger(dictSize) ||
       srcSize <= 0 ||
+      level < _min_level() ||
+      level > _max_level() ||
       dictSize < 0 ||
       srcSize > 0xffffffff ||
       dictSize > 0xffffffff

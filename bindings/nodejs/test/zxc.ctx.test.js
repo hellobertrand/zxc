@@ -306,11 +306,23 @@ describe("Cctx / Dctx", () => {
     expect(zxc.estimateCctxMemory(4096, zxc.LEVEL_DEFAULT, -1)).toBe(0);
     expect(zxc.estimateCctxMemory(4096, zxc.LEVEL_DEFAULT, 1 << 16)).toBe(0);
     expect(zxc.estimateCctxMemory(4096, 8, 0)).toBe(0);
+    expect(zxc.estimateCctxMemory(4096, 2 ** 32 + 3, 0)).toBe(0);
+    expect(zxc.estimateCctxMemory(4096, -(2 ** 32) + 3, 0)).toBe(0);
+    expect(zxc.estimateCctxMemory(0.5, zxc.LEVEL_DEFAULT, 0)).toBe(0);
+    expect(zxc.estimateCctxMemory(4096, zxc.LEVEL_DEFAULT, -0.5)).toBe(0);
+    expect(zxc.estimateCctxMemory(4096, zxc.LEVEL_DEFAULT, 0.5)).toBe(0);
+    expect(zxc.estimateCctxMemory(2 ** 32 + 4096, zxc.LEVEL_DEFAULT, 0)).toBe(
+      0,
+    );
+    expect(
+      zxc.estimateCctxMemory(4096, zxc.LEVEL_DEFAULT, 2 ** 32 + 1024),
+    ).toBe(0);
 
     const small = zxc.estimateCctxMemory(4096, zxc.LEVEL_DEFAULT, 0);
     const floor = zxc.estimateCctxMemory(512 * 1024, zxc.LEVEL_DEFAULT, 0);
     expect(small).toBeGreaterThan(0);
     expect(small).toBe(floor);
+    expect(zxc.estimateCctxMemory(4096)).toBe(small);
 
     const withDict = zxc.estimateCctxMemory(4096, zxc.LEVEL_DEFAULT, 16384);
     expect(withDict).toBeGreaterThan(small + 16384);

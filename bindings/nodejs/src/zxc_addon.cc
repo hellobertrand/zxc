@@ -172,34 +172,60 @@ static Napi::Value EstimateCctxMemory(const Napi::CallbackInfo& info) {
         return env.Undefined();
     }
 
-    const int64_t src_size = info[0].As<Napi::Number>().Int64Value();
+    constexpr double kMaxExactSize = sizeof(size_t) >= 8
+                                         ? 9007199254740991.0
+                                         : static_cast<double>(std::numeric_limits<size_t>::max());
+
+    bool valid = true;
+    size_t src_size = 0;
+    const double src_d = info[0].As<Napi::Number>().DoubleValue();
+    if (std::isfinite(src_d) && std::trunc(src_d) == src_d && src_d >= 1.0 &&
+        src_d <= kMaxExactSize) {
+        src_size = static_cast<size_t>(src_d);
+    } else {
+        valid = false;
+    }
+
     int level = ZXC_LEVEL_DEFAULT;
     if (info.Length() >= 2 && !info[1].IsUndefined()) {
         if (!info[1].IsNumber()) {
             Napi::TypeError::New(env, "Expected a number (level)").ThrowAsJavaScriptException();
             return env.Undefined();
         }
-        level = info[1].As<Napi::Number>().Int32Value();
+        const double level_d = info[1].As<Napi::Number>().DoubleValue();
+        if (std::trunc(level_d) == level_d && level_d >= zxc_min_level() &&
+            level_d <= zxc_max_level()) {
+            level = static_cast<int>(level_d);
+        } else {
+            valid = false;
+        }
     }
-    int64_t dict_size = 0;
+
+    size_t dict_size = 0;
     if (info.Length() >= 3 && !info[2].IsUndefined()) {
         if (!info[2].IsNumber()) {
             Napi::TypeError::New(env, "Expected a number (dictSize)").ThrowAsJavaScriptException();
             return env.Undefined();
         }
-        dict_size = info[2].As<Napi::Number>().Int64Value();
+        const double dict_d = info[2].As<Napi::Number>().DoubleValue();
+        if (std::isfinite(dict_d) && std::trunc(dict_d) == dict_d && dict_d >= 0.0 &&
+            dict_d <= kMaxExactSize) {
+            dict_size = static_cast<size_t>(dict_d);
+        } else {
+            valid = false;
+        }
     }
 
-    if (src_size <= 0 || dict_size < 0) {
+    if (!valid) {
         return Napi::Number::New(env, 0);
     }
 
-    size_t sz = static_cast<size_t>(src_size);
+    size_t sz = src_size;
     if (sz < ZXC_BLOCK_SIZE_DEFAULT) {
         sz = ZXC_BLOCK_SIZE_DEFAULT;
     }
 
-    const size_t est = zxc_estimate_cctx_memory(sz, level, static_cast<size_t>(dict_size));
+    const size_t est = zxc_estimate_cctx_memory(sz, level, dict_size);
     return Napi::Number::New(env, static_cast<double>(est));
 }
 

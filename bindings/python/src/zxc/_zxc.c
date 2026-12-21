@@ -1441,25 +1441,93 @@ static PyObject* pyzxc_dctx_decompress(PyObject* self, PyObject* args) {
 
 static PyObject* pyzxc_estimate_cctx_memory(PyObject* self, PyObject* args, PyObject* kwargs) {
     (void)self;
-    Py_ssize_t src_size = 0;
-    int level = ZXC_LEVEL_DEFAULT;
-    Py_ssize_t dict_size = 0;
+    PyObject* src_obj = NULL;
+    PyObject* level_obj = NULL;
+    PyObject* dict_obj = NULL;
 
     static char* kwlist[] = {"src_size", "level", "dict_size", NULL};
-    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "n|in", kwlist, &src_size, &level, &dict_size)) {
+    if (!PyArg_ParseTupleAndKeywords(args, kwargs, "O|OO", kwlist, &src_obj, &level_obj,
+                                     &dict_obj)) {
         return NULL;
     }
 
-    if (src_size <= 0 || dict_size < 0) {
+    PyObject* src_idx = PyNumber_Index(src_obj);
+    if (!src_idx) return NULL;
+    PyObject* level_idx = NULL;
+    if (level_obj) {
+        level_idx = PyNumber_Index(level_obj);
+        if (!level_idx) {
+            Py_DECREF(src_idx);
+            return NULL;
+        }
+    }
+    PyObject* dict_idx = NULL;
+    if (dict_obj) {
+        dict_idx = PyNumber_Index(dict_obj);
+        if (!dict_idx) {
+            Py_DECREF(src_idx);
+            Py_XDECREF(level_idx);
+            return NULL;
+        }
+    }
+
+    int out_of_range = 0;
+
+    size_t src_size = PyLong_AsSize_t(src_idx);
+    Py_DECREF(src_idx);
+    if (src_size == (size_t)-1 && PyErr_Occurred()) {
+        if (PyErr_ExceptionMatches(PyExc_OverflowError)) {
+            PyErr_Clear();
+            out_of_range = 1;
+        } else {
+            Py_XDECREF(level_idx);
+            Py_XDECREF(dict_idx);
+            return NULL;
+        }
+    } else if (src_size == 0) {
+        out_of_range = 1;
+    }
+
+    int level = ZXC_LEVEL_DEFAULT;
+    if (level_idx) {
+        int overflow = 0;
+        long lv = PyLong_AsLongAndOverflow(level_idx, &overflow);
+        Py_DECREF(level_idx);
+        if (lv == -1 && PyErr_Occurred()) {
+            Py_XDECREF(dict_idx);
+            return NULL;
+        }
+        if (overflow != 0 || lv < zxc_min_level() || lv > zxc_max_level()) {
+            out_of_range = 1;
+        } else {
+            level = (int)lv;
+        }
+    }
+
+    size_t dict_size = 0;
+    if (dict_idx) {
+        dict_size = PyLong_AsSize_t(dict_idx);
+        Py_DECREF(dict_idx);
+        if (dict_size == (size_t)-1 && PyErr_Occurred()) {
+            if (PyErr_ExceptionMatches(PyExc_OverflowError)) {
+                PyErr_Clear();
+                out_of_range = 1;
+            } else {
+                return NULL;
+            }
+        }
+    }
+
+    if (out_of_range) {
         return PyLong_FromSize_t(0);
     }
 
-    size_t sz = (size_t)src_size;
+    size_t sz = src_size;
     if (sz < ZXC_BLOCK_SIZE_DEFAULT) {
         sz = ZXC_BLOCK_SIZE_DEFAULT;
     }
 
-    return PyLong_FromSize_t(zxc_estimate_cctx_memory(sz, level, (size_t)dict_size));
+    return PyLong_FromSize_t(zxc_estimate_cctx_memory(sz, level, dict_size));
 }
 
 static PyObject* pyzxc_cctx_free(PyObject* self, PyObject* capsule) {

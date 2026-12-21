@@ -2165,9 +2165,33 @@ async function main() {
       zxc.estimateCctxMemory(4096, 8, 0) === 0,
       "estimateCctxMemory invalid level returns 0",
     );
+    assert(
+      zxc.estimateCctxMemory(4096, 2 ** 32 + 3, 0) === 0,
+      "estimateCctxMemory wrapped positive level returns 0",
+    );
+    assert(
+      zxc.estimateCctxMemory(4096, -(2 ** 32) + 3, 0) === 0,
+      "estimateCctxMemory wrapped negative level returns 0",
+    );
+    assert(
+      zxc.estimateCctxMemory(0.5, 3, 0) === 0,
+      "estimateCctxMemory fractional srcSize returns 0",
+    );
+    assert(
+      zxc.estimateCctxMemory(4096, 3, -0.5) === 0,
+      "estimateCctxMemory negative fractional dictSize returns 0",
+    );
+    assert(
+      zxc.estimateCctxMemory(4096, 3, 0.5) === 0,
+      "estimateCctxMemory fractional dictSize returns 0",
+    );
     const smallEst = zxc.estimateCctxMemory(4096, 3, 0);
     const floorEst = zxc.estimateCctxMemory(512 * 1024, 3, 0);
     assert(smallEst > 0, "estimateCctxMemory(4096) > 0");
+    assert(
+      zxc.estimateCctxMemory(4096) === smallEst,
+      "estimateCctxMemory preserves default level",
+    );
     assert(
       smallEst === floorEst,
       "estimateCctxMemory raises non-zero srcSize to 512 KiB floor",
