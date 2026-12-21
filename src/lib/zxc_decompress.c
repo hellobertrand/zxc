@@ -941,6 +941,43 @@ static ZXC_ALWAYS_INLINE const uint8_t* zxc_raw_lit_stop(const uint8_t* l_ptr, c
 }
 
 /**
+ * @brief First output position a 4x batch may not start from.
+ *
+ * A batch checks its room once, for four sequences without a varint plus the
+ * wild-copy overshoot.
+ *
+ * @param[in] dst          Start of the output.
+ * @param[in] dst_capacity Capacity of the output.
+ * @param[in] margin       Room a batch needs.
+ * @return @p margin bytes before the end, or @p dst when no batch fits.
+ */
+static ZXC_ALWAYS_INLINE const uint8_t* zxc_out_stop_4x(const uint8_t* dst,
+                                                        const size_t dst_capacity,
+                                                        const size_t margin) {
+    return (dst_capacity > margin) ? dst + dst_capacity - margin : dst;
+}
+
+/**
+ * @brief Output position from which no offset needs checking.
+ *
+ * Past @p off_span bytes of output no encodable offset reaches below the
+ * floor. A dictionary counts as already written, so a large one yields @p dst
+ * and the SAFE loop is skipped.
+ *
+ * @param[in] dst       Start of the output.
+ * @param[in] d_end     End of the output.
+ * @param[in] dict_size Dictionary bytes in front of @p dst.
+ * @param[in] off_span  Widest offset the block can encode.
+ * @return The handover position, at most @p d_end.
+ */
+static ZXC_ALWAYS_INLINE const uint8_t* zxc_offset_bound(const uint8_t* dst, const uint8_t* d_end,
+                                                         const size_t dict_size,
+                                                         const size_t off_span) {
+    const size_t span = (dict_size >= off_span) ? 0 : off_span - dict_size;
+    return (span >= (size_t)(d_end - dst)) ? d_end : dst + span;
+}
+
+/**
  * @brief Unified SPL (split streams) block decoder body, shared by the fast,
  *        safe, dictionary and entropy-token variants.
  *
@@ -1148,9 +1185,9 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_spl_impl(const zxc_cctx_t* RESTRIC
     const uint8_t* const d_end = dst + dst_capacity;
     // Lowest address a match may reach: the dictionary prefix if any, else dst.
     const uint8_t* const d_floor = dst - dict_size;
-    // 4x loop margin: four sequences without a varint, the wild-copy overshoot, 4 of safety.
-    const size_t d_margin_4x = 4 * ZXC_SPL_MAX_INLINE_OUT_PER_SEQ + ZXC_PAD_SIZE + 4;
-    const uint8_t* const d_end_safe = (dst_capacity > d_margin_4x) ? d_end - d_margin_4x : dst;
+    // Four sequences without a varint, the wild-copy overshoot, 4 of safety.
+    const uint8_t* const d_stop_4x =
+        zxc_out_stop_4x(dst, dst_capacity, 4 * ZXC_SPL_MAX_INLINE_OUT_PER_SEQ + ZXC_PAD_SIZE + 4);
 
     // Literal bound of the 4x loops: without a varint a batch takes 4 * 14 = 56
     // bytes unchecked. RAW literals have the rest of the payload behind them, so
@@ -1163,15 +1200,12 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_spl_impl(const zxc_cctx_t* RESTRIC
 
     uint32_t n_seq = gh.n_sequences;
 
-    // Offsets only need checking until the output is wider than the widest offset
-    // the format can encode (256 for 1-byte offsets, 65536 for 2-byte); past that
-    // none can reach below d_floor. A dictionary counts as already written, so a
-    // large one puts d_bounds at dst and skips the SAFE loop.
-    const size_t off_span = SPL_OFF8 ? (1U << 8) : (1U << 16);
-    const size_t span = (dict_size >= off_span) ? 0 : off_span - dict_size;
-    const uint8_t* const d_bounds = (span >= dst_capacity) ? d_end : dst + span;
+    // Offsets need checking up to d_bounds: 256 bytes of output for 1-byte
+    // offsets, 65536 for 2-byte.
+    const uint8_t* const d_bounds =
+        zxc_offset_bound(dst, d_end, dict_size, SPL_OFF8 ? (1U << 8) : (1U << 16));
     // The SAFE loop stops at whichever comes first.
-    const uint8_t* const d_safe_limit = d_bounds < d_end_safe ? d_bounds : d_end_safe;
+    const uint8_t* const d_safe_limit = d_bounds < d_stop_4x ? d_bounds : d_stop_4x;
 
     // --- SAFE Loop: offset validation until d_bounds (4x unroll) ---
     if (safe) {
@@ -1202,7 +1236,7 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_spl_impl(const zxc_cctx_t* RESTRIC
     // Entered only with d_ptr >= d_bounds: the SAFE loop exits on a condition
     // this one shares, or on d_bounds, and a rollback skips past it.
     if (safe) {
-        while (n_seq >= 4 && d_ptr < d_end_safe && l_ptr < l_stop_4x) {
+        while (n_seq >= 4 && d_ptr < d_stop_4x && l_ptr < l_stop_4x) {
             const uint8_t* const e_save = e_ptr;
             uint8_t* const d_save = d_ptr;
             const uint8_t* const l_save = l_ptr;
@@ -1218,7 +1252,7 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_spl_impl(const zxc_cctx_t* RESTRIC
             goto spl_1x;
         }
     } else {
-        while (n_seq >= 4 && d_ptr < d_end_safe && l_ptr < l_stop_4x) {
+        while (n_seq >= 4 && d_ptr < d_stop_4x && l_ptr < l_stop_4x) {
             DECODE_SPL_BATCH_4X(DECODE_MATCH_FAST, return ZXC_ERROR_OVERFLOW);
         }
     }
@@ -1388,11 +1422,10 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_pak_impl(const zxc_cctx_t* RESTRIC
     const uint8_t* const d_end = dst + dst_capacity;
     // Lowest address a match may reach: the dictionary prefix if any, else dst.
     const uint8_t* const d_floor = dst - dict_size;
-    // 4x loop margin: four sequences of inline output (ll <= 254, ml <= 254 + 5,
-    // longer ones escape and check themselves) plus the wild-copy overshoot:
+    // Four sequences of inline output (ll <= 254, ml <= 254 + 5, longer ones
+    // escape and check themselves) plus the wild-copy overshoot:
     // 4 x 513 + 32 = 2084, all of ZXC_DECOMPRESS_TAIL_PAD.
-    const uint8_t* const d_end_fast =
-        (dst_capacity > ZXC_DECOMPRESS_TAIL_PAD) ? d_end - ZXC_DECOMPRESS_TAIL_PAD : dst;
+    const uint8_t* const d_stop_4x = zxc_out_stop_4x(dst, dst_capacity, ZXC_DECOMPRESS_TAIL_PAD);
 
     // Literal bound of the 4x loops: without a varint a batch takes 4 * 254 = 1016
     // bytes unchecked, see the SPL twin.
@@ -1403,10 +1436,8 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_pak_impl(const zxc_cctx_t* RESTRIC
 
     // Same handover as SPL, but the PAK offset is inline in the sequence word and
     // always 16 bits -- enc_off is not a width here, so the span is fixed.
-    const size_t off_span = 1U << 16;
-    const size_t span = (dict_size >= off_span) ? 0 : off_span - dict_size;
-    const uint8_t* const d_bounds = (span >= dst_capacity) ? d_end : dst + span;
-    const uint8_t* const d_safe_limit = d_bounds < d_end_fast ? d_bounds : d_end_fast;
+    const uint8_t* const d_bounds = zxc_offset_bound(dst, d_end, dict_size, 1U << 16);
+    const uint8_t* const d_safe_limit = d_bounds < d_stop_4x ? d_bounds : d_stop_4x;
 
     // --- SAFE loop: validate offsets until d_bounds (4x unroll) ---
     if (safe) {
@@ -1436,7 +1467,7 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_pak_impl(const zxc_cctx_t* RESTRIC
     // --- FAST Loop: After threshold, check large margin to avoid individual bounds checks ---
     // Entered only with d_ptr >= d_bounds, as in SPL.
     if (safe) {
-        while (n_seq >= 4 && d_ptr < d_end_fast && l_ptr < l_stop_4x) {
+        while (n_seq >= 4 && d_ptr < d_stop_4x && l_ptr < l_stop_4x) {
             const uint8_t* const e_save = extras_ptr;
             uint8_t* const d_save = d_ptr;
             const uint8_t* const l_save = l_ptr;
@@ -1452,7 +1483,7 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_pak_impl(const zxc_cctx_t* RESTRIC
             goto pak_1x;
         }
     } else {
-        while (n_seq >= 4 && d_ptr < d_end_fast && l_ptr < l_stop_4x) {
+        while (n_seq >= 4 && d_ptr < d_stop_4x && l_ptr < l_stop_4x) {
             DECODE_PAK_BATCH_4X(DECODE_MATCH_FAST, return ZXC_ERROR_OVERFLOW,
                                 ZXC_PREFETCH_READ(l_ptr + ZXC_CACHE_LINE_SIZE));
         }
