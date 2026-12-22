@@ -12,7 +12,7 @@
  * The definitions live in zxc_pivco_tables.c, compiled ONCE outside the
  * per-architecture function-multiversioning variants: the tables are pure
  * data, so duplicating them per variant would only bloat the binary
- * (22 KB x number of variants).
+ * (20 KiB x number of variants).
  *
  * For a control byte b (bits LSB-first; bit==0 -> next element of L, bit==1 ->
  * next of R), over a 32-lane view {L[0..15], R[0..15]} (L lanes 0..15,
