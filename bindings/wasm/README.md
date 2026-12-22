@@ -64,6 +64,8 @@ Initialise the WASM module. Returns a frozen API object.
 |--------|------|---------|-------------|
 | `level` | `number` | `3` | Compression level (1–7) |
 | `checksum` | `boolean` | `false` | Write integrity checksums |
+| `favorDecodeSpeed` | `number` | `0` | Block growth budget in % (1–100) for faster decode at levels 3–7 |
+| `favorEncodeSpeed` | `boolean` | `false` | Favor encode speed at levels 3–7 (exclusive with `favorDecodeSpeed`) |
 
 ### `zxc.decompress(data, opts?) -> Uint8Array`
 
@@ -80,6 +82,12 @@ decode fails. Set it on untrusted input.
 
 Maximum compressed output size for a given input size.
 
+### `zxc.estimateCctxMemory(srcSize, level?, dictSize?) -> number`
+
+Estimates peak memory of a compression context compressing blocks of up to
+`srcSize` bytes at `level` (default `3`) with a dictionary of `dictSize` bytes
+(default `0`). Returns `0` on invalid arguments.
+
 ### `zxc.getDecompressedSize(data) -> number`
 
 Read the original size from a compressed buffer without decompressing.
@@ -94,8 +102,10 @@ invalid frame.
 ### `zxc.createCompressContext(opts?) -> CompressContext`
 
 Create a reusable compression context (avoids per-call allocation). `opts`
-takes the same `level`, `checksum`, `seekable`, `dict` and `dictHuf` as
-`compress`, and applies them to every `compress()` call.
+takes the same `level`, `checksum`, `seekable`, `dict`, `dictHuf`,
+`favorDecodeSpeed` and `favorEncodeSpeed` as `compress`, and applies them to
+every `compress()` call (`createCStream` and `createCompressTransformStream`
+also accept `favorDecodeSpeed` and `favorEncodeSpeed`).
 
 ```js
 const ctx = zxc.createCompressContext({ level: 3, dict });
@@ -125,6 +135,8 @@ ctx.free();
 | `minLevel` | `number` | Minimum compression level (`1`) |
 | `maxLevel` | `number` | Maximum compression level (`5`) |
 | `defaultLevel` | `number` | Default compression level (`3`) |
+| `favorDecodeSpeedDefault` | `number` | Default `favorDecodeSpeed` budget in percent (`25`) |
+| `favorDecodeSpeedMax` | `number` | Maximum `favorDecodeSpeed` budget in percent (`100`) |
 
 ## Building from Source
 

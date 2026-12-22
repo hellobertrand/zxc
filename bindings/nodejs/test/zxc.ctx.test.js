@@ -186,4 +186,145 @@ describe("Cctx / Dctx", () => {
     dctx.close();
     expect(() => dctx.decompress(archive)).toThrow();
   });
+
+  test("favorDecodeSpeed and favorEncodeSpeed options", () => {
+    const payload = Buffer.from(
+      "repetitive payload for speed bias testing 1234567890 ".repeat(320),
+    );
+
+    const c1 = zxc.compress(payload, {
+      level: zxc.LEVEL_DEFAULT,
+      favorDecodeSpeed: zxc.FAVOR_DECODE_SPEED_DEFAULT,
+    });
+    expect(zxc.decompress(c1).equals(payload)).toBe(true);
+
+    const c2 = zxc.compress(payload, {
+      level: zxc.LEVEL_DEFAULT,
+      favorEncodeSpeed: true,
+    });
+    expect(zxc.decompress(c2).equals(payload)).toBe(true);
+
+    // Mutually exclusive and out-of-range values fail with ERROR_BAD_PARAM.
+    const code = (fn) => {
+      try {
+        fn();
+      } catch (e) {
+        return e.code;
+      }
+      return undefined;
+    };
+    expect(
+      code(() =>
+        zxc.compress(payload, { favorDecodeSpeed: 25, favorEncodeSpeed: true }),
+      ),
+    ).toBe(zxc.ERROR_BAD_PARAM);
+    expect(
+      code(() =>
+        zxc.compress(payload, {
+          favorDecodeSpeed: zxc.FAVOR_DECODE_SPEED_MAX + 1,
+        }),
+      ),
+    ).toBe(zxc.ERROR_BAD_PARAM);
+
+    const cctx = new zxc.Cctx({
+      level: zxc.LEVEL_DEFAULT,
+      favorDecodeSpeed: 25,
+    });
+    expect(zxc.decompress(cctx.compress(payload)).equals(payload)).toBe(true);
+    cctx.close();
+
+    expect(
+      code(
+        () =>
+          new zxc.Cctx({
+            level: zxc.LEVEL_DEFAULT,
+            favorDecodeSpeed: 25,
+            favorEncodeSpeed: true,
+          }),
+      ),
+    ).toBe(zxc.ERROR_BAD_PARAM);
+
+    const cs = new zxc.CStream({
+      level: zxc.LEVEL_DEFAULT,
+      favorEncodeSpeed: true,
+    });
+    const streamed = Buffer.concat([cs.compress(payload), cs.end()]);
+    cs.close();
+    expect(zxc.decompress(streamed).equals(payload)).toBe(true);
+
+    expect(
+      code(
+        () =>
+          new zxc.CStream({
+            level: zxc.LEVEL_DEFAULT,
+            favorDecodeSpeed: 25,
+            favorEncodeSpeed: true,
+          }),
+      ),
+    ).toBe(zxc.ERROR_BAD_PARAM);
+
+    // createCompressStream forwards both speed options and validates them natively.
+    expect(
+      code(() =>
+        zxc.createCompressStream({
+          level: zxc.LEVEL_DEFAULT,
+          favorDecodeSpeed: 25,
+          favorEncodeSpeed: true,
+        }),
+      ),
+    ).toBe(zxc.ERROR_BAD_PARAM);
+    expect(
+      code(() =>
+        zxc.createCompressStream({
+          level: zxc.LEVEL_DEFAULT,
+          favorDecodeSpeed: zxc.FAVOR_DECODE_SPEED_MAX + 1,
+        }),
+      ),
+    ).toBe(zxc.ERROR_BAD_PARAM);
+
+    for (const opts of [
+      { level: zxc.LEVEL_DEFAULT, favorDecodeSpeed: 25 },
+      { level: zxc.LEVEL_DEFAULT, favorEncodeSpeed: true },
+      {
+        level: zxc.LEVEL_DEFAULT,
+        favorDecodeSpeed: 0,
+        favorEncodeSpeed: false,
+      },
+    ]) {
+      const ts = zxc.createCompressStream(opts);
+      const chunks = [];
+      ts.on("data", (c) => chunks.push(c));
+      ts.end(payload);
+      const out = Buffer.concat(chunks);
+      expect(zxc.decompress(out).equals(payload)).toBe(true);
+    }
+  });
+
+  test("estimateCctxMemory", () => {
+    expect(zxc.estimateCctxMemory(0, zxc.LEVEL_DEFAULT, 0)).toBe(0);
+    expect(zxc.estimateCctxMemory(-1, zxc.LEVEL_DEFAULT, 0)).toBe(0);
+    expect(zxc.estimateCctxMemory(4096, zxc.LEVEL_DEFAULT, -1)).toBe(0);
+    expect(zxc.estimateCctxMemory(4096, zxc.LEVEL_DEFAULT, 1 << 16)).toBe(0);
+    expect(zxc.estimateCctxMemory(4096, 8, 0)).toBe(0);
+    expect(zxc.estimateCctxMemory(4096, 2 ** 32 + 3, 0)).toBe(0);
+    expect(zxc.estimateCctxMemory(4096, -(2 ** 32) + 3, 0)).toBe(0);
+    expect(zxc.estimateCctxMemory(0.5, zxc.LEVEL_DEFAULT, 0)).toBe(0);
+    expect(zxc.estimateCctxMemory(4096, zxc.LEVEL_DEFAULT, -0.5)).toBe(0);
+    expect(zxc.estimateCctxMemory(4096, zxc.LEVEL_DEFAULT, 0.5)).toBe(0);
+    expect(zxc.estimateCctxMemory(2 ** 32 + 4096, zxc.LEVEL_DEFAULT, 0)).toBe(
+      0,
+    );
+    expect(
+      zxc.estimateCctxMemory(4096, zxc.LEVEL_DEFAULT, 2 ** 32 + 1024),
+    ).toBe(0);
+
+    const small = zxc.estimateCctxMemory(4096, zxc.LEVEL_DEFAULT, 0);
+    const floor = zxc.estimateCctxMemory(512 * 1024, zxc.LEVEL_DEFAULT, 0);
+    expect(small).toBeGreaterThan(0);
+    expect(small).toBe(floor);
+    expect(zxc.estimateCctxMemory(4096)).toBe(small);
+
+    const withDict = zxc.estimateCctxMemory(4096, zxc.LEVEL_DEFAULT, 16384);
+    expect(withDict).toBeGreaterThan(small + 16384);
+  });
 });

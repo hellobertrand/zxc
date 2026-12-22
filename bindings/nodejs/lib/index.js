@@ -18,6 +18,8 @@ const LEVEL_BALANCED = native.LEVEL_BALANCED;
 const LEVEL_COMPACT = native.LEVEL_COMPACT;
 const LEVEL_DENSITY = native.LEVEL_DENSITY;
 const LEVEL_ULTRA = native.LEVEL_ULTRA;
+const FAVOR_DECODE_SPEED_DEFAULT = native.FAVOR_DECODE_SPEED_DEFAULT;
+const FAVOR_DECODE_SPEED_MAX = native.FAVOR_DECODE_SPEED_MAX;
 
 // Re-export error constants
 const ERROR_MEMORY = native.ERROR_MEMORY;
@@ -99,6 +101,36 @@ function compressBound(inputSize) {
     throw new TypeError("inputSize must be a non-negative number");
   }
   return native.compressBound(inputSize);
+}
+
+/**
+ * Estimates peak memory of a {@link Cctx} compressing blocks of up to
+ * `srcSize` bytes at `level`, with a dictionary of `dictSize` bytes (0 for none).
+ *
+ * Non-zero `srcSize` is raised to the 512 KiB default block size carved by
+ * `Cctx`. Returns 0 if `srcSize` is not positive or too large, `level` is
+ * outside 1..7, or `dictSize` is negative or too large.
+ *
+ * @param {number} srcSize - Maximum block size in bytes.
+ * @param {number} [level=LEVEL_DEFAULT] - Compression level (1-7).
+ * @param {number} [dictSize=0] - Dictionary size in bytes (0 for none).
+ * @returns {number} Estimated peak memory in bytes, or 0 on invalid arguments.
+ */
+function estimateCctxMemory(
+  srcSize,
+  level = native.LEVEL_DEFAULT,
+  dictSize = 0,
+) {
+  if (typeof srcSize !== "number" || !Number.isFinite(srcSize)) {
+    throw new TypeError("srcSize must be a finite number");
+  }
+  if (typeof level !== "number" || !Number.isInteger(level)) {
+    throw new TypeError("level must be an integer");
+  }
+  if (typeof dictSize !== "number" || !Number.isFinite(dictSize)) {
+    throw new TypeError("dictSize must be a finite number");
+  }
+  return native.estimateCctxMemory(srcSize, level, dictSize);
 }
 
 /**
@@ -355,9 +387,20 @@ function compress(data, options = {}) {
   const level = options.level ?? LEVEL_DEFAULT;
   const checksum = options.checksum ?? false;
   const seekable = options.seekable ?? false;
+  const favorDecodeSpeed = options.favorDecodeSpeed;
+  const favorEncodeSpeed = options.favorEncodeSpeed;
   const { dict, dictHuf } = _splitDictOption(options);
 
-  return native.compress(data, level, checksum, seekable, dict, dictHuf);
+  return native.compress(
+    data,
+    level,
+    checksum,
+    seekable,
+    dict,
+    dictHuf,
+    favorDecodeSpeed,
+    favorEncodeSpeed,
+  );
 }
 
 /**
@@ -490,9 +533,10 @@ class Dctx extends native.Dctx {
  *
  * The Node.js counterpart of the C `zxc_cstream`. Use it when you cannot
  * block on a `FILE*` (event loops, web frameworks, network protocols).
- * Options: `level`, `checksum`, `blockSize`; an invalid `level` or
- * `blockSize` throws with `code === ERROR_BAD_LEVEL` /
- * `ERROR_BAD_BLOCK_SIZE`.
+ * Options: `level`, `checksum`, `blockSize`, `favorDecodeSpeed`,
+ * `favorEncodeSpeed`; an invalid `level`, `blockSize`, or speed-bias option
+ * throws with `code === ERROR_BAD_LEVEL` / `ERROR_BAD_BLOCK_SIZE` /
+ * `ERROR_BAD_PARAM`.
  *
  * @example
  *   const cs = new zxc.CStream({ level: zxc.LEVEL_DEFAULT, checksum: true });
@@ -613,12 +657,21 @@ function detectZxc(buf) {
  */
 class CompressStream extends Transform {
   constructor(options = {}) {
-    const { level, checksum, blockSize, ...transformOpts } = options;
+    const {
+      level,
+      checksum,
+      blockSize,
+      favorDecodeSpeed,
+      favorEncodeSpeed,
+      ...transformOpts
+    } = options;
     super(transformOpts);
     this._cs = new CStream({
       ...(level === undefined ? {} : { level }),
       ...(checksum === undefined ? {} : { checksum }),
       ...(blockSize === undefined ? {} : { blockSize }),
+      ...(favorDecodeSpeed === undefined ? {} : { favorDecodeSpeed }),
+      ...(favorEncodeSpeed === undefined ? {} : { favorEncodeSpeed }),
     });
   }
 
@@ -737,6 +790,7 @@ module.exports = {
   compress,
   decompress,
   compressBound,
+  estimateCctxMemory,
   getDecompressedSize,
   getFrameInfo,
 
@@ -786,6 +840,8 @@ module.exports = {
   LEVEL_COMPACT,
   LEVEL_DENSITY,
   LEVEL_ULTRA,
+  FAVOR_DECODE_SPEED_DEFAULT,
+  FAVOR_DECODE_SPEED_MAX,
 
   // Error handling
   errorName,

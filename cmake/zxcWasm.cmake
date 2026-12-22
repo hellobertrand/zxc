@@ -11,6 +11,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
         "_zxc_compress"
         "_zxc_decompress"
         "_zxc_compress_bound"
+        "_zxc_estimate_cctx_memory"
         "_zxc_get_decompressed_size"
         "_zxc_decompress_inplace"
         "_zxc_decompress_inplace_bound"

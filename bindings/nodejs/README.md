@@ -52,8 +52,10 @@ Compress a Buffer.
 | `data`             | `Buffer`  | -               | Input data                                   |
 | `options.level`    | `number`  | `LEVEL_DEFAULT` | Compression level (1–7); out of range throws |
 | `options.checksum` | `boolean` | `false`         | Write checksums                              |
-| `options.seekable` | `boolean` | `false`         | Append a seek table (see `Seekable`)         |
-| `options.dict`     | `Buffer`  | -               | Pre-trained dictionary (or a `Dictionary`)   |
+| `options.seekable`         | `boolean` | `false`         | Append a seek table (see `Seekable`)                                  |
+| `options.dict`             | `Buffer`  | -               | Pre-trained dictionary (or a `Dictionary`)                            |
+| `options.favorDecodeSpeed` | `number`  | `0`             | Block growth budget in % (1–100) for faster decode at levels 3–7      |
+| `options.favorEncodeSpeed` | `boolean` | `false`         | Favor encode speed at levels 3–7 (exclusive with `favorDecodeSpeed`)  |
 
 Returns: `Buffer` - compressed data.
 
@@ -89,8 +91,10 @@ point refuses rather than clamps).
 | ------------------ | --------- | --------------- | -------------------------------- |
 | `options.level`    | `number`  | `LEVEL_DEFAULT` | Compression level (`Cctx` only)  |
 | `options.checksum` | `boolean` | see below       | Write or verify checksums        |
-| `options.dict`     | `Buffer`  | -               | Dictionary used by every call    |
-| `options.dictHuf`  | `Buffer`  | -               | Shared literal table (128 bytes) |
+| `options.dict`             | `Buffer`  | -               | Dictionary used by every call                                         |
+| `options.dictHuf`          | `Buffer`  | -               | Shared literal table (128 bytes)                                      |
+| `options.favorDecodeSpeed` | `number`  | `0`             | Block growth budget in % (1–100) for faster decode (`Cctx` only)      |
+| `options.favorEncodeSpeed` | `boolean` | `false`         | Favor encode speed (`Cctx` only; exclusive with `favorDecodeSpeed`)   |
 
 ```js
 const cctx = new zxc.Cctx({ level: zxc.LEVEL_DEFAULT, dict });
@@ -111,6 +115,12 @@ A context is not thread-safe, and `close()` is idempotent.
 
 Returns the maximum compressed size for a given input size.
 
+### `estimateCctxMemory(srcSize, level?, dictSize?)`
+
+Estimates peak memory of a `Cctx` compressing blocks of up to `srcSize` bytes
+at `level` (default `LEVEL_DEFAULT`) with a dictionary of `dictSize` bytes
+(default `0`). Returns `0` on invalid arguments.
+
 ### `getDecompressedSize(data)`
 
 Returns the original size from a ZXC compressed buffer (reads footer only).
@@ -130,7 +140,9 @@ invalid frame.
 | `LEVEL_FAST`     | 2     | Fast compression       |
 | `LEVEL_DEFAULT`  | 3     | Recommended balance    |
 | `LEVEL_BALANCED` | 4     | Good ratio, good speed |
-| `LEVEL_COMPACT`  | 5     | Highest density        |
+| `LEVEL_COMPACT`             | 5     | Highest density                        |
+| `FAVOR_DECODE_SPEED_DEFAULT`| 25    | Default `favorDecodeSpeed` budget (%)  |
+| `FAVOR_DECODE_SPEED_MAX`    | 100   | Maximum `favorDecodeSpeed` budget (%)  |
 
 ## Testing
 

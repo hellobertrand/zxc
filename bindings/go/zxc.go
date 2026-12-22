@@ -82,6 +82,15 @@ const (
 	LevelUltra Level = C.ZXC_LEVEL_ULTRA
 )
 
+const (
+	// FavorDecodeSpeedDefault is the WithFavorDecodeSpeed budget (in percent)
+	// beyond which decoding barely speeds up.
+	FavorDecodeSpeedDefault = C.ZXC_FAVOR_DECODE_SPEED_DEFAULT
+
+	// FavorDecodeSpeedMax is the maximum WithFavorDecodeSpeed budget (in percent).
+	FavorDecodeSpeedMax = C.ZXC_FAVOR_DECODE_SPEED_MAX
+)
+
 // AllLevels returns all available compression levels from fastest to most
 // compact.
 func AllLevels() []Level {
@@ -251,12 +260,14 @@ func errorFromCode(code C.int64_t) error {
 
 // options holds all configurable parameters.
 type options struct {
-	level    Level
-	checksum bool
-	seekable bool
-	threads  int
-	dict     []byte
-	dictHuf  []byte
+	level            Level
+	checksum         bool
+	seekable         bool
+	threads          int
+	dict             []byte
+	dictHuf          []byte
+	favorDecodeSpeed int
+	favorEncodeSpeed bool
 
 	maxOutput    uint64
 	maxOutputSet bool
@@ -264,10 +275,12 @@ type options struct {
 	// *Set records whether the caller supplied the option explicitly, so a
 	// per-call option can fall back to the context's value, and an empty one
 	// can clear it (see Cctx).
-	levelSet    bool
-	checksumSet bool
-	dictSet     bool
-	dictHufSet  bool
+	levelSet            bool
+	checksumSet         bool
+	dictSet             bool
+	dictHufSet          bool
+	favorDecodeSpeedSet bool
+	favorEncodeSpeedSet bool
 }
 
 func defaultOptions() options {
@@ -314,6 +327,26 @@ func WithThreads(n int) Option {
 // WithSeekable enables seek table generation for random-access decompression.
 func WithSeekable(enabled bool) Option {
 	return func(o *options) { o.seekable = enabled }
+}
+
+// WithFavorDecodeSpeed favors decode speed over size at levels 3 to 7.
+// budget is the allowed block growth in percent (1..[FavorDecodeSpeedMax];
+// [FavorDecodeSpeedDefault] is the knee; 0 disables). Exclusive with
+// [WithFavorEncodeSpeed]: setting both returns [ErrBadParam].
+func WithFavorDecodeSpeed(budget int) Option {
+	return func(o *options) {
+		o.favorDecodeSpeed = budget
+		o.favorDecodeSpeedSet = true
+	}
+}
+
+// WithFavorEncodeSpeed favors encode speed over size at levels 3 to 7.
+// Exclusive with [WithFavorDecodeSpeed]: setting both returns [ErrBadParam].
+func WithFavorEncodeSpeed(enabled bool) Option {
+	return func(o *options) {
+		o.favorEncodeSpeed = enabled
+		o.favorEncodeSpeedSet = true
+	}
 }
 
 // WithDict sets a pre-trained dictionary used for compression or
@@ -401,8 +434,25 @@ func setDParam(ptr *C.zxc_dctx, param C.zxc_dparam_t, v int64) error {
 	return nil
 }
 
-// configureCctx sets the level, checksum, seek table and thread count of o
-// on ptr, then attaches its dictionary.
+// setSpeedParams sets the mutually-exclusive decode/encode speed bias
+// parameters, clearing whichever is off before setting the active one so
+// switching modes on a reused context succeeds while setting both fails with
+// ErrBadParam.
+func setSpeedParams(ptr *C.zxc_cctx, favorDecodeSpeed int, favorEncodeSpeed bool) error {
+	if favorDecodeSpeed == 0 {
+		if err := setCParam(ptr, C.ZXC_C_FAVOR_DECODE_SPEED, 0); err != nil {
+			return err
+		}
+		return setCParam(ptr, C.ZXC_C_FAVOR_ENCODE_SPEED, boolParam(favorEncodeSpeed))
+	}
+	if err := setCParam(ptr, C.ZXC_C_FAVOR_ENCODE_SPEED, boolParam(favorEncodeSpeed)); err != nil {
+		return err
+	}
+	return setCParam(ptr, C.ZXC_C_FAVOR_DECODE_SPEED, int64(favorDecodeSpeed))
+}
+
+// configureCctx sets the level, checksum, seek table, thread count and speed
+// bias parameters of o on ptr, then attaches its dictionary.
 func configureCctx(ptr *C.zxc_cctx, o options) error {
 	if err := setCParam(ptr, C.ZXC_C_LEVEL, int64(o.level)); err != nil {
 		return err
@@ -414,6 +464,9 @@ func configureCctx(ptr *C.zxc_cctx, o options) error {
 		return err
 	}
 	if err := setCParam(ptr, C.ZXC_C_THREADS, int64(o.threads)); err != nil {
+		return err
+	}
+	if err := setSpeedParams(ptr, o.favorDecodeSpeed, o.favorEncodeSpeed); err != nil {
 		return err
 	}
 	return attachCompressDict(ptr, o)
