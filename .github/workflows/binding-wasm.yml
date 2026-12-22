@@ -15,6 +15,12 @@ on:
       - 'bindings/wasm/**'
       - 'CMakeLists.txt'
       - '.github/workflows/binding-wasm.yml'
+  pull_request:
+    branches: [ main, 'release/**' ]
+    paths:
+      - 'include/**'
+      - 'bindings/wasm/**'
+      - '.github/workflows/binding-wasm.yml'
 
 permissions:
   contents: read
