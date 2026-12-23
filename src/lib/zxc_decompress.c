@@ -1178,8 +1178,6 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_spl_impl(const zxc_cctx_t* RESTRIC
         // SAFE variant: save per-batch state so an overflow can roll back and
         // hand the batch over to the 1x loop.
         while (n_seq >= 4 && d_ptr < d_safe_limit && l_ptr < l_stop_4x) {
-            const uint8_t* const t_save = t_ptr;
-            const uint8_t* const o_save = o_ptr;
             const uint8_t* const e_save = e_ptr;
             uint8_t* const d_save = d_ptr;
             const uint8_t* const l_save = l_ptr;
@@ -1187,8 +1185,8 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_spl_impl(const zxc_cctx_t* RESTRIC
             continue;
 
         rollback_safe_4x:
-            t_ptr = t_save;
-            o_ptr = o_save;
+            t_ptr -= sizeof(uint32_t);
+            o_ptr -= SPL_OFF8 ? sizeof(uint32_t) : sizeof(uint64_t);
             e_ptr = e_save;
             d_ptr = d_save;
             l_ptr = l_save;
@@ -1205,8 +1203,6 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_spl_impl(const zxc_cctx_t* RESTRIC
     // this one shares, or on d_bounds, and a rollback skips past it.
     if (safe) {
         while (n_seq >= 4 && d_ptr < d_end_safe && l_ptr < l_stop_4x) {
-            const uint8_t* const t_save = t_ptr;
-            const uint8_t* const o_save = o_ptr;
             const uint8_t* const e_save = e_ptr;
             uint8_t* const d_save = d_ptr;
             const uint8_t* const l_save = l_ptr;
@@ -1214,8 +1210,8 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_spl_impl(const zxc_cctx_t* RESTRIC
             continue;
 
         rollback_fast_4x:
-            t_ptr = t_save;
-            o_ptr = o_save;
+            t_ptr -= sizeof(uint32_t);
+            o_ptr -= SPL_OFF8 ? sizeof(uint32_t) : sizeof(uint64_t);
             e_ptr = e_save;
             d_ptr = d_save;
             l_ptr = l_save;
@@ -1418,7 +1414,6 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_pak_impl(const zxc_cctx_t* RESTRIC
         // hand the batch over to the 1x loop. Wild writes already committed
         // are deterministically overwritten when the 1x loop replays.
         while (n_seq >= 4 && d_ptr < d_safe_limit && l_ptr < l_stop_4x) {
-            const uint8_t* const t_save = seq_ptr;
             const uint8_t* const e_save = extras_ptr;
             uint8_t* const d_save = d_ptr;
             const uint8_t* const l_save = l_ptr;
@@ -1426,7 +1421,7 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_pak_impl(const zxc_cctx_t* RESTRIC
             continue;
 
         rollback_safe_4x:
-            seq_ptr = t_save;
+            seq_ptr -= 4 * sizeof(uint32_t);
             extras_ptr = e_save;
             d_ptr = d_save;
             l_ptr = l_save;
@@ -1442,7 +1437,6 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_pak_impl(const zxc_cctx_t* RESTRIC
     // Entered only with d_ptr >= d_bounds, as in SPL.
     if (safe) {
         while (n_seq >= 4 && d_ptr < d_end_fast && l_ptr < l_stop_4x) {
-            const uint8_t* const t_save = seq_ptr;
             const uint8_t* const e_save = extras_ptr;
             uint8_t* const d_save = d_ptr;
             const uint8_t* const l_save = l_ptr;
@@ -1451,7 +1445,7 @@ static ZXC_ALWAYS_INLINE int zxc_decode_block_pak_impl(const zxc_cctx_t* RESTRIC
             continue;
 
         rollback_fast_4x:
-            seq_ptr = t_save;
+            seq_ptr -= 4 * sizeof(uint32_t);
             extras_ptr = e_save;
             d_ptr = d_save;
             l_ptr = l_save;
