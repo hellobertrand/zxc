@@ -348,6 +348,20 @@ int test_ctx_dict_id_cached(void) {
             ok = 0;
         }
     }
+    // A dst-less probe walks on a context of its own, which hashes the dictionary.
+    if (ok) {
+        const int64_t csz = zxc_compress_cctx(cctx, src, 0, comp, zxc_compress_bound(0));
+        const int64_t same = csz > 0 ? zxc_decompress_dctx(dctx, comp, (size_t)csz, NULL, 0) : csz;
+        const int64_t other = zxc_dctx_set_dict(dctx, db, dsz, NULL) == ZXC_OK && csz > 0
+                                  ? zxc_decompress_dctx(dctx, comp, (size_t)csz, NULL, 0)
+                                  : -1;
+        if (csz <= 0 || zxc_get_dict_id(comp, (size_t)csz) != id_ah || same != 0 ||
+            other != ZXC_ERROR_DICT_MISMATCH) {
+            printf("  [FAIL] empty-frame probe: csz=%lld same=%lld other=%lld\n", (long long)csz,
+                   (long long)same, (long long)other);
+            ok = 0;
+        }
+    }
     if (ok) printf("  [PASS] header id and binding track every dictionary change\n");
     zxc_free_cctx(cctx);
     zxc_free_dctx(dctx);
