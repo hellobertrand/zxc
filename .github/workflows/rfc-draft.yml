@@ -7,10 +7,12 @@ on:
     paths:
       - 'docs/FORMAT.md'
       - '.github/workflows/rfc-draft.yml'
+      - '.github/requirements/rfc.txt'
   pull_request:
     paths:
       - 'docs/FORMAT.md'
       - '.github/workflows/rfc-draft.yml'
+      - '.github/requirements/rfc.txt'
 
 permissions:
   contents: read
@@ -25,7 +27,7 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@v1
+        uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         with:
           ruby-version: '3.3'
 
@@ -46,8 +48,7 @@ jobs:
       - name: Install kramdown-rfc and xml2rfc
         run: |
           gem install kramdown-rfc
-          python -m pip install --upgrade pip
-          pip install 'xml2rfc[pdf]'
+          python -m pip install --require-hashes -r .github/requirements/rfc.txt
 
       # FORMAT.md is written to read on GitHub: unwrap <!--rfc ...-->,
       # drop lines ending in <!--gh-->, turn [text](#anchor) and
