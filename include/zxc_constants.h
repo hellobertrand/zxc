@@ -25,11 +25,11 @@
 /** @brief Major version number. */
 #define ZXC_VERSION_MAJOR 1
 /** @brief Minor version number. */
-#define ZXC_VERSION_MINOR 1
+#define ZXC_VERSION_MINOR 2
 /** @brief Patch version number. */
 #define ZXC_VERSION_PATCH 0
 /** @brief Release code name. */
-#define ZXC_VERSION_CODENAME "Helium"
+#define ZXC_VERSION_CODENAME "Lithium"
 
 /** @cond INTERNAL */
 #define ZXC_STR_HELPER(x) #x

@@ -1,6 +1,6 @@
 # ZXC: High-Performance Asymmetric Lossless Compression
 
-**Version**: 1.1.0
+**Version**: 1.2.0
 **Date**: December 2026
 **Author**: Bertrand Lebonnois
 

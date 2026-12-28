@@ -9,8 +9,8 @@ when the next minor version is released: upgrade to get the fixes.
 
 | Version | Status |
 |---|---|
-| 1.1.x | Bug and security fixes |
-| < 1.1 | Not supported |
+| 1.2.x | Bug and security fixes |
+| < 1.2 | Not supported |
 
 This table is updated with each minor release.
 

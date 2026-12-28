@@ -1,3 +1,26 @@
+[v1.2.0] - 2026-12-28
+api: Add v1.1.0 API parity across Rust, Go, Python, Node.js, and WASM (#738)
+api: LoongArch LSX kernels (#740)
+fix: Removing doxygen and adding small pkg-config test. (#739)
+perf: Cache dictionary id (#746)
+perf: Add scalar pivco decode kernels (#731)
+perf: Take the plain copy for short matches that do not overlap (#729)
+perf: Speed up scalar overlap and escaped-length copies (#728)
+build: Pin deps with hash-locked requirements (#747)
+build: Run workflow on pull requests
+build: Run QEMU cross tests via ctest in parallel (#736)
+doc: Converts FORMAT.md into a publishable IETF RFC draft (#734)
+doc: Acknowledge GCC Compile Farm
+doc: Add zxcpp C++ binding listing
+doc: Add Scoop package listing
+misc: Generate pivco tables via macros (#745)
+misc: Share 4x bound setup between SPL and PAK (#744)
+misc: Rewind rollback pointers, drop saves (#742)
+misc: Merge safe-loop bounds into one check (#741)
+misc: Check each SIMD kernel against its scalar definition (#737)
+misc: Add header/trailing invalid vectors (#735)
+misc: Route memcmp through ZXC_MEMCMP (#732)
+
 [v1.1.0] - 2026-12-15
 api: Add ZXC_C_FAVOR_ENCODE_SPEED to trade size for compression speed (#693)
 api: Adds fixed-output block compression API (#669)
