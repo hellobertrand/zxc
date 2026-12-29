@@ -517,25 +517,27 @@ int zxc_cctx_attach_dict_huf(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT l
  * Layout (16 bytes): Magic (4) | Version (1) | Chunk (1) | Flags (1) |
  * Reserved (7) | Checksum-16 (2).
  */
-int zxc_write_file_header(uint8_t* RESTRICT dst, const size_t dst_capacity, const size_t chunk_size,
-                          const int has_checksum, const int has_dict, const uint32_t dict_id,
-                          const int has_seek) {
+int zxc_write_file_header(uint8_t* RESTRICT dst, const size_t dst_capacity,
+                          const zxc_file_header_t* RESTRICT hdr) {
     if (UNLIKELY(dst_capacity < ZXC_FILE_HEADER_SIZE)) return ZXC_ERROR_DST_TOO_SMALL;
 
     zxc_store_le32(dst, ZXC_MAGIC_WORD);
-    dst[4] = ZXC_FILE_FORMAT_VERSION;
+    dst[4] = ZXC_FILE_FORMAT_VERSION_WRITE;
 
     // Block size stored as log2 exponent (e.g. 18 = 256 KB)
-    dst[5] = (uint8_t)zxc_log2_u32((uint32_t)chunk_size);
+    dst[5] = (uint8_t)zxc_log2_u32((uint32_t)hdr->block_size);
 
-    uint8_t flags = has_checksum ? (ZXC_FILE_FLAG_HAS_CHECKSUM | ZXC_CHECKSUM_RAPIDHASH) : 0;
-    if (has_dict) flags |= ZXC_FILE_FLAG_HAS_DICTIONARY;
-    if (has_seek) flags |= ZXC_FILE_FLAG_HAS_SEEK_TABLE;
+    uint8_t flags = 0;
+    if (hdr->has_checksum)
+        flags = (uint8_t)(ZXC_FILE_FLAG_HAS_CHECKSUM |
+                          (hdr->checksum_algo & ZXC_FILE_CHECKSUM_ALGO_MASK));
+    if (hdr->has_dict) flags |= ZXC_FILE_FLAG_HAS_DICTIONARY;
+    if (hdr->has_seek) flags |= ZXC_FILE_FLAG_HAS_SEEK_TABLE;
     dst[6] = flags;
 
     // Bytes 7-13: Reserved / Dictionary ID
     ZXC_MEMSET(dst + 7, 0, 7);
-    if (has_dict) zxc_store_le32(dst + 7, dict_id);
+    if (hdr->has_dict) zxc_store_le32(dst + 7, hdr->dict_id);
 
     // Bytes 14-15: Header Checksum (16-bit)
     zxc_file_header_sign(dst);
@@ -549,9 +551,7 @@ int zxc_write_file_header(uint8_t* RESTRICT dst, const size_t dst_capacity, cons
  * Checks the magic word, format version, 16-bit checksum and reserved bits/bytes.
  */
 int zxc_read_file_header(const uint8_t* RESTRICT src, const size_t src_size,
-                         size_t* RESTRICT out_block_size, int* RESTRICT out_has_checksum,
-                         int* RESTRICT out_has_dict, uint32_t* RESTRICT out_dict_id,
-                         int* RESTRICT out_has_seek) {
+                         zxc_file_header_t* RESTRICT hdr) {
     if (UNLIKELY(src_size < ZXC_FILE_HEADER_SIZE)) return ZXC_ERROR_SRC_TOO_SMALL;
     if (UNLIKELY(zxc_le32(src) != ZXC_MAGIC_WORD)) return ZXC_ERROR_BAD_MAGIC;
     if (UNLIKELY(src[4] != ZXC_FILE_FORMAT_VERSION)) return ZXC_ERROR_BAD_VERSION;
@@ -573,18 +573,19 @@ int zxc_read_file_header(const uint8_t* RESTRICT src, const size_t src_size,
     for (size_t i = has_dict ? 11 : 7; i < 14; i++) rsv |= src[i];
     if (UNLIKELY(rsv != 0)) return ZXC_ERROR_BAD_HEADER;
 
-    if (out_block_size) {
-        const uint8_t code = src[5];
-        if (UNLIKELY(code < ZXC_BLOCK_SIZE_MIN_LOG2 || code > ZXC_BLOCK_SIZE_MAX_LOG2))
-            return ZXC_ERROR_BAD_BLOCK_SIZE;
-        // Exponent encoding: block_size = 2^code  (4 KB - 2 MB)
-        *out_block_size = (size_t)1U << code;
-    }
-    if (out_has_checksum) *out_has_checksum = (src[6] & ZXC_FILE_FLAG_HAS_CHECKSUM) ? 1 : 0;
+    const uint8_t code = src[5];
+    if (UNLIKELY(code < ZXC_BLOCK_SIZE_MIN_LOG2 || code > ZXC_BLOCK_SIZE_MAX_LOG2))
+        return ZXC_ERROR_BAD_BLOCK_SIZE;
+
+    // Exponent encoding: block_size = 2^code  (4 KB - 2 MB)
+    hdr->block_size = (size_t)1U << code;
     // The flag alone tells whether a dictionary is needed: its id may be 0.
-    if (out_has_dict) *out_has_dict = has_dict;
-    if (out_dict_id) *out_dict_id = has_dict ? zxc_le32(src + 7) : 0;
-    if (out_has_seek) *out_has_seek = (src[6] & ZXC_FILE_FLAG_HAS_SEEK_TABLE) ? 1 : 0;
+    hdr->dict_id = has_dict ? zxc_le32(src + 7) : 0;
+    hdr->format_version = src[4];
+    hdr->has_checksum = (src[6] & ZXC_FILE_FLAG_HAS_CHECKSUM) ? 1 : 0;
+    hdr->checksum_algo = src[6] & ZXC_FILE_CHECKSUM_ALGO_MASK;
+    hdr->has_dict = (uint8_t)has_dict;
+    hdr->has_seek = (src[6] & ZXC_FILE_FLAG_HAS_SEEK_TABLE) ? 1 : 0;
 
     return ZXC_OK;
 }
@@ -611,7 +612,7 @@ int zxc_container_next(const zxc_scan_src_t* src, const uint64_t pos) {
 }
 
 int zxc_scan_frame(const zxc_scan_src_t* src, const uint64_t end, uint64_t* start,
-                   zxc_frame_info_t* info, size_t* footer_len, int* has_dict) {
+                   zxc_frame_info_t* info, size_t* footer_len, zxc_file_header_t* hdr) {
     uint8_t h[ZXC_FILE_HEADER_SIZE];
     int rc;
     // Too short for a frame: what is left starts the input, its header speaks first.
@@ -634,7 +635,7 @@ int zxc_scan_frame(const zxc_scan_src_t* src, const uint64_t end, uint64_t* star
     rc = zxc_scan_read(src, at, h, sizeof(h));
     if (UNLIKELY(rc != ZXC_OK)) return rc;
     const size_t tl = zxc_frame_tail_len(frame);
-    rc = zxc_read_frame_info(h, tail + sizeof(tail) - tl, tl, frame, info, footer_len, has_dict);
+    rc = zxc_read_frame_info(h, tail + sizeof(tail) - tl, tl, frame, info, footer_len, hdr);
     // Past the first frame, a wrong magic word is a broken container.
     if (UNLIKELY(rc == ZXC_ERROR_BAD_MAGIC && at != 0)) return ZXC_ERROR_CORRUPT_DATA;
     if (UNLIKELY(rc != ZXC_OK)) return rc;
@@ -660,24 +661,23 @@ int zxc_scan_container(const zxc_scan_src_t* src, const size_t req_chunk,
     // The first header speaks first, as for a single frame: junk is a bad magic word.
     uint8_t h[ZXC_FILE_HEADER_SIZE];
     const size_t n = src->size < sizeof(h) ? (size_t)src->size : sizeof(h);
-    size_t chunk = 0;
+    zxc_file_header_t hdr;
     int hrc = zxc_scan_read(src, 0, h, n);
-    if (hrc == ZXC_OK) hrc = zxc_read_file_header(h, n, &chunk, NULL, NULL, NULL, NULL);
+    if (hrc == ZXC_OK) hrc = zxc_read_file_header(h, n, &hdr);
     if (UNLIKELY(hrc != ZXC_OK)) return hrc;
 
     uint64_t end = src->size;
     do {
         zxc_frame_info_t fi;
         uint64_t start = 0;
-        int has_dict = 0;
-        const int rc = zxc_scan_frame(src, end, &start, &fi, NULL, &has_dict);
+        const int rc = zxc_scan_frame(src, end, &start, &fi, NULL, &hdr);
         if (UNLIKELY(rc != ZXC_OK)) return rc;
         if (UNLIKELY(req_chunk && fi.block_size != req_chunk)) return ZXC_ERROR_BAD_BLOCK_SIZE;
         if (UNLIKELY(fi.decompressed_size > UINT64_MAX - info->dsize))
             return ZXC_ERROR_CORRUPT_DATA;
         info->dsize += fi.decompressed_size;
         info->frames++;
-        info->uses_dict |= has_dict;
+        info->uses_dict |= hdr.has_dict;
         end = start;
     } while (end > 0);
     return ZXC_OK;
@@ -691,14 +691,9 @@ int zxc_scan_container(const zxc_scan_src_t* src, const size_t req_chunk,
  */
 int zxc_read_frame_info(const uint8_t* header, const uint8_t* tail, const size_t tail_len,
                         const uint64_t total, zxc_frame_info_t* info, size_t* footer_len,
-                        int* has_dict) {
-    size_t chunk = 0;
-    int cs = 0;
-    int seek = 0;
-    int hd = 0;
-    uint32_t did = 0;
-    const int hrc =
-        zxc_read_file_header(header, ZXC_FILE_HEADER_SIZE, &chunk, &cs, &hd, &did, &seek);
+                        zxc_file_header_t* hdr) {
+    zxc_file_header_t h;
+    const int hrc = zxc_read_file_header(header, ZXC_FILE_HEADER_SIZE, &h);
     if (UNLIKELY(hrc != ZXC_OK)) return hrc;
 
     uint64_t stored = 0;
@@ -706,23 +701,23 @@ int zxc_read_frame_info(const uint8_t* header, const uint8_t* tail, const size_t
     size_t sizes = 0;
     const int frc = zxc_parse_file_footer(tail + tail_len, tail_len, &stored, &frame, &sizes);
     if (UNLIKELY(frc != ZXC_OK)) return frc;
-    const size_t flen = sizes + (cs ? (size_t)ZXC_FILE_DIGEST_SIZE : 0U);
+    const size_t flen = sizes + (h.has_checksum ? (size_t)ZXC_FILE_DIGEST_SIZE : 0U);
     // All the frame's bytes are there: a footer longer than they allow is forged.
     if (UNLIKELY(flen > tail_len)) return ZXC_ERROR_CORRUPT_DATA;
-    if (UNLIKELY(frame != total || !zxc_footer_dsize_plausible(stored, chunk, total)))
+    if (UNLIKELY(frame != total || !zxc_footer_dsize_plausible(stored, h.block_size, total)))
         return ZXC_ERROR_CORRUPT_DATA;
 
     ZXC_MEMSET(info, 0, sizeof(*info));  // padding too: zxc_frame_info_copy() hands it out
     info->decompressed_size = stored;
     info->compressed_size = frame;
-    info->digest = cs ? zxc_le64(tail + tail_len - flen) : 0;
-    info->block_size = chunk;
-    info->dict_id = did;
-    info->format_version = header[4];
-    info->has_checksum = (uint8_t)cs;
-    info->has_seek_table = (uint8_t)seek;
+    info->digest = h.has_checksum ? zxc_le64(tail + tail_len - flen) : 0;
+    info->block_size = h.block_size;
+    info->dict_id = h.dict_id;
+    info->format_version = h.format_version;
+    info->has_checksum = h.has_checksum;
+    info->has_seek_table = h.has_seek;
     if (footer_len) *footer_len = flen;
-    if (has_dict) *has_dict = hd;
+    if (hdr) *hdr = h;
     return ZXC_OK;
 }
 

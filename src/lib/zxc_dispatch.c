@@ -700,7 +700,7 @@ int zxc_huf_unpack_lengths(const uint8_t* RESTRICT in, uint8_t* RESTRICT code_le
 
 /**
  * @brief Writes the whole archive an empty source produces: file header, EOF
- *        block, the empty seek table when @p seekable, then the footer.
+ *        block, the empty seek table when announced, then the footer.
  *
  * Both entry points return through here: same options, same empty archive, by
  * construction. Neither carves a workspace: there is no block to encode.
@@ -708,10 +708,8 @@ int zxc_huf_unpack_lengths(const uint8_t* RESTRICT in, uint8_t* RESTRICT code_le
  * @return Bytes written, or a negative @ref zxc_error_t.
  */
 static int64_t zxc_write_empty_frame(uint8_t* RESTRICT dst, const size_t dst_capacity,
-                                     const size_t block_size, const int checksum_enabled,
-                                     const int has_dict, const uint32_t did, const int seekable) {
-    const int h = zxc_write_file_header(dst, dst_capacity, block_size, checksum_enabled, has_dict,
-                                        did, seekable);
+                                     const zxc_file_header_t* hdr) {
+    const int h = zxc_write_file_header(dst, dst_capacity, hdr);
     if (UNLIKELY(h < 0)) return h;
     size_t off = (size_t)h;
 
@@ -722,13 +720,14 @@ static int64_t zxc_write_empty_frame(uint8_t* RESTRICT dst, const size_t dst_cap
     off += (size_t)e;
 
     // The flag promised a table: an empty one, a bare SEK header.
-    if (seekable) {
+    if (hdr->has_seek) {
         const int t = zxc_seek_table_header(dst + off, dst_capacity - off, 0);
         if (UNLIKELY(t < 0)) return t;
         off += (size_t)t;
     }
 
-    const int f = zxc_write_file_footer(dst + off, dst_capacity - off, off, 0, 0, checksum_enabled);
+    const int f =
+        zxc_write_file_footer(dst + off, dst_capacity - off, off, 0, 0, hdr->has_checksum);
     if (UNLIKELY(f < 0)) return f;
     return (int64_t)(off + (size_t)f);
 }
@@ -1019,11 +1018,9 @@ uint32_t zxc_get_dict_id(const void* src, const size_t src_size) {
 // cppcheck-suppress unusedFunction
 int zxc_requires_dict(const void* src, const size_t src_size) {
     if (UNLIKELY(!src)) return ZXC_ERROR_NULL_INPUT;
-    size_t chunk = 0;  // asked for so the block size code is checked too
-    int has_dict = 0;
-    const int rc =
-        zxc_read_file_header((const uint8_t*)src, src_size, &chunk, NULL, &has_dict, NULL, NULL);
-    return rc != ZXC_OK ? rc : has_dict;
+    zxc_file_header_t hdr;
+    const int rc = zxc_read_file_header((const uint8_t*)src, src_size, &hdr);
+    return rc != ZXC_OK ? rc : hdr.has_dict;
 }
 
 /**
@@ -1075,6 +1072,7 @@ typedef struct {
     int seekable;
     uint8_t split_budget_pct; /* ZXC_C_FAVOR_DECODE_SPEED, 0 = off */
     uint8_t encode_speed;     /* ZXC_C_FAVOR_ENCODE_SPEED, 1 = on */
+    uint8_t checksum_algo;    /* ZXC_CHECKSUM_* */
     size_t block_size;
 } zxc_cctx_opts_t;
 
@@ -1195,6 +1193,7 @@ static zxc_cctx_opts_t zxc_cparams_resolve(const zxc_cparams_t* p) {
                              .seekable = p->seekable,
                              .split_budget_pct = (uint8_t)p->favor_decode_speed,
                              .encode_speed = (uint8_t)p->favor_encode_speed,
+                             .checksum_algo = p->checksum_algo,
                              .block_size = p->block_size};
 }
 
@@ -1428,6 +1427,7 @@ static int zxc_cctx_fit(zxc_cctx* cctx, const size_t eff_chunk, const int exact,
     zxc_cctx_t* const ctx = &cctx->inner;
     ctx->compression_level = o->level;
     ctx->checksum_enabled = o->checksum;
+    ctx->checksum_algo = o->checksum_algo;
     // A workspace kept for a larger chunk hashes as a fresh one carved for this.
     ctx->opt_long_bits = ZXC_OPT_LONG_HEAD_BITS(zxc_log2_u32((uint32_t)eff_chunk));
     ctx->split_budget_pct = o->split_budget_pct;
@@ -1463,10 +1463,15 @@ static int64_t zxc_compress_cctx_resolved(zxc_cctx* cctx, const void* RESTRICT s
     const uint32_t did =
         has_dict ? zxc_dict_copy_id(&cctx->dict_copy, dict, dict_size, dict_huf) : 0;
 
+    const zxc_file_header_t hdr = {.block_size = o.block_size,
+                                   .dict_id = did,
+                                   .has_checksum = o.checksum != 0,
+                                   .checksum_algo = o.checksum_algo,
+                                   .has_dict = (uint8_t)has_dict,
+                                   .has_seek = o.seekable != 0};
+
     // Empty source: same writer as the one-shot, workspace left alone.
-    if (UNLIKELY(src_size == 0))
-        return zxc_write_empty_frame((uint8_t*)dst, dst_capacity, o.block_size, o.checksum,
-                                     has_dict, did, o.seekable);
+    if (UNLIKELY(src_size == 0)) return zxc_write_empty_frame((uint8_t*)dst, dst_capacity, &hdr);
 
     const int frc = zxc_cctx_fit(cctx, eff_chunk, 1, &o, dict_size, dict_huf);
     if (UNLIKELY(frc != ZXC_OK)) return frc;
@@ -1483,8 +1488,7 @@ static int64_t zxc_compress_cctx_resolved(zxc_cctx* cctx, const void* RESTRICT s
     const uint8_t* const op_end = op + dst_capacity;
     const uint8_t* const ip = (const uint8_t*)src;
 
-    const int h_val = zxc_write_file_header(op, (size_t)(op_end - op), o.block_size, o.checksum,
-                                            has_dict, did, o.seekable);
+    const int h_val = zxc_write_file_header(op, (size_t)(op_end - op), &hdr);
     if (UNLIKELY(h_val < 0)) return h_val;  // LCOV_EXCL_LINE
     op += h_val;
 
@@ -1742,12 +1746,13 @@ int64_t zxc_decompress_inplace_dctx(zxc_dctx* dctx, void* buffer, const size_t b
 /**
  * @brief Readies @p dctx for a frame or a block: re-carves the inner buffers
  *        when the block or dictionary size outgrows them, then sets the
- *        geometry, the checksum flag and the shared literal table.
+ *        geometry, the checksum flag and algorithm, and the shared literal table.
  *
  * @return ZXC_OK, or a negative @ref zxc_error_t.
  */
 static int zxc_dctx_carve(zxc_dctx* dctx, const size_t chunk_size, const size_t dict_size,
-                          const int checksum, const uint8_t* dict_huf) {
+                          const int checksum, const uint8_t checksum_algo,
+                          const uint8_t* dict_huf) {
     // Grow only: calls alternating sizes would otherwise re-carve at every one.
     if (UNLIKELY(!dctx->initialized || dctx->last_block_size < chunk_size ||
                  dctx->last_dict_size < dict_size)) {
@@ -1773,6 +1778,7 @@ static int zxc_dctx_carve(zxc_dctx* dctx, const size_t chunk_size, const size_t 
     dctx->inner.chunk_size = chunk_size;
     dctx->inner.dict_size = dict_size;
     dctx->inner.checksum_enabled = checksum;
+    dctx->inner.checksum_algo = checksum_algo;
     if (UNLIKELY(zxc_ctx_sync_dict_huf(&dctx->inner, dctx->huf_cache, &dctx->huf_cached,
                                        dict_huf) != ZXC_OK))
         return ZXC_ERROR_CORRUPT_DATA;
@@ -1802,32 +1808,28 @@ static int64_t zxc_dctx_decode_frame(zxc_dctx* dctx, const uint8_t* src, const s
     uint8_t* op = (uint8_t*)dst;
     const uint8_t* const op_start = op;
     const uint8_t* const op_end = op + dst_capacity;
-    size_t runtime_chunk_size = 0;
-    int file_has_checksums = 0;
-    int file_has_seek = 0;
-    int header_has_dict = 0;
-    uint32_t header_dict_id = 0;
 
-    const int hrc = zxc_read_file_header(ip, src_size, &runtime_chunk_size, &file_has_checksums,
-                                         &header_has_dict, &header_dict_id, &file_has_seek);
+    zxc_file_header_t hdr;
+    const int hrc = zxc_read_file_header(ip, src_size, &hdr);
     if (UNLIKELY(hrc != ZXC_OK)) return hrc;
+    const size_t runtime_chunk_size = hdr.block_size;
+    const int file_has_checksums = hdr.has_checksum;
 
     // Static dctx: block_size is locked at workspace init; reject any
     // archive whose declared block_size would require a re-partition.
     if (UNLIKELY(dctx->owns_workspace && runtime_chunk_size != dctx->last_block_size))
         return ZXC_ERROR_BAD_BLOCK_SIZE;
     // Static dctx: no room for a dictionary prefix.
-    if (UNLIKELY(dctx->owns_workspace && (header_has_dict || dict_size != 0)))
+    if (UNLIKELY(dctx->owns_workspace && (hdr.has_dict || dict_size != 0)))
         return ZXC_ERROR_DICT_UNSUPPORTED;
 
     // Dictionary binding: same contract as zxc_decompress().
-    if (header_has_dict) {
+    if (hdr.has_dict) {
 #ifdef ZXC_NO_DICT
         return ZXC_ERROR_DICT_UNSUPPORTED;
 #endif
         if (UNLIKELY(!dict || dict_size == 0)) return ZXC_ERROR_DICT_REQUIRED;
-        if (UNLIKELY(zxc_dict_copy_id(&dctx->dict_copy, dict, dict_size, dict_huf) !=
-                     header_dict_id))
+        if (UNLIKELY(zxc_dict_copy_id(&dctx->dict_copy, dict, dict_size, dict_huf) != hdr.dict_id))
             return ZXC_ERROR_DICT_MISMATCH;
     } else {
         // A frame without the flag decodes as if no dictionary were attached: no
@@ -1866,7 +1868,7 @@ static int64_t zxc_dctx_decode_frame(zxc_dctx* dctx, const uint8_t* src, const s
             // the frame implies. Another frame may follow it.
             const uint64_t total_out = (uint64_t)(op - op_start);
             size_t pos = (size_t)(ip - src) + ZXC_BLOCK_HEADER_SIZE;
-            if (file_has_seek) {
+            if (hdr.has_seek) {
                 uint64_t sek_bytes = 0;
                 const int src_rc = zxc_check_seek_header(src + pos, src_size - pos, total_out,
                                                          runtime_chunk_size, &sek_bytes);
@@ -1899,8 +1901,9 @@ static int64_t zxc_dctx_decode_frame(zxc_dctx* dctx, const uint8_t* src, const s
         if (UNLIKELY(advance > rem_src)) return ZXC_ERROR_SRC_TOO_SMALL;
 
         if (UNLIKELY(!ctx_ready)) {
-            const int crc = zxc_dctx_carve(dctx, runtime_chunk_size, dict_size,
-                                           file_has_checksums && checksum_enabled, dict_huf);
+            const int crc =
+                zxc_dctx_carve(dctx, runtime_chunk_size, dict_size,
+                               file_has_checksums && checksum_enabled, hdr.checksum_algo, dict_huf);
             if (UNLIKELY(crc != ZXC_OK)) return crc;
             // dict_buffer may be left from an earlier frame's dictionary.
             dict_dec = dict_size ? ctx->dict_buffer : NULL;
@@ -2071,6 +2074,8 @@ int64_t zxc_compress_block_at(zxc_cctx* cctx, const void* RESTRICT src, const si
 
     const zxc_cparams_t* const cp = opts ? opts : &cctx->params;
     zxc_cctx_opts_t carve = zxc_cparams_resolve(cp);
+    // A bare block names no algorithm; a stream's blocks have a file header for it.
+    if (!opts) carve.checksum_algo = ZXC_CHECKSUM_RAPIDHASH;
     // Carve for the source if block_size is smaller; remember block_size as asked.
     const size_t min_bs = zxc_block_size_ceil(src_size);
     if (carve.block_size < min_bs) carve.block_size = min_bs;
@@ -2101,6 +2106,7 @@ static int64_t zxc_destsize_window(zxc_cctx* cctx, const void* RESTRICT src, con
                                    void* RESTRICT dst, const size_t dst_capacity,
                                    const zxc_cctx_opts_t o, size_t* RESTRICT consumed) {
     zxc_cctx_opts_t carve = o;
+    carve.checksum_algo = ZXC_CHECKSUM_RAPIDHASH;  // as zxc_compress_block()
     const size_t min_bs = zxc_block_size_ceil(win);
     if (carve.block_size < min_bs) carve.block_size = min_bs;
     const uint8_t* chunk;
@@ -2213,6 +2219,7 @@ static int64_t zxc_static_decompress_block(zxc_dctx* RESTRICT dctx, const uint8_
     const size_t work_sz = carved + ZXC_DECOMPRESS_TAIL_PAD;
     zxc_cctx_t* const ctx = &dctx->inner;
     ctx->checksum_enabled = checksum_enabled;
+    ctx->checksum_algo = ZXC_CHECKSUM_RAPIDHASH;  // a bare block names no algorithm
     ctx->dict_size = 0;
     int res;
     if (strict) {
@@ -2262,8 +2269,8 @@ int64_t zxc_decompress_block(zxc_dctx* dctx, const void* RESTRICT src, const siz
     // up to 4 MiB: its buffers would then outgrow ZXC_VARINT_INVALID.
     const size_t block_size =
         zxc_block_size_ceil(dst_capacity < ZXC_BLOCK_SIZE_MAX ? dst_capacity : ZXC_BLOCK_SIZE_MAX);
-    const int rc =
-        zxc_dctx_carve(dctx, block_size, dict_size, checksum_enabled, ZXC_OPTS_DICT_HUF(opts));
+    const int rc = zxc_dctx_carve(dctx, block_size, dict_size, checksum_enabled,
+                                  ZXC_CHECKSUM_RAPIDHASH, ZXC_OPTS_DICT_HUF(opts));
     if (UNLIKELY(rc != ZXC_OK)) return rc;  // LCOV_EXCL_LINE
     zxc_cctx_t* const ctx = &dctx->inner;
 
@@ -2329,8 +2336,8 @@ int64_t zxc_decompress_block_safe(zxc_dctx* dctx, const void* RESTRICT src, cons
 
     // SPL/PAK: use the strict-tail decoder (no bounce buffer required).
     const int checksum_enabled = opts ? opts->checksum_enabled : 0;
-    const int rc =
-        zxc_dctx_carve(dctx, zxc_block_size_ceil(dst_capacity), 0, checksum_enabled, NULL);
+    const int rc = zxc_dctx_carve(dctx, zxc_block_size_ceil(dst_capacity), 0, checksum_enabled,
+                                  ZXC_CHECKSUM_RAPIDHASH, NULL);
     if (UNLIKELY(rc != ZXC_OK)) return rc;  // LCOV_EXCL_LINE
 
     const int res = zxc_decompress_chunk_wrapper_safe_public(

@@ -65,6 +65,7 @@ typedef struct {
     uint32_t dict_id;      /* meaningful when has_dict */
     int has_dict;
     int has_checksums;
+    uint8_t checksum_algo;
 } zxc_seek_frame_t;
 
 /** Most frames a handle indexes: bounds the reads and memory of an open. */
@@ -188,8 +189,8 @@ static int zxc_seek_parse_frame(zxc_seek_source_t* src, const uint64_t end, zxc_
     zxc_frame_info_t fi;
     uint64_t start = 0;
     size_t footer_len = 0;
-    int has_dict = 0;
-    if (UNLIKELY(zxc_scan_frame(&scan, end, &start, &fi, &footer_len, &has_dict) != ZXC_OK ||
+    zxc_file_header_t hdr;
+    if (UNLIKELY(zxc_scan_frame(&scan, end, &start, &fi, &footer_len, &hdr) != ZXC_OK ||
                  !fi.has_seek_table))
         return 0;
     const uint64_t frame = end - start;
@@ -222,8 +223,9 @@ static int zxc_seek_parse_frame(zxc_seek_source_t* src, const uint64_t end, zxc_
     f->entry_max = entry_max;
     f->block_size = block_size;
     f->has_checksums = fi.has_checksum;
+    f->checksum_algo = hdr.checksum_algo;
     f->dict_id = fi.dict_id;
-    f->has_dict = has_dict;
+    f->has_dict = hdr.has_dict;
     return 1;
 }
 
@@ -603,13 +605,14 @@ static void zxc_seek_reader_free(zxc_seek_reader_t* r) {
     ZXC_MEMSET(r, 0, sizeof(*r));
 }
 
-/** @brief Gives @p r frame @p f's dictionary, block size and checksum flag. */
+/** @brief Gives @p r frame @p f's dictionary, block size, checksum flag and algorithm. */
 static int zxc_seek_reader_frame(const zxc_seekable* s, zxc_seek_reader_t* r,
                                  const zxc_seek_frame_t* f) {
     const int rc = zxc_seek_use_dict(s, &r->dctx, &r->held, f);
     if (UNLIKELY(rc != ZXC_OK)) return rc;
     r->dctx.chunk_size = f->block_size;
     r->dctx.checksum_enabled = f->has_checksums && s->verify_checksums;
+    r->dctx.checksum_algo = f->checksum_algo;
     return ZXC_OK;
 }
 

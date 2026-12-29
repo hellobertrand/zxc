@@ -2368,7 +2368,9 @@ int test_stream_tiny_blocks(void) {
     size_t n = 0;
     size_t first_big = 0;
     uint64_t digest = 0;
-    ok = ok && zxc_write_file_header(arc, cap, bs, 1, 0, 0, 0) == ZXC_FILE_HEADER_SIZE;
+    ok = ok && zxc_write_file_header(arc, cap,
+                                     &(zxc_file_header_t){.block_size = bs, .has_checksum = 1}) ==
+                   ZXC_FILE_HEADER_SIZE;
     for (size_t b = 0; ok && b < BLOCKS; b++) {
         const size_t sz = b % GROUP == GROUP - 1 ? bs : b % 3;
         if (sz == bs) {

@@ -295,6 +295,10 @@ static ZXC_ALWAYS_INLINE int zxc_magic_prefix_ok(const uint8_t* p, const size_t 
 /** @brief Current on-disk file format version. A decoder for version N reads 9 to N
  *  (FORMAT.md, Compatibility Rules); others get ZXC_ERROR_BAD_VERSION. */
 #define ZXC_FILE_FORMAT_VERSION 9
+/** @brief Format version the encoder writes, at most @ref ZXC_FILE_FORMAT_VERSION. */
+#define ZXC_FILE_FORMAT_VERSION_WRITE 9
+static_assert(ZXC_FILE_FORMAT_VERSION_WRITE <= ZXC_FILE_FORMAT_VERSION,
+              "the encoder writes a version the decoder does not read");
 
 /** @brief Safety padding appended to buffers to tolerate overruns. */
 #define ZXC_PAD_SIZE 32
@@ -1028,6 +1032,7 @@ typedef struct {
     int level;
     size_t block_size;
     int checksum_enabled;
+    uint8_t checksum_algo; /* ZXC_CHECKSUM_*, no public setter yet */
     int seekable;
     int favor_decode_speed; /* growth budget in percent, 0 = off */
     int favor_encode_speed; /* 1 = on */
@@ -1805,13 +1810,18 @@ static ZXC_ALWAYS_INLINE uint64_t zxc_seek_block_count(const uint64_t total_deco
  * @param[in] input Pointer to the data buffer.
  * @param[in] len Length of the data in bytes.
  * @param[in] seed 0, a previous 32-bit checksum (zero-extended), or a block index.
- * @param[in] hash_method Checksum algorithm identifier (e.g., ZXC_CHECKSUM_RAPIDHASH).
+ * @param[in] algo Checksum algorithm id, one that zxc_read_file_header() accepts.
  * @return The calculated 32-bit hash value.
  */
 static ZXC_ALWAYS_INLINE uint32_t zxc_checksum(const void* RESTRICT input, const size_t len,
-                                               const uint64_t seed, const uint8_t hash_method) {
-    (void)hash_method; /* single algorithm for now; extend when adding more */
-    const uint64_t hash = rapidhash_withSeed(input, len, seed);
+                                               const uint64_t seed, const uint8_t algo) {
+    uint64_t hash;
+    switch (algo) {
+        case ZXC_CHECKSUM_RAPIDHASH:
+        default:  // no other id gets here
+            hash = rapidhash_withSeed(input, len, seed);
+            break;
+    }
 
     return (uint32_t)(hash ^ (hash >> (sizeof(uint32_t) * CHAR_BIT)));
 }
@@ -2140,6 +2150,8 @@ typedef struct {
     uint8_t split_budget_pct;          /**< ZXC_C_FAVOR_DECODE_SPEED: growth budget in
                                             percent, 0 = off. */
     uint8_t encode_speed;              /**< ZXC_C_FAVOR_ENCODE_SPEED: 1 = on. */
+    uint8_t checksum_algo;             /**< Checksum algorithm id, read only when
+                                            checksum_enabled (0 = RapidHash). */
     size_t dict_size;                  /**< Dictionary prefill size (0 = no dictionary). */
     uint8_t* dict_buffer;              /**< [dict | data] concat scratch carved from memory_block
                                             when dict_size > 0 (NULL otherwise). */
@@ -2405,60 +2417,51 @@ typedef struct {
     uint32_t comp_size;      /**< Compressed size excluding this header. */
 } zxc_block_header_t;
 
+/** @brief The fields of a ZXC file header (FORMAT.md, File Header). */
+typedef struct {
+    size_t block_size;      /**< Block size, a power of 2 in [4 KB, 2 MB]. */
+    uint32_t dict_id;       /**< Dictionary ID, 0 without @c has_dict. */
+    uint8_t format_version; /**< Set by the reader; the writer ignores it. */
+    uint8_t has_checksum;   /**< Blocks carry checksums, and the footer a digest. */
+    uint8_t checksum_algo;  /**< Checksum algorithm id, 0 without @c has_checksum. */
+    uint8_t has_dict;       /**< The archive needs a dictionary, whose id may be 0. */
+    uint8_t has_seek;       /**< A SEK block precedes the footer. */
+} zxc_file_header_t;
+
 /**
- * @brief Writes the standard ZXC file header into @p dst.
- *
- * Stores the magic word (little-endian) and the version number into the
- * provided buffer, after checking that it has sufficient capacity.
+ * @brief Writes a ZXC file header into @p dst, in format version
+ *        @ref ZXC_FILE_FORMAT_VERSION_WRITE.
  *
  * @param[out] dst           Destination buffer.
  * @param[in]  dst_capacity  Total capacity of @p dst in bytes.
- * @param[in]  chunk_size    Block size to encode in the header.
- * @param[in]  has_checksum  Non-zero if the checksum bit must be set.
- * @param[in]  has_dict      Non-zero if the archive needs a dictionary.
- * @param[in]  dict_id       Dictionary ID, stored when @p has_dict.
- * @param[in]  has_seek      Non-zero if the archive will carry a SEK block.
+ * @param[in]  hdr           Fields to write.
  *
  * @return Number of bytes written (@c ZXC_FILE_HEADER_SIZE) on success,
  *         or @c ZXC_ERROR_DST_TOO_SMALL if @p dst_capacity is insufficient.
  */
-int zxc_write_file_header(uint8_t* RESTRICT dst, const size_t dst_capacity, const size_t chunk_size,
-                          const int has_checksum, const int has_dict, const uint32_t dict_id,
-                          const int has_seek);
+int zxc_write_file_header(uint8_t* RESTRICT dst, const size_t dst_capacity,
+                          const zxc_file_header_t* RESTRICT hdr);
 
 /**
  * @brief Validates and reads the ZXC file header from @p src.
  *
- * Checks that the source buffer is large enough to contain a ZXC file header
- * and that the magic word and version number match the expected format.
- *
- * @param[in]  src               Pointer to the source buffer.
- * @param[in]  src_size          Size of the source buffer in bytes.
- * @param[out] out_block_size    Optional pointer that receives the recommended
- *                               block size. May be @c NULL.
- * @param[out] out_has_checksum  Optional pointer that receives the checksum
- *                               flag. May be @c NULL.
- * @param[out] out_has_dict      Optional pointer that receives the dictionary
- *                               flag. May be @c NULL.
- * @param[out] out_dict_id       Optional pointer that receives the dictionary
- *                               ID, 0 when the flag is clear. May be @c NULL.
- * @param[out] out_has_seek      Optional pointer that receives the seek-table
- *                               flag. May be @c NULL.
+ * @param[in]  src       Pointer to the source buffer.
+ * @param[in]  src_size  Size of the source buffer in bytes.
+ * @param[out] hdr       The fields read; written only on success.
  *
  * @return @c ZXC_OK on success, or a negative error code (e.g.
  *         @c ZXC_ERROR_SRC_TOO_SMALL, @c ZXC_ERROR_BAD_MAGIC,
  *         @c ZXC_ERROR_BAD_VERSION).
  */
-int zxc_read_file_header(const uint8_t* RESTRICT src, const size_t src_size, size_t* out_block_size,
-                         int* out_has_checksum, int* out_has_dict, uint32_t* out_dict_id,
-                         int* out_has_seek);
+int zxc_read_file_header(const uint8_t* RESTRICT src, const size_t src_size,
+                         zxc_file_header_t* RESTRICT hdr);
 
 /** @brief The verdict on @p n bytes too short for a frame: the header speaks first,
  *  then @ref ZXC_ERROR_SRC_TOO_SMALL. */
 static ZXC_ALWAYS_INLINE int zxc_short_input_verdict(const uint8_t* p, const size_t n) {
-    size_t chunk = 0;
-    const int rc = zxc_read_file_header(p, n < ZXC_FILE_HEADER_SIZE ? n : ZXC_FILE_HEADER_SIZE,
-                                        &chunk, NULL, NULL, NULL, NULL);
+    zxc_file_header_t hdr;
+    const int rc =
+        zxc_read_file_header(p, n < ZXC_FILE_HEADER_SIZE ? n : ZXC_FILE_HEADER_SIZE, &hdr);
     return rc != ZXC_OK ? rc : ZXC_ERROR_SRC_TOO_SMALL;
 }
 
@@ -2515,11 +2518,11 @@ int zxc_container_next(const zxc_scan_src_t* src, uint64_t pos);
  * @param[out] start Offset of the frame's header.
  * @param[out] info  Its header and footer, checked like zxc_get_frame_info().
  * @param[out] footer_len Footer bytes, digest included; may be NULL.
- * @param[out] has_dict   The header's dictionary flag; may be NULL.
+ * @param[out] hdr        The header's fields; may be NULL.
  * @return @ref ZXC_OK, or a negative @ref zxc_error_t.
  */
 int zxc_scan_frame(const zxc_scan_src_t* src, uint64_t end, uint64_t* start, zxc_frame_info_t* info,
-                   size_t* footer_len, int* has_dict);
+                   size_t* footer_len, zxc_file_header_t* hdr);
 
 /**
  * @brief The frame that must span all of @p src: zxc_get_frame_info() and its
@@ -2690,11 +2693,11 @@ static ZXC_ALWAYS_INLINE size_t zxc_frame_tail_len(const uint64_t total) {
  * @param[in]  total      Bytes of the whole input.
  * @param[out] info       Filled on success.
  * @param[out] footer_len Footer bytes, digest included; may be NULL.
- * @param[out] has_dict   The header's dictionary flag; may be NULL.
+ * @param[out] hdr        The header's fields; may be NULL.
  * @return @ref ZXC_OK, or a negative @ref zxc_error_t.
  */
 int zxc_read_frame_info(const uint8_t* header, const uint8_t* tail, size_t tail_len, uint64_t total,
-                        zxc_frame_info_t* info, size_t* footer_len, int* has_dict);
+                        zxc_frame_info_t* info, size_t* footer_len, zxc_file_header_t* hdr);
 
 /** @brief Copies the fields of @p got that fit the caller's @p info_size bytes. */
 static ZXC_ALWAYS_INLINE void zxc_frame_info_copy(zxc_frame_info_t* info, const size_t info_size,
