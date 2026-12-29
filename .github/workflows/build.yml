@@ -22,7 +22,7 @@ jobs:
   # checked on the tag push and again before the release assets are uploaded.
   tag-placement:
     name: Check the tag's branch
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-slim
     permissions:
       contents: read
