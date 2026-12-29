@@ -3,7 +3,7 @@
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
   "name": "zxc",
-  "documentNamespace": "https://github.com/hellobertrand/zxc/sbom/@VERSION@-@COMMIT@",
+  "documentNamespace": "https://github.com/hellobertrand/zxc/sbom/@VERSION@-@COMMIT@-@RUN@",
   "creationInfo": {
     "created": "@CREATED@",
     "creators": ["Tool: zxc-build-workflow"]

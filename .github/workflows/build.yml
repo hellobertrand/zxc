@@ -346,6 +346,7 @@ jobs:
             -e "s|@VERSION@|${VERSION}|g" \
             -e "s|@COMMIT@|${COMMIT}|g" \
             -e "s|@CREATED@|${CREATED}|g" \
+            -e "s|@RUN@|${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}|g" \
             sbom.spdx.json.in > "$SBOM_FILE"
           # Validate JSON syntax
           jq empty "$SBOM_FILE"
