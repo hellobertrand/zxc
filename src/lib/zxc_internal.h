@@ -907,8 +907,12 @@ static_assert(ZXC_HUF_MAX_CODE_LEN_ULTRA <= 0x0F && ZXC_HUF_TABLE_SIZE * 2 == ZX
  *         bit-reader. A structural fact of that unpacker, not tunable. */
 #define ZXC_PIVCO_UNPACK_FLAT_SIMD_MAX 6
 
-/** @brief @c flat_d of a node inside a flat root: no run, no children. */
-#define ZXC_PIVCO_COVERED 0xFFU
+/** @brief Most nodes a tree walk visits: it sizes the walks' queues.
+ *
+ * A walk stops at a leaf, a leaf pair or a flat root. A valid table has at most
+ * 35 of these, and joining them takes 34 more nodes. test_huffman_queue_bound
+ * recomputes the maximum over every tree shape. */
+#define ZXC_PIVCO_MAX_VISITED_NODES (2 * 35 - 1)
 
 /**
  * @brief A PivCo code tree: its canonical shape, by depth.
@@ -931,7 +935,7 @@ typedef struct {
     int16_t base[ZXC_HUF_MAX_CODE_LEN_ULTRA + 1];       /**< Node index of the d-bit prefix 0. */
     int max_depth;
     uint8_t syms[ZXC_HUF_NUM_SYMBOLS];    /**< Leaf symbols, depth by depth. */
-    uint8_t flat_d[ZXC_PIVCO_NODE_SLOTS]; /**< Flat-root depth, 0, or ::ZXC_PIVCO_COVERED. */
+    uint8_t flat_d[ZXC_PIVCO_NODE_SLOTS]; /**< Flat-root depth, or 0. */
 } zxc_pivco_tree_t;
 
 /**
