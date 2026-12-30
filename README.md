@@ -1,5 +1,7 @@
 # ZXC - Lossless Compression Built for Ultra-Fast Decode
 
+**Decodes up to 2.45x faster than LZ4, at a smaller size.** Compress once, decompress everywhere.
+
 [![Build & Release](https://github.com/hellobertrand/zxc/actions/workflows/build.yml/badge.svg)](https://github.com/hellobertrand/zxc/actions/workflows/build.yml)
 [![Fuzzing Status](https://oss-fuzz-build-logs.storage.googleapis.com/badges/zxc.svg)](https://oss-fuzz-build-logs.storage.googleapis.com/index.html#zxc)
 [![Code Coverage](https://codecov.io/github/hellobertrand/zxc/branch/main/graph/badge.svg?token=LHA03HOA1X)](https://codecov.io/github/hellobertrand/zxc)
@@ -8,11 +10,36 @@
 
 <!-- [![Latest release](https://img.shields.io/github/v/release/hellobertrand/zxc)](https://github.com/hellobertrand/zxc/releases/latest) -->
 
+<p align="center">
+  <a href="docs/images/bench-bars.svg">
+    <img src="docs/images/bench-bars.svg" alt="Decompression speed of ZXC levels -1, -3, -6 and -7 next to lz4 --fast, lz4, lz4hc -12 and zstd -1 on Apple M3, Google Axion, AMD Zen 5 and AMD Zen 3: ZXC is faster at a smaller size in every pair" width="100%">
+  </a>
+</p>
+
 ZXC is a fast lossless compression algorithm, targeting write-once, read-many workloads: data compressed once at build time, then decompressed on every device that reads it. It features an extremely fast decoder, with speeds of multiple GB/s per core: levels -1 to -6 decode 1.05x to 2.45x faster than LZ4 (`lz4 --fast`, `lz4` or `lz4hc`, whichever matches the ratio) at an equal or better compression ratio. Level -7, the densest, compresses better than `zstd -1` while decoding up to 3.2x faster.
 
 ZXC also provides seekable archives for O(1) random access, in-place decompression, and dictionary compression for small data.
 
 The ZXC format is fully specified in [FORMAT.md](docs/FORMAT.md) and guarded by public conformance vectors. This repository is the reference implementation, provided as an open-source BSD 3-Clause licensed C library and a command line utility producing and decoding `.zxc` files, with official bindings for Rust, Python, Node.js, Go and WASM. The design is described in the [whitepaper](docs/WHITEPAPER.md).
+
+**Used in** [ClickHouse](https://clickhouse.com/docs/reference/statements/create/table/codec) (beta column codec) · **Packaged in** Debian 14, Ubuntu 26.10, Homebrew, vcpkg, Conan, Winget, Scoop · **Benchmarked in** lzbench & TurboBench
+
+## Quickstart
+
+```bash
+brew install zxc                      # or vcpkg, Conan, winget, Scoop
+zxc assets.tar                        # -> assets.tar.zxc
+zxc -d assets.tar.zxc restored.tar
+```
+
+More: [other packages and prebuilt binaries](#installation) · [CLI](#1-cli) · [C API](#2-api)
+
+## When to use ZXC
+
+- **Yes, for data written once and read many times:** game assets, app bundles, firmware, content delivery, column stores.
+- **Yes, if you need** O(1) random access, in-place decompression, or dictionaries for small payloads.
+- **No, if you compress as often as you read:** `zxc -3` compresses 2.3x to 2.4x slower than `lz4`.
+- **No, if size matters more than decode speed:** `zstd -3` compresses smaller, 31.20 % against 33.06 % for `zxc -7`.
 
 ## Benchmarks
 
@@ -27,12 +54,6 @@ The ZXC format is fully specified in [FORMAT.md](docs/FORMAT.md) and guarded by 
 
 ZXC also compresses smaller in each pairing: 61.76 % vs 61.90 %, 46.20 % vs 47.32 %, 36.20 % vs
 36.46 % and 33.06 % vs 34.53 % of the original size. `-6` also compresses 1.1x to 1.4x faster than `lz4hc -12`.
-
-<p align="center">
-  <a href="docs/images/bench-bars.svg">
-    <img src="docs/images/bench-bars.svg" alt="Decompression speed of ZXC levels -1, -3, -6 and -7 next to lz4 --fast, lz4, lz4hc -12 and zstd -1 on Apple M3, Google Axion, AMD Zen 5 and AMD Zen 3: ZXC is faster at a smaller size in every pair" width="100%">
-  </a>
-</p>
 
 Measured with lzbench 2.4.2 (by [@inikep](https://github.com/inikep)), `MOREFLAGS="-march=native"`:
 Apple M3 (Clang 21, macOS 27), Google Axion / Neoverse-V2 (GCC 14, GCP C4A), AMD EPYC 9B45 / Zen 5
@@ -204,8 +225,6 @@ Apple M3 (ARM64)
 - **Small payloads too.** A trained dictionary recovers ratio on 4–128 KB blocks ([details](#dictionary-compression)).
 - **Runs everywhere.** x86_64, ARM64, ARMv7, ARMv6, RISC-V, LoongArch, POWER, s390x, i386, with hand-tuned SIMD (AVX2/AVX-512/NEON/LSX).
 - **Production-grade.** Continuously fuzzed by OSS-Fuzz, ASan/UBSan/Valgrind-clean, a [specified wire format](docs/FORMAT.md) with conformance vectors, signed releases, BSD-3-Clause.
-
-**Used in** [ClickHouse](https://clickhouse.com/docs/reference/statements/create/table/codec) (beta column codec) · **Packaged in** Debian 14, Ubuntu 26.10, Homebrew, vcpkg, Conan, Winget, Scoop · **Benchmarked in** lzbench & TurboBench
 
 ## Compression Levels
 
