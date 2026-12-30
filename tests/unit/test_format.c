@@ -741,7 +741,7 @@ int test_huffman_queue_bound(void) {
 
     uint8_t code_len[S] = {0};
     int nsym = 0;
-    for (int l = 1, w = 2, s = S; w > 0; l++) {
+    for (int l = 1, w = 2, s = S; l <= L && w > 0; l++) {
         const int n = pick[l][w][s];
         for (int i = 0; i < n; i++) code_len[nsym++] = (uint8_t)l;
         s -= n;

@@ -1055,7 +1055,7 @@ static int zxc_pivco_tree_build(const uint8_t* RESTRICT code_len, zxc_pivco_tree
 
     // Leaves in symbol order, depth by depth, eight symbols a step. A step
     // stores eight bytes whatever it holds.
-    uint8_t leaves[ZXC_HUF_NUM_SYMBOLS + 8];
+    uint8_t leaves[ZXC_HUF_NUM_SYMBOLS + 8] = {0};
     size_t n_present = 0;
     t->leaf_base[0] = 0;
     for (int l = 1; l <= ZXC_HUF_MAX_CODE_LEN_ULTRA; l++) {
