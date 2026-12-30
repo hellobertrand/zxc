@@ -938,22 +938,19 @@ void zxc_huf_pack_lengths(const uint8_t* RESTRICT code_len, uint8_t* RESTRICT ou
 #endif /* !ZXC_HUF_NO_ENCODER */
 
 int zxc_huf_unpack_lengths(const uint8_t* RESTRICT in, uint8_t* RESTRICT code_len) {
-    int max_len = 0;
-    int n_present = 0;
-    for (int i = 0; i < ZXC_HUF_NUM_SYMBOLS; i += 2) {
-        const uint8_t b = in[i >> 1];
-        const uint8_t lo = b & 0x0F;
-        const uint8_t hi = (uint8_t)(b >> 4);
-        code_len[i] = lo;
-        code_len[i + 1] = hi;
-        if (lo > max_len) max_len = lo;
-        if (hi > max_len) max_len = hi;
-        if (lo) n_present++;
-        if (hi) n_present++;
+    uint64_t any = 0;
+    uint64_t over = 0;
+    for (int i = 0; i < ZXC_HUF_TABLE_SIZE; i += 4) {
+        // Spread eight nibbles over eight bytes.
+        uint64_t x = zxc_le32(in + i);
+        x = (x | (x << 16)) & 0x0000FFFF0000FFFFULL;
+        x = (x | (x << 8)) & 0x00FF00FF00FF00FFULL;
+        x = (x | (x << 4)) & 0x0F0F0F0F0F0F0F0FULL;
+        any |= x;
+        over |= x & (x >> 1) & 0x0404040404040404ULL; /* 12 to 15 */
+        zxc_store_le64(code_len + 2 * i, x);
     }
-    if (UNLIKELY(max_len > ZXC_HUF_MAX_CODE_LEN_ULTRA || n_present == 0))
-        return ZXC_ERROR_CORRUPT_DATA;
-    return ZXC_OK;
+    return UNLIKELY(over || !any) ? ZXC_ERROR_CORRUPT_DATA : ZXC_OK;
 }
 
 // ===========================================================================
@@ -1004,19 +1001,23 @@ static ZXC_ALWAYS_INLINE int zxc_pivco_flat_leaves(const zxc_pivco_tree_t* RESTR
     return t->leaf_base[e] + t->base[e] - t->node_base[e] + ((g - t->base[d]) << D);
 }
 
-/** @brief Reorders @p s[0, 2^D) by bit-reversed index (an involution), D <= 8. */
-static void zxc_pivco_bitrev_permute(uint8_t* RESTRICT s, const int D) {
-    // The first and last entries are their own images.
-    for (uint32_t r = 1; r + 1 < 1U << D; r++) {
-        // Byte reversal by multiplication, then down to D bits.
-        const uint64_t spread = (r * 0x0802ULL & 0x22110ULL) | (r * 0x8020ULL & 0x88440ULL);
-        const uint32_t c = (uint32_t)(spread * 0x10101ULL >> 16 & 0xFFU) >> (8 - D);
-        if (r < c) {
-            const uint8_t x = s[r];
-            s[r] = s[c];
-            s[c] = x;
-        }
-    }
+/**
+ * @brief First child of internal node @p g at depth @p d, or 0 when its run
+ *        holds all there is below: a flat root, or the parent of two leaves.
+ */
+static ZXC_ALWAYS_INLINE int zxc_pivco_kid(const zxc_pivco_tree_t* RESTRICT t, const int d,
+                                           const int g) {
+    const int below = t->node_base[d + 1];
+    const int kid = below + 2 * (g - t->node_base[d] - zxc_pivco_leaves(t, d));
+    return (t->flat_d[g] || kid + 1 < below + zxc_pivco_leaves(t, d + 1)) ? 0 : kid;
+}
+
+/** @brief Byte i of the result: the bits set in bytes 0 to i of @p v. */
+static ZXC_ALWAYS_INLINE uint64_t zxc_pivco_prefix_popcnt8(uint64_t v) {
+    v -= (v >> 1) & 0x5555555555555555ULL;
+    v = (v & 0x3333333333333333ULL) + ((v >> 2) & 0x3333333333333333ULL);
+    v = (v + (v >> 4)) & 0x0F0F0F0F0F0F0F0FULL;
+    return v * 0x0101010101010101ULL;
 }
 
 /**
@@ -1029,28 +1030,61 @@ static void zxc_pivco_bitrev_permute(uint8_t* RESTRICT s, const int D) {
  * @return 0 on success, -1 on malformed lengths.
  */
 static int zxc_pivco_tree_build(const uint8_t* RESTRICT code_len, zxc_pivco_tree_t* RESTRICT t) {
-    uint16_t bl_count[UINT8_MAX + 1] = {0}; /* any byte value: checked below */
-    int n_seen = 0;
-    for (int g = 0; g < ZXC_HUF_NUM_SYMBOLS; g += 8) {
-        if (zxc_le64(code_len + g) == 0) continue; /* eight absent symbols */
-        for (int s = g; s < g + 8; s++) bl_count[code_len[s]]++;
-        n_seen += 8;
+    const uint64_t lsb = 0x0101010101010101ULL;
+
+    // The symbols of each length as a bit set, from the four bit planes of the
+    // lengths: no count or position waits for the previous symbol's.
+    uint64_t sets[ZXC_HUF_MAX_CODE_LEN_ULTRA + 1][ZXC_HUF_NUM_SYMBOLS / 64];
+    uint64_t any = 0; /* any byte value: checked below */
+    uint64_t over = 0;
+    for (int w = 0; w < ZXC_HUF_NUM_SYMBOLS / 64; w++) {
+        uint64_t p[4] = {0};
+        for (int i = 0; i < 64; i += 8) {
+            const uint64_t x = zxc_le64(code_len + 64 * w + i);
+            any |= x;
+            // The product gathers the low bit of each byte in the top one.
+            for (int b = 0; b < 4; b++)
+                p[b] |= ((((x >> b) & lsb) * 0x0102040810204080ULL) >> 56) << i;
+        }
+        over |= p[2] & p[3]; /* 12 to 15 */
+        const uint64_t lo[4] = {~p[0] & ~p[1], p[0] & ~p[1], ~p[0] & p[1], p[0] & p[1]};
+        const uint64_t hi[3] = {~p[2] & ~p[3], p[2] & ~p[3], ~p[2] & p[3]};
+        for (int l = 1; l <= ZXC_HUF_MAX_CODE_LEN_ULTRA; l++) sets[l][w] = lo[l & 3] & hi[l >> 2];
     }
-    const int n_present = n_seen - bl_count[0];
-    bl_count[0] = 0;
-    int max_depth = 0;
-    int n_valid = 0;
+    if (UNLIKELY((any & (lsb * 0xF0U)) || over)) return -1;
+
+    // Leaves in symbol order, depth by depth, eight symbols a step. A step
+    // stores eight bytes whatever it holds.
+    uint8_t leaves[ZXC_HUF_NUM_SYMBOLS + 8] = {0};
+    size_t n_present = 0;
+    t->leaf_base[0] = 0;
     for (int l = 1; l <= ZXC_HUF_MAX_CODE_LEN_ULTRA; l++) {
-        n_valid += bl_count[l];
-        if (bl_count[l]) max_depth = l;
+        t->leaf_base[l] = (uint16_t)n_present;
+        for (int w = 0; w < ZXC_HUF_NUM_SYMBOLS / 64; w++) {
+            const uint64_t set = sets[l][w];
+            if (!set) continue;
+            const uint64_t ends = zxc_pivco_prefix_popcnt8(set);
+            for (int i = 0; i < 64; i += 8) {
+                uint64_t row;
+                ZXC_MEMCPY(&row, zxc_pivco_pack_u8[(uint8_t)(set >> i)], sizeof(row));
+                row += (uint64_t)(64 * w + i) * lsb;
+                ZXC_MEMCPY(leaves + n_present + (uint8_t)((ends << 8) >> i), &row, sizeof(row));
+            }
+            n_present += (size_t)(ends >> 56);
+        }
     }
-    if (UNLIKELY(n_present == 0 || n_valid != n_present)) return -1;
+    t->leaf_base[ZXC_HUF_MAX_CODE_LEN_ULTRA + 1] = (uint16_t)n_present;
+
+    int max_depth = 0;
+    uint32_t kraft = 0;
+    for (int l = 1; l <= ZXC_HUF_MAX_CODE_LEN_ULTRA; l++) {
+        const int n = zxc_pivco_leaves(t, l);
+        kraft += (uint32_t)n << (ZXC_HUF_MAX_CODE_LEN_ULTRA - l);
+        if (n) max_depth = l;
+    }
     if (n_present >= 2) {
-        uint32_t kraft = 0;
-        for (int l = 1; l <= ZXC_HUF_MAX_CODE_LEN_ULTRA; l++)
-            kraft += (uint32_t)bl_count[l] << (ZXC_HUF_MAX_CODE_LEN_ULTRA - l);
         if (UNLIKELY(kraft != (1U << ZXC_HUF_MAX_CODE_LEN_ULTRA))) return -1;
-    } else if (UNLIKELY(bl_count[1] != 1)) {
+    } else if (UNLIKELY(n_present == 0 || max_depth != 1)) {
         return -1; /* the lone symbol is pinned at length 1 */
     }
     t->max_depth = max_depth;
@@ -1060,46 +1094,34 @@ static int zxc_pivco_tree_build(const uint8_t* RESTRICT code_len, zxc_pivco_tree
     unsigned width = 1;
     unsigned first = 0;
     t->node_base[0] = 0;
-    t->leaf_base[0] = 0;
     for (int d = 0; d <= max_depth; d++) {
+        const unsigned n = (unsigned)zxc_pivco_leaves(t, d);
         t->base[d] = (int16_t)(t->node_base[d] - (int)first);
         t->node_base[d + 1] = (uint16_t)(t->node_base[d] + width);
-        t->leaf_base[d + 1] = (uint16_t)(t->leaf_base[d] + bl_count[d]);
-        first = 2 * (first + bl_count[d]);
-        width = (d == 0 && n_present == 1) ? 1U : 2 * (width - bl_count[d]);
-    }
-
-    // Absent symbols land past the leaves, which spares a branch per symbol.
-    uint16_t pos[ZXC_HUF_MAX_CODE_LEN_ULTRA + 1];
-    for (int d = 1; d <= max_depth; d++) pos[d] = t->leaf_base[d];
-    pos[0] = (uint16_t)n_present;
-    for (int g = 0; g < ZXC_HUF_NUM_SYMBOLS; g += 8) {
-        if (zxc_le64(code_len + g) == 0) continue;
-        for (int s = g; s < g + 8; s++) t->syms[pos[code_len[s]]++] = (uint8_t)s;
+        first = 2 * (first + n);
+        width = (d == 0 && n_present == 1) ? 1U : 2 * (width - n);
     }
 
     // FORMAT RULE: a flat root is a MAXIMAL complete subtree of depth D >= 2
     // (D = 1 is a leaf pair): a maximal dyadic block of the prefixes of one
-    // depth's leaves. Its inner nodes are covered. The wire packs a path LSB
-    // first, so leaf r has packed code r bit-reversed: store the leaves in that
-    // order.
+    // depth's leaves. The wire packs a path LSB first, so leaf r has packed
+    // code r bit-reversed: store the leaves in that order.
+    ZXC_MEMCPY(t->syms, leaves, sizeof(t->syms));
     ZXC_MEMSET(t->flat_d, 0, (size_t)t->node_base[max_depth + 1] + 1);
     for (int l = 2; l <= max_depth; l++) {
-        uint8_t* leaves = t->syms + t->leaf_base[l];
+        uint32_t at = t->leaf_base[l];
         uint32_t p = (uint32_t)(t->node_base[l] - t->base[l]);
-        const uint32_t end = p + bl_count[l];
+        const uint32_t end = p + (uint32_t)zxc_pivco_leaves(t, l);
         while (end - p >= 4) {
             const int fit = (int)zxc_log2_u32(end - p);
             const int align = p ? zxc_ctz32(p) : l;
             const int D = align < fit ? align : fit;
             if (D >= 2) {
                 t->flat_d[t->base[l - D] + (int)(p >> D)] = (uint8_t)D;
-                for (int h = D - 1; h > 0; h--)
-                    ZXC_MEMSET(t->flat_d + t->base[l - h] + (p >> h), ZXC_PIVCO_COVERED,
-                               (size_t)1 << (D - h));
-                zxc_pivco_bitrev_permute(leaves, D);
+                for (uint32_t r = 0; r < 1U << D; r++)
+                    t->syms[at + r] = leaves[at + (zxc_pivco_rev_u8[r] >> (8 - D))];
             }
-            leaves += (size_t)1 << D;
+            at += 1U << D;
             p += 1U << D;
         }
     }
@@ -1111,8 +1133,7 @@ static int zxc_pivco_tree_build(const uint8_t* RESTRICT code_len, zxc_pivco_tree
 /**
  * @brief Per-node symbol counts from the histogram (encoder / size estimate).
  *
- * Bottom-up; the slot counts 0. Covered nodes are counted too: callers skip
- * them by @c flat_d.
+ * Bottom-up; the slot counts 0. Every node is counted, inside a flat root too.
  */
 static void zxc_pivco_counts(const zxc_pivco_tree_t* RESTRICT t, const uint32_t* RESTRICT freq,
                              uint32_t* RESTRICT count) {
@@ -1168,17 +1189,27 @@ static ZXC_ALWAYS_INLINE size_t zxc_pivco_run_bytes(const uint32_t count, const 
 /**
  * @brief Payload size, and each run's first bit as a cursor if @p cur is set.
  *
- * Runs: every uncovered internal node, in wire order. Estimator and encoder
- * share this walk, so their sizes cannot drift.
+ * Runs: every internal node outside a flat root, in wire order. Estimator and
+ * encoder share this walk, so their sizes cannot drift.
  */
 static size_t zxc_pivco_layout(const zxc_pivco_tree_t* RESTRICT t, const uint32_t* RESTRICT count,
                                uint32_t* RESTRICT cur) {
+    uint16_t node[ZXC_PIVCO_MAX_VISITED_NODES];
+    node[0] = 0;
+    int i = 0;
+    int tail = 1;
     size_t total = 0;
     for (int d = 0; d < t->max_depth; d++) {
-        for (int g = t->node_base[d] + zxc_pivco_leaves(t, d); g < t->node_base[d + 1]; g++) {
-            if (t->flat_d[g] == ZXC_PIVCO_COVERED) continue;
+        const int inner = t->node_base[d] + zxc_pivco_leaves(t, d);
+        for (const int end = tail; i < end; i++) {
+            const int g = node[i];
+            if (g < inner) continue; /* a leaf has no run */
             if (cur) cur[g] = (uint32_t)(total << 3);
             total += zxc_pivco_run_bytes(count[g], t->flat_d[g]);
+            const int kid = zxc_pivco_kid(t, d, g);
+            if (!kid) continue;
+            node[tail++] = (uint16_t)kid;
+            node[tail++] = (uint16_t)(kid + 1);
         }
     }
     return total;
@@ -2384,10 +2415,11 @@ static ZXC_ALWAYS_INLINE size_t zxc_pivco_whole_steps(const uint32_t count, cons
  *
  * Pass 1 (sizing) walks the wire order once: each internal node's bit run is
  * located, bounds-checked and popcounted, which yields both children's symbol
- * counts. Pass 2 rebuilds sequences bottom-up, one level at a time,
- * ping-ponging between dst (even depths, depth 0 = final output) and scratch
- * (odd depths); a level's writes never alias its reads. A flat root's leaves,
- * stored in packed-code order, are its code -> symbol table.
+ * counts. Nothing under a flat root or a leaf pair is visited. Pass 2 rebuilds
+ * sequences bottom-up, one level at a time, ping-ponging between dst (even
+ * depths, depth 0 = final output) and scratch (odd depths); a level's writes
+ * never alias its reads. A flat root's leaves, stored in packed-code order, are
+ * its code -> symbol table.
  */
 static int zxc_pivco_decode_core(const uint8_t* RESTRICT payload, const size_t payload_size,
                                  uint8_t* RESTRICT dst, const size_t n,
@@ -2395,104 +2427,104 @@ static int zxc_pivco_decode_core(const uint8_t* RESTRICT payload, const size_t p
     // No symbol means no run to read; the caller has validated the table.
     if (UNLIKELY(n == 0)) return ZXC_OK;
 
-    // Pass 1, in wire order: node counts from the partition bits, and where
-    // each depth's runs start. Leaf-pair children (emitted by their parent) and
-    // a flat root's inside get count 0: empty runs, nothing to flag.
-    uint32_t count[ZXC_PIVCO_NODE_SLOTS];
+    // Pass 1, in wire order: queue the nodes and count their symbols from the
+    // partition bits. first[d] and lvl_run[d] are where depth d's nodes and
+    // runs start.
+    uint32_t count[ZXC_PIVCO_MAX_VISITED_NODES];
+    uint16_t node[ZXC_PIVCO_MAX_VISITED_NODES];
+    int first[ZXC_HUF_MAX_CODE_LEN_ULTRA + 2];
     const uint8_t* lvl_run[ZXC_HUF_MAX_CODE_LEN_ULTRA];
-    const int slot = t->node_base[t->max_depth + 1];
+    const int max_depth = t->max_depth;
     count[0] = (uint32_t)n;
-    count[slot] = 0;
+    node[0] = 0;
+    first[0] = 0;
+    int tail = 1;
     const uint8_t* p = payload;
     const uint8_t* const pend = payload + payload_size;
-    for (int d = 0; d < t->max_depth; d++) {
+    for (int d = 0; d < max_depth; d++) {
         lvl_run[d] = p;
-        const int L = zxc_pivco_leaves(t, d);
-        const int N = t->node_base[d + 1] - t->node_base[d];
-        const int Lc = zxc_pivco_leaves(t, d + 1);
-        const uint32_t* const cnt = count + t->node_base[d];
-        uint32_t* const ccnt = count + t->node_base[d + 1];
-        const uint8_t* const fd = t->flat_d + t->node_base[d];
-        for (int i = L; i < N; i++) {
-            const uint32_t c = cnt[i];
-            const int k2 = 2 * (i - L); /* first child */
-            if (fd[i]) {
-                // Packed-code run: no partition below, nothing to popcount.
-                const size_t fbytes = zxc_pivco_run_bytes(c, fd[i]);
-                if (UNLIKELY((size_t)(pend - p) < fbytes)) return ZXC_ERROR_CORRUPT_DATA;
-                p += fbytes;
-                ccnt[k2] = 0;
-                ccnt[k2 + 1] = 0;
-                continue;
-            }
-            const size_t nbytes = zxc_pivco_run_bytes(c, 0); /* merge node: c partition bits */
+        first[d + 1] = tail;
+        const int inner = t->node_base[d] + zxc_pivco_leaves(t, d);
+        for (int i = first[d]; i < first[d + 1]; i++) {
+            const int g = node[i];
+            if (g < inner) continue; /* a leaf has no run */
+            const uint32_t c = count[i];
+            const size_t nbytes = zxc_pivco_run_bytes(c, t->flat_d[g]);
             if (UNLIKELY((size_t)(pend - p) < nbytes)) return ZXC_ERROR_CORRUPT_DATA;
-            // popcount of the c valid bits = the right child's count. The last
-            // word drops what follows the run: padding bits would inflate `ones`.
-            uint32_t ones = 0;
-            const uint8_t* q = p;
-            for (uint32_t left = c >> 6; left; left--, q += 8)
-                ones += (uint32_t)zxc_pivco_popcnt64(zxc_le64(q));
-            if (c & 63U) {
-                uint8_t last[8] = {0};
-                if (UNLIKELY(pend - q < 8)) {
-                    ZXC_MEMCPY(last, q, (size_t)(pend - q));
-                    q = last;
+            const int kid = zxc_pivco_kid(t, d, g);
+            if (kid) {
+                // popcount of the c valid bits = the right child's count. The last
+                // word drops what follows the run: padding bits would inflate `ones`.
+                uint32_t ones = 0;
+                const uint8_t* q = p;
+                for (uint32_t left = c >> 6; left; left--, q += 8)
+                    ones += (uint32_t)zxc_pivco_popcnt64(zxc_le64(q));
+                if (c & 63U) {
+                    uint8_t last[8] = {0};
+                    if (UNLIKELY(pend - q < 8)) {
+                        ZXC_MEMCPY(last, q, (size_t)(pend - q));
+                        q = last;
+                    }
+                    ones += (uint32_t)zxc_pivco_popcnt64(zxc_le64(q) & ((1ULL << (c & 63U)) - 1U));
                 }
-                ones += (uint32_t)zxc_pivco_popcnt64(zxc_le64(q) & ((1ULL << (c & 63U)) - 1U));
+                if (UNLIKELY(ones > c)) return ZXC_ERROR_CORRUPT_DATA;
+                node[tail] = (uint16_t)kid;
+                count[tail++] = c - ones;
+                node[tail] = (uint16_t)(kid + 1);
+                count[tail++] = ones;
             }
             p += nbytes;
-            if (UNLIKELY(ones > c)) return ZXC_ERROR_CORRUPT_DATA;
-            const int leaf_pair = k2 + 1 < Lc;
-            ccnt[k2] = leaf_pair ? 0 : c - ones;
-            ccnt[k2 + 1] = leaf_pair ? 0 : ones;
         }
     }
+    first[max_depth + 1] = tail;
     // The slot stands for the lone-symbol root's missing child: no 1 bits.
-    if (UNLIKELY(count[slot] != 0)) return ZXC_ERROR_CORRUPT_DATA;
+    if (UNLIKELY(node[tail - 1] == t->node_base[max_depth + 1] && count[tail - 1] != 0))
+        return ZXC_ERROR_CORRUPT_DATA;
 
-    // Pass 2, bottom-up. Runs and children follow position order, so two
-    // running offsets replace per-node tables.
-    for (int d = t->max_depth; d >= 0; d--) {
+    // Pass 2, bottom-up. Runs and children follow queue order, so running
+    // offsets replace per-node tables.
+    for (int d = max_depth; d >= 0; d--) {
         uint8_t* const buf_d = (d & 1) ? scratch : dst;
         const uint8_t* const buf_c = (d & 1) ? dst : scratch; /* children at d+1 (read-only) */
-        const int L = zxc_pivco_leaves(t, d);
-        const int N = t->node_base[d + 1] - t->node_base[d];
-        const uint32_t* const cnt = count + t->node_base[d];
+        const int inner = t->node_base[d] + zxc_pivco_leaves(t, d);
         const uint8_t* const sym = t->syms + t->leaf_base[d];
+        const int end = first[d + 1];
         size_t off = 0;
-        for (int i = 0; i < L; i++) {
-            if (cnt[i]) ZXC_MEMSET(buf_d + off, sym[i], cnt[i]);
-            off += cnt[i];
+        int i = first[d];
+        for (; i < end && node[i] < inner; i++) {
+            if (count[i]) ZXC_MEMSET(buf_d + off, sym[node[i] - t->node_base[d]], count[i]);
+            off += count[i];
         }
-        if (d == t->max_depth) continue; /* leaves only, as in pass 1 */
+        if (d == max_depth) continue; /* leaves only, as in pass 1 */
         const uint8_t* run = lvl_run[d];
-        const uint32_t* const ccnt = count + t->node_base[d + 1];
         const uint8_t* const csym = t->syms + t->leaf_base[d + 1];
-        const int Lc = zxc_pivco_leaves(t, d + 1);
-        const uint8_t* const fd = t->flat_d + t->node_base[d];
+        const uint32_t* ccnt = count + end;
         size_t coff = 0;
-        for (int i = L; i < N; i++) {
-            const uint32_t c = cnt[i];
-            const int k2 = 2 * (i - L);
+        for (; i < end; i++) {
+            const int g = node[i];
+            const uint32_t c = count[i];
+            const int D = t->flat_d[g];
+            const int kid = zxc_pivco_kid(t, d, g);
             if (c) {
-                const size_t w = zxc_pivco_whole_steps(c, fd[i], (size_t)(pend - run));
-                if (fd[i]) {
-                    const int D = fd[i];
-                    const int leaves = zxc_pivco_flat_leaves(t, t->node_base[d] + i, d, D);
+                const size_t w = zxc_pivco_whole_steps(c, (uint8_t)D, (size_t)(pend - run));
+                if (D) {
                     zxc_pivco_unpack_flat(buf_d + off, w, D, run, (size_t)(pend - run),
-                                          t->syms + leaves);
-                } else if (k2 + 1 < Lc) {
+                                          t->syms + zxc_pivco_flat_leaves(t, g, d, D));
+                } else if (!kid) {
+                    const int k2 = 2 * (g - inner);
                     zxc_pivco_emit_leaf_pair(buf_d + off, w, csym[k2], csym[k2 + 1], run);
                 } else {
                     // MSan keeps the shadow of the bytes a shuffle loads but never selects.
                     ZXC_MSAN_UNPOISON(buf_c + coff + c, w - c + 16);
-                    zxc_pivco_merge(buf_d + off, buf_c + coff, ccnt[k2], w, run);
+                    zxc_pivco_merge(buf_d + off, buf_c + coff, ccnt[0], w, run);
                 }
             }
-            run += zxc_pivco_run_bytes(c, fd[i]);
+            run += zxc_pivco_run_bytes(c, (uint8_t)D);
             off += c;
-            coff += ccnt[k2] + ccnt[k2 + 1];
+            if (kid) {
+                coff += c;
+                ccnt += 2;
+            }
         }
     }
     return ZXC_OK;

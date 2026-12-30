@@ -162,15 +162,18 @@ static int nudge_cost_matches_tree(const char* label, const uint8_t* code_len,
     uint64_t rbits = 0;
     for (int s = 0; s < ZXC_HUF_NUM_SYMBOLS; s++) rbits += (uint64_t)code_len[s] * freq[s];
     uint64_t rtouches = 0;
+    uint8_t hidden[ZXC_PIVCO_NODE_SLOTS] = {0}; /* nodes inside a flat root */
     for (int d = 0; d <= tree.max_depth; d++) {
         const int L = tree.leaf_base[d + 1] - tree.leaf_base[d];
         const int N = tree.node_base[d + 1] - tree.node_base[d];
-        /* A flat or covered parent hides its children. */
-        const uint8_t* parent =
-            d ? tree.flat_d + tree.node_base[d - 1] + tree.leaf_base[d] - tree.leaf_base[d - 1]
-              : NULL;
+        const int inner_up =
+            d ? tree.node_base[d - 1] + tree.leaf_base[d] - tree.leaf_base[d - 1] : 0;
         for (int i = 0; i < N; i++) {
-            if (parent && parent[i >> 1]) continue;
+            if (d) {
+                const int parent = inner_up + (i >> 1);
+                hidden[tree.node_base[d] + i] = hidden[parent] || tree.flat_d[parent];
+            }
+            if (hidden[tree.node_base[d] + i]) continue;
             const uint32_t c = count[tree.node_base[d] + i];
             if (i < L) {
                 /* Lone leaf memset; leaf-pair children are emitted by the parent. */
@@ -690,6 +693,75 @@ int test_huffman_flat_depths(void) {
             printf("Failed [D=%d]: encode %d, decode %d, or roundtrip mismatch\n", D, written, rc);
             return 0;
         }
+    }
+
+    printf("PASS\n\n");
+    return 1;
+}
+
+/* ZXC_PIVCO_MAX_VISITED_NODES sizes stack arrays: it must hold for every table the
+ * decoder accepts. Explore them all by shape, then decode the worst one. */
+int test_huffman_queue_bound(void) {
+    printf("=== TEST: Unit - Huffman node queue bound over every tree shape ===\n");
+
+    enum { S = ZXC_HUF_NUM_SYMBOLS, L = ZXC_HUF_MAX_CODE_LEN_ULTRA, N = 4099 };
+    /* Most blocks (leaves, leaf pairs, flat roots) from depth l down, with w
+     * nodes there and s symbols left; -1 when no tree fits. */
+    static int16_t most[L + 2][S + 1][S + 1];
+    static int16_t pick[L + 2][S + 1][S + 1];
+    memset(most, -1, sizeof(most));
+    for (int s = 0; s <= S; s++) most[L + 1][0][s] = 0;
+    for (int l = L; l >= 1; l--) {
+        for (int s = 0; s <= S; s++) most[l][0][s] = 0;
+        for (int w = 1; w <= S && w <= 1 << l; w++) {
+            for (int n = 0; n <= w; n++) {
+                const int below = 2 * (w - n);
+                if (below > S) continue;
+                int blocks = 0;
+                for (int p = (1 << l) - w, end = p + n; p < end; blocks++) {
+                    int size = 1;
+                    while (p % (2 * size) == 0 && p + 2 * size <= end) size *= 2;
+                    p += size;
+                }
+                for (int s = n + below; s <= S; s++) {
+                    const int rest = most[l + 1][below][s - n];
+                    if (rest < 0 || rest + blocks <= most[l][w][s]) continue;
+                    most[l][w][s] = (int16_t)(rest + blocks);
+                    pick[l][w][s] = (int16_t)n;
+                }
+            }
+        }
+    }
+    const int queue = 2 * most[1][2][S] - 1;
+    if (queue != ZXC_PIVCO_MAX_VISITED_NODES) {
+        printf("Failed: a walk visits up to %d nodes, ZXC_PIVCO_MAX_VISITED_NODES is %d\n", queue,
+               ZXC_PIVCO_MAX_VISITED_NODES);
+        return 0;
+    }
+
+    uint8_t code_len[S] = {0};
+    int nsym = 0;
+    for (int l = 1, w = 2, s = S; l <= L && w > 0; l++) {
+        const int n = pick[l][w][s];
+        for (int i = 0; i < n; i++) code_len[nsym++] = (uint8_t)l;
+        s -= n;
+        w = 2 * (w - n);
+    }
+    static uint8_t lit[N];
+    static uint8_t enc[ZXC_HUF_TABLE_SIZE + 2 * N];
+    static uint8_t dec[N + ZXC_PAD_SIZE];
+    static uint8_t scr[N + ZXC_PIVCO_SCRATCH_PAD];
+    uint32_t freq[S] = {0};
+    for (size_t i = 0; i < N; i++) {
+        lit[i] = (uint8_t)(i < (size_t)nsym ? i : zxc_test_rand() % (uint32_t)nsym);
+        freq[lit[i]]++;
+    }
+    const int written = zxc_huf_encode_section(lit, N, freq, code_len, enc, sizeof(enc));
+    const int rc =
+        written < 0 ? written : zxc_huf_decode_section(enc, (size_t)written, dec, N, scr);
+    if (rc != ZXC_OK || memcmp(lit, dec, N) != 0) {
+        printf("Failed: worst shape, encode %d, decode %d, or roundtrip mismatch\n", written, rc);
+        return 0;
     }
 
     printf("PASS\n\n");

@@ -7,7 +7,7 @@
 
 /**
  * @file zxc_pivco_tables.h
- * @brief Shuffle-index tables for the PivCo merge routines (declarations).
+ * @brief Lookup tables for the PivCo merge routines and tree build (declarations).
  *
  * The definitions live in zxc_pivco_tables.c, compiled ONCE outside the
  * per-architecture function-multiversioning variants: the tables are pure
@@ -27,6 +27,13 @@
  *    (8 - pc0) left elements consumed by the first half, R entries the pc0
  *    right ones. Indexing the row by pc0 folds this fixup into a single
  *    table load.
+ *
+ * The tree build uses two more:
+ *
+ *  - zxc_pivco_pack_u8[b]: positions of the set bits of b, lowest first, then
+ *    filler in [0, 7].
+ *
+ *  - zxc_pivco_rev_u8[b]: b with its bits reversed.
  */
 
 #ifndef ZXC_PIVCO_TABLES_H
@@ -45,5 +52,7 @@
 
 extern ZXC_HIDDEN const uint8_t zxc_pivco_idxa_u8[256][8];
 extern ZXC_HIDDEN const uint8_t zxc_pivco_idxb_pre[9][256][8];
+extern ZXC_HIDDEN const uint8_t zxc_pivco_pack_u8[256][8];
+extern ZXC_HIDDEN const uint8_t zxc_pivco_rev_u8[256];
 
 #endif /* ZXC_PIVCO_TABLES_H */
