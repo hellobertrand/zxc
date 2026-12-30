@@ -1701,7 +1701,7 @@ int test_file_header_reserved(void) {
         zxc_file_header_t got;
         if (zxc_read_file_header(hdr, sizeof(hdr), &got) != ZXC_OK ||
             got.block_size != want.block_size || got.dict_id != dict_id ||
-            got.format_version != ZXC_FILE_FORMAT_VERSION_WRITE || !got.has_checksum ||
+            got.format_version != ZXC_FILE_FORMAT_VERSION || !got.has_checksum ||
             got.checksum_algo != ZXC_CHECKSUM_RAPIDHASH || got.has_dict != dict || got.has_seek) {
             printf("  [FAIL] dict %d: valid header refused\n", dict);
             return 0;

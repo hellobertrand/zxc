@@ -522,7 +522,7 @@ int zxc_write_file_header(uint8_t* RESTRICT dst, const size_t dst_capacity,
     if (UNLIKELY(dst_capacity < ZXC_FILE_HEADER_SIZE)) return ZXC_ERROR_DST_TOO_SMALL;
 
     zxc_store_le32(dst, ZXC_MAGIC_WORD);
-    dst[4] = ZXC_FILE_FORMAT_VERSION_WRITE;
+    dst[4] = ZXC_FILE_FORMAT_VERSION;
 
     // Block size stored as log2 exponent (e.g. 18 = 256 KB)
     dst[5] = (uint8_t)zxc_log2_u32((uint32_t)hdr->block_size);

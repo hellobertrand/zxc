@@ -1644,7 +1644,7 @@ int test_frame_info(void) {
             !frame_info_padding_zero(&a) || !frame_info_padding_zero(&b) ||
             a.decompressed_size != N || a.compressed_size != (uint64_t)n || a.digest != digest ||
             a.block_size != 8192 || a.dict_id != did || (v == 2 && did == 0) ||
-            a.format_version != ZXC_FILE_FORMAT_VERSION_WRITE || a.has_checksum != (v >= 1) ||
+            a.format_version != ZXC_FILE_FORMAT_VERSION || a.has_checksum != (v >= 1) ||
             a.has_seek_table != (v >= 1)) {
             printf("  [FAIL] variant %d: buffer %d, FILE* %d, position %ld\n", v, ra, rb, pos);
             ok = 0;

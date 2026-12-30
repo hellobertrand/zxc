@@ -295,10 +295,6 @@ static ZXC_ALWAYS_INLINE int zxc_magic_prefix_ok(const uint8_t* p, const size_t 
 /** @brief Current on-disk file format version. A decoder for version N reads 9 to N
  *  (FORMAT.md, Compatibility Rules); others get ZXC_ERROR_BAD_VERSION. */
 #define ZXC_FILE_FORMAT_VERSION 9
-/** @brief Format version the encoder writes, at most @ref ZXC_FILE_FORMAT_VERSION. */
-#define ZXC_FILE_FORMAT_VERSION_WRITE 9
-static_assert(ZXC_FILE_FORMAT_VERSION_WRITE <= ZXC_FILE_FORMAT_VERSION,
-              "the encoder writes a version the decoder does not read");
 
 /** @brief Safety padding appended to buffers to tolerate overruns. */
 #define ZXC_PAD_SIZE 32
@@ -2430,7 +2426,7 @@ typedef struct {
 
 /**
  * @brief Writes a ZXC file header into @p dst, in format version
- *        @ref ZXC_FILE_FORMAT_VERSION_WRITE.
+ *        @ref ZXC_FILE_FORMAT_VERSION.
  *
  * @param[out] dst           Destination buffer.
  * @param[in]  dst_capacity  Total capacity of @p dst in bytes.
