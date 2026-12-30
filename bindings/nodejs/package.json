@@ -36,7 +36,7 @@
   },
   "homepage": "https://github.com/hellobertrand/zxc",
   "engines": {
-    "node": "^20.17.0 || >=22.9.0"
+    "node": "^22.22.2 || ^24.15.0 || >=26"
   },
   "dependencies": {
     "node-addon-api": "^8.5.0",

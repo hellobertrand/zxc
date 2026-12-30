@@ -20,7 +20,7 @@ npm install
 
 ### Prerequisites
 
-- Node.js ^20.17.0 or >= 22.9.0
+- Node.js ^22.22.2, ^24.15.0 or >= 26
 - CMake >= 3.21
 - A C17/C++17 compiler (GCC, Clang, or MSVC)
 
