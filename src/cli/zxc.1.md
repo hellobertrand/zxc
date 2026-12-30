@@ -42,7 +42,7 @@ By default **zxc** compresses a single *INPUT-FILE*. Without *OUTPUT-FILE*, the 
 : Check the integrity of *INPUT-FILE*: decode it and verify its checksums, if any, without writing output. A valid archive prints `OK` and exits 0. With **-v**, the report also states whether the checksum was verified, absent, skipped by **-N**, or unknown for input read from a pipe, whose header cannot be re-read. Under **-j**, `checksum_verified` is true only when a checksum was actually checked, and `checksum` takes the same values as **-l**: `enabled`, `disabled`, `mixed` or `unknown`.
 
 **-b**, **--bench** [*N*]
-: Benchmark in-memory performance: load *INPUT-FILE* entirely into RAM and measure raw compression and decompression throughput for *N* seconds (default 5).
+: Benchmark in-memory performance: load *INPUT-FILE* entirely into RAM and measure raw compression and decompression throughput for *N* seconds (default 5). The version is printed first, except with **-j**.
 
 ## OPTIONS
 
@@ -115,7 +115,7 @@ By default **zxc** compresses a single *INPUT-FILE*. Without *OUTPUT-FILE*, the 
 ## SPECIAL OPTIONS
 
 **-V**, **--version**
-: Print the version and code name of the zxc library and the compiled architecture, then exit.
+: Print the version and code name of the zxc library, the compiled architecture and the SIMD code in use, such as `AVX2` or `NEON`, then exit.
 
 **-h**, **--help**
 : Print a help message and exit.

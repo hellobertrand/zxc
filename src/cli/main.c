@@ -14,6 +14,8 @@
  * log.c, file handling in fileio.c and listing in list.c.
  */
 
+#include <ctype.h>
+
 #include "cli.h"
 
 #define ZXC_STDIO_BUFFER_SIZE (1024 * 1024)
@@ -609,7 +611,11 @@ static int process_directory(const char* dir_path, zxc_mode_t mode, int num_thre
     return overall_ret;
 }
 
+static void print_version(void);
+
 static void print_help(const char* app) {
+    print_version();
+    printf("Compress or decompress files using the high-performance lossless codec ZXC\n\n");
     printf("Usage: %s [<options>] [<argument>]...\n\n", app);
     printf(
         "Standard Modes:\n"
@@ -660,9 +666,10 @@ static void print_help(const char* app) {
 }
 
 static void print_version(void) {
-    printf("ZXC CLI v%s \"%s\" (build " ZXC_CLI_ARCH " %zu-bit " ZXC_CLI_ENDIAN
-           "), by Bertrand Lebonnois\n",
+    printf("ZXC CLI v%s \"%s\" (build " ZXC_CLI_ARCH " %zu-bit " ZXC_CLI_ENDIAN " + ",
            zxc_version_string(), zxc_version_codename(), sizeof(void*) * CHAR_BIT);
+    for (const char* p = zxc_backend(); *p; p++) putchar(toupper((unsigned char)*p));
+    printf("), by Bertrand Lebonnois\n");
 }
 
 /**
@@ -1908,11 +1915,13 @@ int main(int argc, char** argv) {
         fclose(f_in);
         f_in = NULL;
 
-        if (!json_output)
+        if (!json_output) {
+            print_version();
             printf(
                 "Input: %s (%zu bytes)\n"
                 "Running for %d seconds (threads: %d)...\n",
                 in_path, in_size, bench_seconds, num_threads);
+        }
 
 #ifdef _WIN32
         if (!json_output) printf("Note: Using tmpfile on Windows (slower than fmemopen).\n");

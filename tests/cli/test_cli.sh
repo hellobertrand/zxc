@@ -194,11 +194,18 @@ fi
 
 # 5. Benchmark
 echo "Testing Benchmark..."
-"$ZXC_BIN" -b1 "$TEST_FILE_ARG" > /dev/null
+BENCH_OUT=$("$ZXC_BIN" -b1 "$TEST_FILE_ARG")
 if [[ $? -eq 0 ]]; then
     log_pass "Benchmark mode"
 else
     log_fail "Benchmark mode failed"
+fi
+# The version comes first: results are often pasted without it.
+VERSION_OUT=$("$ZXC_BIN" -V)
+if [[ -n "$VERSION_OUT" && "$BENCH_OUT" == "$VERSION_OUT"*"Input: "* ]]; then
+    log_pass "Benchmark mode prints the version first"
+else
+    log_fail "Benchmark mode does not print the version first: $BENCH_OUT"
 fi
 
 # 6. Error Handling
@@ -222,8 +229,9 @@ else
     log_fail "Version flag failed (expected v<M.m.p> \"<CodeName>\"): $OUT_VER"
 fi
 
-# The banner names the target: "(build <arch> <32|64>-bit <LE|BE>)", never "unknown".
-VER_TARGET_RE='^ZXC CLI v[0-9.]+ "[A-Za-z0-9]+" \(build ([a-z0-9_]+) (32|64)-bit (LE|BE)\),'
+# The banner names the target and the SIMD code in use:
+# "(build <arch> <32|64>-bit <LE|BE> + <SIMD>)", never "unknown".
+VER_TARGET_RE='^ZXC CLI v[0-9.]+ "[A-Za-z0-9]+" \(build ([a-z0-9_]+) (32|64)-bit (LE|BE) \+ (AVX512|AVX2|SSE2|NEON|LSX|SCALAR)\),'
 if [[ "$OUT_VER" =~ $VER_TARGET_RE ]]; then
     VER_ARCH=${BASH_REMATCH[1]}
     VER_ENDIAN=${BASH_REMATCH[3]}
@@ -744,7 +752,7 @@ fi
 # 20.3 Benchmark mode with JSON
 echo "  Testing benchmark mode with JSON..."
 JSON_OUT=$("$ZXC_BIN" -b1 -j "$TEST_FILE_ARG" 2>/dev/null)
-if [[ "$JSON_OUT" == *'"input_file"'* ]] && \
+if [[ "$JSON_OUT" == '{'*'"input_file"'* ]] && \
    [[ "$JSON_OUT" == *'"input_size_bytes"'* ]] && \
    [[ "$JSON_OUT" == *'"compressed_size_bytes"'* ]] && \
    [[ "$JSON_OUT" == *'"compression_ratio"'* ]] && \
@@ -1997,7 +2005,7 @@ OUT_V=$("$ZXC_BIN" --version)
 OUT_H=$("$ZXC_BIN" --help)
 OUT_H2=$("$ZXC_BIN" -h)
 if [[ "$OUT_L" == *"Compressed"* ]] && [[ "$OUT_T" == *": OK"* ]] \
-   && [[ "$OUT_V" == *"ZXC CLI"* ]] && [[ "$OUT_H" == *"Usage:"* ]] \
+   && [[ "$OUT_V" == *"ZXC CLI"* ]] && [[ "$OUT_H" == "$OUT_V"*"Compress or decompress"*"Usage:"* ]] \
    && [[ "$OUT_H2" == *"Usage:"* ]]; then
     log_pass "Long mode options (--list/--test/--version/--help)"
 else
