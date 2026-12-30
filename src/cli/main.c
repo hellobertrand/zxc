@@ -611,7 +611,11 @@ static int process_directory(const char* dir_path, zxc_mode_t mode, int num_thre
     return overall_ret;
 }
 
+static void print_version(void);
+
 static void print_help(const char* app) {
+    print_version();
+    printf("Compress or decompress files using the high-performance lossless codec ZXC\n\n");
     printf("Usage: %s [<options>] [<argument>]...\n\n", app);
     printf(
         "Standard Modes:\n"

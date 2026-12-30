@@ -2005,7 +2005,7 @@ OUT_V=$("$ZXC_BIN" --version)
 OUT_H=$("$ZXC_BIN" --help)
 OUT_H2=$("$ZXC_BIN" -h)
 if [[ "$OUT_L" == *"Compressed"* ]] && [[ "$OUT_T" == *": OK"* ]] \
-   && [[ "$OUT_V" == *"ZXC CLI"* ]] && [[ "$OUT_H" == *"Usage:"* ]] \
+   && [[ "$OUT_V" == *"ZXC CLI"* ]] && [[ "$OUT_H" == "$OUT_V"*"Compress or decompress"*"Usage:"* ]] \
    && [[ "$OUT_H2" == *"Usage:"* ]]; then
     log_pass "Long mode options (--list/--test/--version/--help)"
 else
