@@ -1908,11 +1908,13 @@ int main(int argc, char** argv) {
         fclose(f_in);
         f_in = NULL;
 
-        if (!json_output)
+        if (!json_output) {
+            print_version();
             printf(
                 "Input: %s (%zu bytes)\n"
                 "Running for %d seconds (threads: %d)...\n",
                 in_path, in_size, bench_seconds, num_threads);
+        }
 
 #ifdef _WIN32
         if (!json_output) printf("Note: Using tmpfile on Windows (slower than fmemopen).\n");

@@ -194,11 +194,18 @@ fi
 
 # 5. Benchmark
 echo "Testing Benchmark..."
-"$ZXC_BIN" -b1 "$TEST_FILE_ARG" > /dev/null
+BENCH_OUT=$("$ZXC_BIN" -b1 "$TEST_FILE_ARG")
 if [[ $? -eq 0 ]]; then
     log_pass "Benchmark mode"
 else
     log_fail "Benchmark mode failed"
+fi
+# The version comes first: results are often pasted without it.
+VERSION_OUT=$("$ZXC_BIN" -V)
+if [[ -n "$VERSION_OUT" && "$BENCH_OUT" == "$VERSION_OUT"*"Input: "* ]]; then
+    log_pass "Benchmark mode prints the version first"
+else
+    log_fail "Benchmark mode does not print the version first: $BENCH_OUT"
 fi
 
 # 6. Error Handling
@@ -744,7 +751,7 @@ fi
 # 20.3 Benchmark mode with JSON
 echo "  Testing benchmark mode with JSON..."
 JSON_OUT=$("$ZXC_BIN" -b1 -j "$TEST_FILE_ARG" 2>/dev/null)
-if [[ "$JSON_OUT" == *'"input_file"'* ]] && \
+if [[ "$JSON_OUT" == '{'*'"input_file"'* ]] && \
    [[ "$JSON_OUT" == *'"input_size_bytes"'* ]] && \
    [[ "$JSON_OUT" == *'"compressed_size_bytes"'* ]] && \
    [[ "$JSON_OUT" == *'"compression_ratio"'* ]] && \
