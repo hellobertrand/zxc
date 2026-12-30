@@ -132,6 +132,18 @@ int test_library_info_api(void) {
     }
     printf("  [PASS] zxc_version_codename() == \"%s\"\n", codename);
 
+    // 7. Backend must be one of the documented names, the same on every call
+    static const char* const backends[] = {"avx512", "avx2", "sse2", "neon", "lsx", "scalar"};
+    const char* const backend = zxc_backend();
+    int known = 0;
+    for (size_t i = 0; backend && i < sizeof(backends) / sizeof(backends[0]); i++)
+        known |= strcmp(backend, backends[i]) == 0;
+    if (!known || zxc_backend() != backend) {
+        printf("Failed: zxc_backend() returned %s\n", backend ? backend : "NULL");
+        return 0;
+    }
+    printf("  [PASS] zxc_backend() == \"%s\"\n", backend);
+
     printf("PASS\n\n");
     return 1;
 }

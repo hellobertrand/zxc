@@ -14,6 +14,8 @@
  * log.c, file handling in fileio.c and listing in list.c.
  */
 
+#include <ctype.h>
+
 #include "cli.h"
 
 #define ZXC_STDIO_BUFFER_SIZE (1024 * 1024)
@@ -660,9 +662,10 @@ static void print_help(const char* app) {
 }
 
 static void print_version(void) {
-    printf("ZXC CLI v%s \"%s\" (build " ZXC_CLI_ARCH " %zu-bit " ZXC_CLI_ENDIAN
-           "), by Bertrand Lebonnois\n",
+    printf("ZXC CLI v%s \"%s\" (build " ZXC_CLI_ARCH " %zu-bit " ZXC_CLI_ENDIAN " + ",
            zxc_version_string(), zxc_version_codename(), sizeof(void*) * CHAR_BIT);
+    for (const char* p = zxc_backend(); *p; p++) putchar(toupper((unsigned char)*p));
+    printf("), by Bertrand Lebonnois\n");
 }
 
 /**

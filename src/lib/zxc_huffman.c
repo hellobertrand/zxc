@@ -48,11 +48,29 @@
 #define zxc_huf_encode_section_dict ZXC_CAT(zxc_huf_encode_section_dict, ZXC_FUNCTION_SUFFIX)
 #define zxc_huf_decode_section ZXC_CAT(zxc_huf_decode_section, ZXC_FUNCTION_SUFFIX)
 #define zxc_huf_decode_section_dict ZXC_CAT(zxc_huf_decode_section_dict, ZXC_FUNCTION_SUFFIX)
+#define zxc_simd_name ZXC_CAT(zxc_simd_name, ZXC_FUNCTION_SUFFIX)
 #endif
 
 #include "../../include/zxc_error.h"
 #include "zxc_internal.h"
 #include "zxc_pivco_tables.h"
+
+// SIMD level of this variant, for zxc_backend(). Here because every tier compiles this file, and
+// with its own flags: those of zxc_dispatch.c may differ (-march=native).
+extern const char zxc_simd_name[];
+#if defined(ZXC_USE_AVX512)
+const char zxc_simd_name[] = "avx512";
+#elif defined(ZXC_USE_AVX2)
+const char zxc_simd_name[] = "avx2";
+#elif defined(ZXC_USE_SSE2)
+const char zxc_simd_name[] = "sse2";
+#elif defined(ZXC_USE_NEON64) || defined(ZXC_USE_NEON32)
+const char zxc_simd_name[] = "neon";
+#elif defined(ZXC_USE_LSX)
+const char zxc_simd_name[] = "lsx";
+#else
+const char zxc_simd_name[] = "scalar";
+#endif
 
 // SIMD variants drop the roles bound to _default; the primary copy keeps all.
 #if !defined(ZXC_VARIANT_PRIMARY) && defined(ZXC_ENCODER_DEFAULT)

@@ -98,6 +98,14 @@ ZXC_EXPORT unsigned zxc_version_number(void);
  */
 ZXC_EXPORT const char* zxc_version_codename(void);
 
+/**
+ * @brief Name of the SIMD code in use, picked for the running CPU on x86-64 and 32-bit ARM.
+ *
+ * Informational only: the compressed data is valid whatever the backend.
+ * @return "avx512", "avx2", "sse2", "neon", "lsx" or "scalar". Static string; do not free.
+ */
+ZXC_EXPORT const char* zxc_backend(void);
+
 /** @} */ /* end of library_info */
 
 /**

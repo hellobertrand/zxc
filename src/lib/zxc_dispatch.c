@@ -53,6 +53,17 @@
 // ============================================================================
 // These are compiled in separate translation units with different flags.
 
+// SIMD level each variant was compiled for, as zxc_backend() returns it (zxc_huffman.c).
+extern const char zxc_simd_name_default[];
+#ifndef ZXC_ONLY_DEFAULT
+#if defined(__x86_64__) || defined(_M_X64)
+extern const char zxc_simd_name_avx2[];
+extern const char zxc_simd_name_avx512[];
+#elif defined(__arm__) || defined(_M_ARM)
+extern const char zxc_simd_name_neon32[];
+#endif
+#endif
+
 // Decompression Prototypes
 int zxc_decompress_chunk_wrapper_default(const zxc_cctx_t* RESTRICT ctx,
                                          const uint8_t* RESTRICT src, const size_t src_sz,
@@ -344,6 +355,7 @@ static zxc_cpu_feature_t zxc_detect_cpu_features(void) {
  * linker cannot prove dead, so every static link would carry its decoders.
  */
 typedef struct {
+    const char* name; /**< @brief What zxc_backend() returns. */
     zxc_decompress_func_t decompress;
 #ifndef ZXC_NO_DICT
     zxc_decompress_func_t decompress_dict;
@@ -391,6 +403,7 @@ typedef struct {
 /** @brief Defines the constant variant set of tier @p sfx. */
 #define ZXC_VARIANT_SET(sfx)                                                    \
     static const zxc_variant_set_t zxc_variants##sfx = {                        \
+        .name = zxc_simd_name##sfx,                                             \
         .decompress = ZXC_GLUE(zxc_decompress_chunk_wrapper, ZXC_DEC_SFX(sfx)), \
         .compress = ZXC_GLUE(zxc_compress_chunk_wrapper, ZXC_ENC_SFX(sfx)),     \
         ZXC_VARIANT_DICT(sfx) ZXC_VARIANT_HUF(sfx)}
@@ -470,6 +483,8 @@ static ZXC_ALWAYS_INLINE const zxc_variant_set_t* zxc_variants(void) {
     return v;
 }
 #endif  // ZXC_ONLY_DEFAULT
+
+const char* zxc_backend(void) { return zxc_variants()->name; }
 
 #ifdef ZXC_LZ_DECODER_DEFAULT
 /** @brief The `_safe` decoder in use: `_default`, bound at compile time. */
