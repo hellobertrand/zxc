@@ -1124,14 +1124,19 @@ typedef struct {
  *         previous level. */
 #define ZXC_HUF_PM_LEVEL_BOUND (2 * ZXC_HUF_NUM_SYMBOLS)
 
+/** @brief Leaf radix sort digit: two passes cover any block's weights. */
+#define ZXC_HUF_PM_RADIX_BITS ((ZXC_BLOCK_SIZE_MAX_LOG2 + 2) / 2)
+
 /** @brief Package-merge workspace: the leaf weights, two rolling levels of item
  *         weights, and what the trace-back reads. */
 typedef struct {
     uint32_t w[3][ZXC_HUF_PM_LEVEL_BOUND];
     int count[ZXC_HUF_MAX_CODE_LEN_ULTRA]; /**< Items of each level. */
-    /** Packages among the first i items of each level. */
-    uint16_t packs[ZXC_HUF_MAX_CODE_LEN_ULTRA][ZXC_HUF_PM_LEVEL_BOUND];
+    /** Per level, packages among the first i items; first used as leaf sort counters. */
+    uint16_t packs[ZXC_HUF_MAX_CODE_LEN_ULTRA * ZXC_HUF_PM_LEVEL_BOUND];
 } zxc_huf_pm_ws_t;
+static_assert(ZXC_HUF_MAX_CODE_LEN_ULTRA * ZXC_HUF_PM_LEVEL_BOUND >= 1 << ZXC_HUF_PM_RADIX_BITS,
+              "the leaf sort counters must fit in packs");
 
 /** @brief Scratch size (bytes) for ::zxc_huf_build_code_lengths. */
 #define ZXC_HUF_BUILD_SCRATCH_SIZE sizeof(zxc_huf_pm_ws_t)
