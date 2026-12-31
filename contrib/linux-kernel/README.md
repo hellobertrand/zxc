@@ -152,7 +152,7 @@ What it maps, and why:
   older kernels get `_Static_assert`. A replacement header must provide it, as
   `src/lib/zxc_internal.h` checks its constants with it.
 
-The stock `posix_memalign` / `_aligned_malloc` helpers are `static inline` in
+The stock `posix_memalign` / `_aligned_malloc` helpers are inline functions of
 `zxc_deps.h` itself, so a replacement defines `ZXC_ALIGNED_MALLOC` and
 `ZXC_ALIGNED_FREE` both, as here; one without the other is a compile error.
 `ZXC_NOINLINE` needs no local edit.
