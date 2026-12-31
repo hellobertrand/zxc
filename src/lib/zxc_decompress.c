@@ -1810,7 +1810,7 @@ static ZXC_ALWAYS_INLINE int zxc_decompress_chunk_wrapper_body(
     if (has_checksum && LIKELY(decoded_sz >= 0)) {
         const uint32_t stored = zxc_le32(data + comp_sz);
         if (UNLIKELY(stored !=
-                     zxc_checksum(dst, (size_t)decoded_sz, block_index, ZXC_CHECKSUM_RAPIDHASH)))
+                     zxc_checksum(dst, (size_t)decoded_sz, block_index, ctx->checksum_algo)))
             return ZXC_ERROR_BAD_CHECKSUM;
     }
 

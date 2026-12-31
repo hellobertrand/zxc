@@ -209,6 +209,8 @@ typedef struct {
  * @var zxc_stream_ctx_t::file_has_checksum
  *     Flag indicating whether the current frame includes checksums, set while
  *     no job is in flight.
+ * @var zxc_stream_ctx_t::checksum_algo
+ *     Checksum algorithm id of the current frame, set like @c file_has_checksum.
  * @var zxc_stream_ctx_t::file_has_seek
  *     Flag indicating whether the file header announces a seek table.
  * @var zxc_stream_ctx_t::frame_in
@@ -272,6 +274,7 @@ typedef struct {
     size_t chunk_cap;
     int checksum_enabled;
     int file_has_checksum;
+    uint8_t checksum_algo;
     int file_has_seek;
     uint64_t frame_in;
     zxc_progress_callback_t progress_cb;
@@ -557,6 +560,8 @@ static void* zxc_stream_worker(void* arg) {
     }
 
     cctx.compression_level = ctx->compression_level;
+    // Decompression sets it per job: it may be changing now.
+    if (ctx->compression_mode == 1) cctx.checksum_algo = ctx->checksum_algo;
     cctx.split_budget_pct = ctx->split_budget_pct;
     cctx.encode_speed = ctx->encode_speed;
 
@@ -591,6 +596,7 @@ static void* zxc_stream_worker(void* arg) {
         } else if (ctx->compression_mode == 0) {
             cctx.chunk_size = ctx->chunk_size;
             cctx.checksum_enabled = ctx->file_has_checksum && ctx->checksum_enabled;
+            cctx.checksum_algo = ctx->checksum_algo;
             // The prefix and table stay set up; only bound frames see them.
             cctx.dict_size = job->has_dict ? dsz : 0;
             cctx.dict_huf_tree_ok = job->has_dict ? dict_huf_tree_ok : 0;
@@ -1240,34 +1246,27 @@ static int zxc_stream_read_exact(zxc_stream_ctx_t* ctx, FILE* f, void* dst, cons
  * @param[in]  magic        The magic word's 4 bytes.
  * @param[in]  has_dict     Whether the caller holds a dictionary.
  * @param[in]  dict_id      Its id, read when @p has_dict.
- * @param[out] chunk        The frame's block size.
- * @param[out] has_checksum Whether the frame carries checksums.
- * @param[out] has_seek     Whether it ends with a seek table.
- * @param[out] frame_dict   Whether the frame is bound to the dictionary.
+ * @param[out] hdr          The frame's header fields.
  * @return @ref ZXC_OK, or a negative @ref zxc_error_t.
  */
 static int zxc_stream_read_frame_header(zxc_stream_ctx_t* ctx, FILE* f_in, const uint8_t* magic,
-                                        const int has_dict, const uint32_t dict_id, size_t* chunk,
-                                        int* has_checksum, int* has_seek, int* frame_dict) {
+                                        const int has_dict, const uint32_t dict_id,
+                                        zxc_file_header_t* hdr) {
     uint8_t h[ZXC_FILE_HEADER_SIZE];
-    int header_has_dict = 0;
-    uint32_t header_dict_id = 0;
     ZXC_MEMCPY(h, magic, sizeof(uint32_t));
     const int rrc =
         zxc_stream_read_exact(ctx, f_in, h + sizeof(uint32_t),
                               ZXC_FILE_HEADER_SIZE - sizeof(uint32_t), ZXC_ERROR_SRC_TOO_SMALL);
     if (UNLIKELY(rrc != ZXC_OK)) return rrc == 1 ? ZXC_ERROR_SRC_TOO_SMALL : rrc;
 
-    const int hrc = zxc_read_file_header(h, ZXC_FILE_HEADER_SIZE, chunk, has_checksum,
-                                         &header_has_dict, &header_dict_id, has_seek);
+    const int hrc = zxc_read_file_header(h, ZXC_FILE_HEADER_SIZE, hdr);
     if (UNLIKELY(hrc != ZXC_OK)) return hrc;
-    *frame_dict = header_has_dict;
-    if (header_has_dict) {
+    if (hdr->has_dict) {
 #ifdef ZXC_NO_DICT
         return ZXC_ERROR_DICT_UNSUPPORTED;
 #endif
         if (UNLIKELY(!has_dict)) return ZXC_ERROR_DICT_REQUIRED;
-        if (UNLIKELY(dict_id != header_dict_id)) return ZXC_ERROR_DICT_MISMATCH;
+        if (UNLIKELY(dict_id != hdr->dict_id)) return ZXC_ERROR_DICT_MISMATCH;
     }
     return ZXC_OK;
 }
@@ -1362,6 +1361,7 @@ int64_t zxc_stream_compress(FILE* f_in, FILE* f_out, const zxc_cctx* cfg) {
     ctx->chunk_size = block_size;
     ctx->checksum_enabled = checksum_enabled;
     ctx->file_has_checksum = checksum_enabled;
+    ctx->checksum_algo = opts ? opts->checksum_algo : ZXC_CHECKSUM_RAPIDHASH;
     ctx->progress_cb = cb;
     ctx->progress_user_data = ud;
     ctx->dict = dict;
@@ -1392,9 +1392,13 @@ int64_t zxc_stream_compress(FILE* f_in, FILE* f_out, const zxc_cctx* cfg) {
     // The writer waits for a job: the header goes first.
     if (f_out) {
         uint8_t h[ZXC_FILE_HEADER_SIZE];
-        zxc_write_file_header(h, ZXC_FILE_HEADER_SIZE, block_size, checksum_enabled,
-                              dict && dict_size > 0, zxc_dict_compute_id(dict, dict_size, dict_huf),
-                              seekable);
+        const zxc_file_header_t hdr = {.block_size = block_size,
+                                       .dict_id = zxc_dict_compute_id(dict, dict_size, dict_huf),
+                                       .has_checksum = checksum_enabled != 0,
+                                       .checksum_algo = ctx->checksum_algo,
+                                       .has_dict = dict && dict_size > 0,
+                                       .has_seek = seekable != 0};
+        zxc_write_file_header(h, ZXC_FILE_HEADER_SIZE, &hdr);
         if (UNLIKELY(fwrite(h, 1, ZXC_FILE_HEADER_SIZE, f_out) != ZXC_FILE_HEADER_SIZE))
             zxc_stream_reader_fail(ctx, 0);
     }
@@ -1451,13 +1455,11 @@ int64_t zxc_stream_decompress(FILE* f_in, FILE* f_out, const zxc_dctx* cfg) {
             rc = frames ? ZXC_ERROR_CORRUPT_DATA : ZXC_ERROR_BAD_MAGIC;
             break;
         }
-        size_t chunk = 0;
-        int has_checksum = 0;
-        int has_seek = 0;
-        int frame_dict = 0;
+        zxc_file_header_t hdr;
         rc = zxc_stream_read_frame_header(running ? &e.ctx : NULL, f_in, magic, dict_size > 0,
-                                          dict_id, &chunk, &has_checksum, &has_seek, &frame_dict);
+                                          dict_id, &hdr);
         if (UNLIKELY(rc != ZXC_OK)) break;
+        const size_t chunk = hdr.block_size;
 
         // At most one restart per block size, not one per frame.
         if (running && chunk > e.ctx.chunk_cap) {
@@ -1482,10 +1484,11 @@ int64_t zxc_stream_decompress(FILE* f_in, FILE* f_out, const zxc_dctx* cfg) {
         }
         // The previous frame is drained: no job reads these while they change.
         e.ctx.chunk_size = chunk;
-        e.ctx.file_has_checksum = has_checksum;
+        e.ctx.file_has_checksum = hdr.has_checksum;
+        e.ctx.checksum_algo = hdr.checksum_algo;
 
         // A frame without the flag never sees the dictionary nor its literal table.
-        const int64_t r = zxc_stream_decode_frame(&e, f_in, has_seek, frame_dict);
+        const int64_t r = zxc_stream_decode_frame(&e, f_in, hdr.has_seek, hdr.has_dict);
         if (UNLIKELY(r < 0)) {
             rc = (int)r;
             break;

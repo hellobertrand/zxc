@@ -448,7 +448,8 @@ int test_container_engine_mixed_frames(void) {
         ok = cb_frame(&t, src, nbig, &big);
         const size_t at = t.n;
         ok = ok && cb_frame(&t, src, 5000, &one) &&
-             zxc_write_file_header(t.p + at, ZXC_FILE_HEADER_SIZE, 4096, 0, 0, 0, 0) > 0;
+             zxc_write_file_header(t.p + at, ZXC_FILE_HEADER_SIZE,
+                                   &(zxc_file_header_t){.block_size = 4096}) > 0;
         ok = ok && check("oversized block in a shared engine", t.p, t.n, verify,
                          ZXC_ERROR_BAD_BLOCK_SIZE, NULL);
         free(t.p);
@@ -928,9 +929,10 @@ int test_container_kept_buffers(void) {
         cbuf_t f = {0};
         ok = cb_frame(&f, zz, sizeof(zz), &big);
         const size_t at = f.n;
-        ok = ok && cb_frame(&f, zz, sizeof(zz), &big) &&
-             zxc_write_file_header(f.p + at, ZXC_FILE_HEADER_SIZE, 4096, 0, 0, 0, 0) ==
-                 ZXC_FILE_HEADER_SIZE;
+        ok =
+            ok && cb_frame(&f, zz, sizeof(zz), &big) &&
+            zxc_write_file_header(f.p + at, ZXC_FILE_HEADER_SIZE,
+                                  &(zxc_file_header_t){.block_size = 4096}) == ZXC_FILE_HEADER_SIZE;
         ok = ok && check2("oversized block after a larger frame", f.p, f.n, NULL,
                           ZXC_ERROR_BAD_BLOCK_SIZE, ZXC_ERROR_BAD_BLOCK_SIZE,
                           ZXC_ERROR_BAD_BLOCK_SIZE, NULL);
@@ -982,8 +984,8 @@ int test_container_kept_buffers(void) {
      * its matches into the dictionary now reach before its block. */
     const size_t last = m.n;
     ok = ok && cb_frame(&m, dict, sizeof(dict), &smalld) &&
-         zxc_write_file_header(m.p + last, ZXC_FILE_HEADER_SIZE, 4096, 0, 0, 0, 0) ==
-             ZXC_FILE_HEADER_SIZE;
+         zxc_write_file_header(m.p + last, ZXC_FILE_HEADER_SIZE,
+                               &(zxc_file_header_t){.block_size = 4096}) == ZXC_FILE_HEADER_SIZE;
     const int64_t stripped = ok ? zxc_decompress_dctx(d, m.p, m.n, out, total + sizeof(dict)) : 0;
     if (ok && stripped != ZXC_ERROR_BAD_OFFSET) {
         printf("  [FAIL] dictionary frame without its flag: %lld\n", (long long)stripped);

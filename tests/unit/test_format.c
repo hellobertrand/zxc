@@ -1455,9 +1455,10 @@ static int chunk_code_verdict(uint8_t code, size_t* bs) {
     uint16_t sum = zxc_hash16(hdr);    // bytes 14-15 already 0
     hdr[14] = (uint8_t)(sum & 0xFF);
     hdr[15] = (uint8_t)(sum >> 8);
-    int has_checksum = -1;
-    *bs = 0;
-    return zxc_read_file_header(hdr, sizeof(hdr), bs, &has_checksum, NULL, NULL, NULL);
+    zxc_file_header_t got = {0};
+    const int rc = zxc_read_file_header(hdr, sizeof(hdr), &got);
+    *bs = got.block_size;
+    return rc;
 }
 
 int test_chunk_size_code(void) {
@@ -1689,14 +1690,19 @@ int test_file_header_reserved(void) {
     for (int dict = 0; dict <= 1; dict++) {
         const uint32_t dict_id = dict ? 0x12345678U : 0;
         uint8_t hdr[ZXC_FILE_HEADER_SIZE];
-        if (zxc_write_file_header(hdr, sizeof(hdr), 1U << 18, 1, dict, dict_id, 0) !=
-            ZXC_FILE_HEADER_SIZE) {
+        const zxc_file_header_t want = {.block_size = 1U << 18,
+                                        .dict_id = dict_id,
+                                        .has_checksum = 1,
+                                        .has_dict = (uint8_t)dict};
+        if (zxc_write_file_header(hdr, sizeof(hdr), &want) != ZXC_FILE_HEADER_SIZE) {
             printf("  [FAIL] dict %d: header not written\n", dict);
             return 0;
         }
-        uint32_t got_id = 0;
-        if (zxc_read_file_header(hdr, sizeof(hdr), NULL, NULL, NULL, &got_id, NULL) != ZXC_OK ||
-            got_id != dict_id) {
+        zxc_file_header_t got;
+        if (zxc_read_file_header(hdr, sizeof(hdr), &got) != ZXC_OK ||
+            got.block_size != want.block_size || got.dict_id != dict_id ||
+            got.format_version != ZXC_FILE_FORMAT_VERSION || !got.has_checksum ||
+            got.checksum_algo != ZXC_CHECKSUM_RAPIDHASH || got.has_dict != dict || got.has_seek) {
             printf("  [FAIL] dict %d: valid header refused\n", dict);
             return 0;
         }
@@ -1704,17 +1710,28 @@ int test_file_header_reserved(void) {
         memcpy(odd, hdr, sizeof(odd));
         odd[6] |= ZXC_FILE_FLAG_RESERVED;
         zxc_file_header_sign(odd);
-        if (zxc_read_file_header(odd, sizeof(odd), NULL, NULL, NULL, NULL, NULL) !=
-            ZXC_ERROR_BAD_HEADER) {
+        if (zxc_read_file_header(odd, sizeof(odd), &got) != ZXC_ERROR_BAD_HEADER) {
             printf("  [FAIL] dict %d: reserved flag bit accepted\n", dict);
             return 0;
+        }
+        // Version 9 defines algorithm id 0 only, with or without checksums.
+        for (uint8_t id = 1; id <= ZXC_FILE_CHECKSUM_ALGO_MASK; id++) {
+            for (int cs = 0; cs <= 1; cs++) {
+                memcpy(odd, hdr, sizeof(odd));
+                odd[6] |= id;
+                if (!cs) odd[6] &= (uint8_t)~ZXC_FILE_FLAG_HAS_CHECKSUM;
+                zxc_file_header_sign(odd);
+                if (zxc_read_file_header(odd, sizeof(odd), &got) != ZXC_ERROR_BAD_HEADER) {
+                    printf("  [FAIL] dict %d: checksum algorithm %d accepted\n", dict, id);
+                    return 0;
+                }
+            }
         }
         for (int at = dict ? 11 : 7; at < 14; at++) {
             memcpy(odd, hdr, sizeof(odd));
             odd[at] = 0x01;
             zxc_file_header_sign(odd);
-            if (zxc_read_file_header(odd, sizeof(odd), NULL, NULL, NULL, NULL, NULL) !=
-                ZXC_ERROR_BAD_HEADER) {
+            if (zxc_read_file_header(odd, sizeof(odd), &got) != ZXC_ERROR_BAD_HEADER) {
                 printf("  [FAIL] dict %d: reserved byte %d set was accepted\n", dict, at);
                 return 0;
             }

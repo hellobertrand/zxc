@@ -322,8 +322,10 @@ zxc_cstream* zxc_cstream_create(const zxc_cctx* cfg) {
  * @return @ref ZXC_OK on success, negative @ref zxc_error_t on failure.
  */
 static int cs_stage_file_header(zxc_cstream* cs) {
-    const int w = zxc_write_file_header(cs->pending, cs->pending_cap, cs->block_size,
-                                        cs->opts.checksum_enabled, 0, 0, 0);
+    const zxc_file_header_t hdr = {.block_size = cs->block_size,
+                                   .has_checksum = cs->opts.checksum_enabled != 0,
+                                   .checksum_algo = cs->opts.checksum_algo};
+    const int w = zxc_write_file_header(cs->pending, cs->pending_cap, &hdr);
     if (UNLIKELY(w < 0)) return w;  // LCOV_EXCL_LINE
     cs->pending_len = (size_t)w;
     cs->pending_pos = 0;
@@ -883,18 +885,14 @@ static int ds_handle_need_file_header(zxc_dstream* ds, zxc_inbuf_t* in) {
         return ds_set_error(ds, ZXC_ERROR_CORRUPT_DATA);
     if (!full) return 1;
 
-    size_t bs = 0;
-    int has_csum = 0;
-    int has_seek = 0;
-    int has_dict = 0;
-    const int rc = zxc_read_file_header(ds->scratch, ds->scratch_used, &bs, &has_csum, &has_dict,
-                                        NULL, &has_seek);
+    zxc_file_header_t hdr;
+    const int rc = zxc_read_file_header(ds->scratch, ds->scratch_used, &hdr);
     if (UNLIKELY(rc != ZXC_OK)) return ds_set_error(ds, rc);  // LCOV_EXCL_LINE
     // Push streams take no dictionary yet, so an archive requiring one is refused.
-    if (UNLIKELY(has_dict)) return ds_set_error(ds, ZXC_ERROR_DICT_REQUIRED);
-    ds->block_size = bs;
-    ds->file_has_checksum = has_csum;
-    ds->file_has_seek = has_seek;
+    if (UNLIKELY(hdr.has_dict)) return ds_set_error(ds, ZXC_ERROR_DICT_REQUIRED);
+    ds->block_size = hdr.block_size;
+    ds->file_has_checksum = hdr.has_checksum;
+    ds->file_has_seek = hdr.has_seek;
 
     // Payload + decoded buffers sized from block_size, grow only: frames
     // alternating block sizes would otherwise reallocate them at every header.
@@ -920,6 +918,7 @@ static int ds_handle_need_file_header(zxc_dstream* ds, zxc_inbuf_t* in) {
     // The frame's geometry: the context may be sized for a larger block.
     ds->inner.chunk_size = ds->block_size;
     ds->inner.checksum_enabled = ds->file_has_checksum && ds->opts.checksum_enabled;
+    ds->inner.checksum_algo = hdr.checksum_algo;
 
     ds->frame_in = ZXC_FILE_HEADER_SIZE;
     ds->state = DS_NEED_BLOCK_HEADER;

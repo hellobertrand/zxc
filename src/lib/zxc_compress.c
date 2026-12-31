@@ -3659,7 +3659,7 @@ int zxc_compress_chunk_wrapper(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT
         if (UNLIKELY(w + ZXC_BLOCK_CHECKSUM_SIZE > dst_cap)) return ZXC_ERROR_OVERFLOW;
 
         zxc_store_le32(dst + w,
-                       zxc_checksum(block_data, block_sz, block_index, ZXC_CHECKSUM_RAPIDHASH));
+                       zxc_checksum(block_data, block_sz, block_index, ctx->checksum_algo));
         w += ZXC_BLOCK_CHECKSUM_SIZE;
     }
 
@@ -3897,8 +3897,7 @@ int zxc_compress_chunk_destsize(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRIC
     if (UNLIKELY(res != ZXC_OK)) return res;
 
     if (cksum) {
-        zxc_store_le32(dst + w,
-                       zxc_checksum(chunk + dict_sz, in, block_index, ZXC_CHECKSUM_RAPIDHASH));
+        zxc_store_le32(dst + w, zxc_checksum(chunk + dict_sz, in, block_index, ctx->checksum_algo));
         w += ZXC_BLOCK_CHECKSUM_SIZE;
     }
     *consumed = in;
