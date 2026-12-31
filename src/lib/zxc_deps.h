@@ -51,6 +51,8 @@
 #include <string.h>
 /** @} */ /* end of Standard Headers */
 
+#include "zxc_build.h" /* ZXC_ALWAYS_INLINE */
+
 /**
  * @name Heap Allocator Abstraction
  * @brief Macros around the libc allocators so non-libc targets (Linux kernel,
@@ -110,7 +112,7 @@
 #ifndef ZXC_ALIGNED_MALLOC
 
 /** @brief Default cache-line-aligned allocator; release with @ref zxc_aligned_free. */
-static inline void* zxc_aligned_malloc(const size_t size, const size_t alignment) {
+static ZXC_ALWAYS_INLINE void* zxc_aligned_malloc(const size_t size, const size_t alignment) {
 #if defined(_WIN32)
     return _aligned_malloc(size, alignment);
 #else
@@ -121,7 +123,7 @@ static inline void* zxc_aligned_malloc(const size_t size, const size_t alignment
 }
 
 /** @brief Counterpart of @ref zxc_aligned_malloc; NULL is a no-op. */
-static inline void zxc_aligned_free(void* ptr) {
+static ZXC_ALWAYS_INLINE void zxc_aligned_free(void* ptr) {
 #if defined(_WIN32)
     _aligned_free(ptr);
 #else
@@ -157,13 +159,13 @@ static inline void zxc_aligned_free(void* ptr) {
 #define ZXC_POPCOUNT64(v) __builtin_popcountll(v)
 #else
 /** @brief Portable SWAR popcount (MSVC). */
-static inline int zxc_popcount32(const uint32_t v) {
+static ZXC_ALWAYS_INLINE int zxc_popcount32(const uint32_t v) {
     uint32_t x = v - ((v >> 1) & 0x55555555U);
     x = (x & 0x33333333U) + ((x >> 2) & 0x33333333U);
     x = (x + (x >> 4)) & 0x0F0F0F0FU;
     return (int)((x * 0x01010101U) >> 24);
 }
-static inline int zxc_popcount64(const uint64_t v) {
+static ZXC_ALWAYS_INLINE int zxc_popcount64(const uint64_t v) {
     return zxc_popcount32((uint32_t)v) + zxc_popcount32((uint32_t)(v >> 32));
 }
 #define ZXC_POPCOUNT32(v) zxc_popcount32(v)

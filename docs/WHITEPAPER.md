@@ -59,7 +59,7 @@ Classical Huffman decoding is a serial chain: a codeword's length must be known 
 
 On the literal sections of silesia.tar at level 7 it decodes faster than the 4-stream classic decoder it replaced, at identical ratio. The scalar fallback is slower than the SIMD kernels; embedded targets usually stay on levels 1 to 5, which have no entropy sections.
 
-**Selection.** Each section encoding (RAW, RLE, Huffman, shared-table Huffman) is priced as `J = compressed_size + premium(level) × decoded_bytes`, and the cheapest wins: a Lagrangian trade of bytes against decode time. Below level 6, RLE pays 6.25 % of its decoded bytes, since it decodes slower than a copy on short repeated strings; at levels 6 and 7, entropy pays 1.6 % and RLE 0.4 %.
+**Selection.** Each section encoding (RAW, RLE, Huffman, shared-table Huffman) is priced as `J = compressed_size + premium(level) × decoded_bytes`, and the cheapest wins: a Lagrangian trade of bytes against decode time. Below level 6, RLE pays 6.25 % of its decoded bytes, since it decodes slower than a copy on short repeated strings; at levels 6 and 7, entropy pays 1.6 % and RLE 0.4 %. At level 6, a block's own Huffman table must also save 96 bytes, because the decoder builds its tree before the first symbol.
 
 **Joint nudge (levels 6 and 7).** Before pricing, a DP pass flattens the code lengths wherever the modeled PivCo decode saving outweighs the size cost, at the same premium. The result stays a canonical, Kraft-exact code. Idea by Dougall Johnson (pivco-huffman issue #20).
 

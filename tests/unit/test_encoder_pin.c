@@ -67,7 +67,7 @@ static const pin_t k_pinned_dict[PIN_N_LEVELS] = {
     {0x76C6844E3FD2F926ULL, 92515},  /* level 3 */
     {0x944E79B1BFCCE382ULL, 89757},  /* level 4 */
     {0x821667D37CCE1EB4ULL, 81039},  /* level 5 */
-    {0xF4D92DFCB8FDFD8DULL, 73224},  /* level 6 */
+    {0xE718FC0949583CAAULL, 74883},  /* level 6 */
     {0xDEB4F08A024EF50CULL, 72323},  /* level 7 */
 };
 
@@ -758,6 +758,64 @@ int test_encoder_nudge_losing_section(void) {
 
     free(src);
     free(dst);
+    if (ok) printf("PASS\n\n");
+    return ok;
+}
+
+/* Smallest gain, in bytes, among the literal sections coded with @p enc_lit in
+ * blocks of growing size without a match; SIZE_MAX when none is, 0 on failure. */
+static size_t huf_least_gain(zxc_cctx* cctx, const int level, const uint8_t enc_lit) {
+    uint8_t src[2048];
+    uint8_t dst[4096];
+    size_t least = SIZE_MAX;
+    if (zxc_cctx_set_param(cctx, ZXC_C_LEVEL, level) != ZXC_OK) return 0;
+    for (size_t n = ZXC_HUF_MIN_LITERALS; n <= sizeof(src); n += 23) {
+        for (size_t i = 0; i < n; i++) src[i] = (uint8_t)('0' + (pin_rand() & 63));
+        const int64_t csz = zxc_compress_block(cctx, src, n, dst, sizeof(dst));
+        if (csz <= ZXC_BLOCK_HEADER_SIZE) return 0;
+        if (dst[0] != ZXC_BLOCK_SPL) continue;
+        zxc_gnr_header_t gh;
+        uint32_t lit_sz = 0;
+        uint32_t tok_sz = 0;
+        if (zxc_read_spl_header_and_desc(dst + ZXC_BLOCK_HEADER_SIZE,
+                                         (size_t)csz - ZXC_BLOCK_HEADER_SIZE, &gh, &lit_sz,
+                                         &tok_sz) < 0)
+            return 0;
+        if (gh.enc_lit == enc_lit && gh.n_literals - lit_sz < least) least = gh.n_literals - lit_sz;
+    }
+    return least;
+}
+
+/* Level 6 takes a per-block Huffman table only when it saves
+ * ZXC_HUF_MIN_GAIN_DENSITY bytes; level 7 and the shared dictionary table,
+ * whose tree is already built, settle for less. */
+int test_encoder_huf_min_gain(void) {
+    printf("=== TEST: Encoder - minimum gain of a per-block Huffman table ===\n");
+
+    zxc_cctx* const cctx = zxc_create_cctx();
+    if (!cctx) return 0;
+    g_pin_rng = 0x5A58434D494E4741ULL;
+    const size_t l6 = huf_least_gain(cctx, ZXC_LEVEL_DENSITY, ZXC_SECTION_ENCODING_HUFFMAN);
+    const size_t l7 = huf_least_gain(cctx, ZXC_LEVEL_ULTRA, ZXC_SECTION_ENCODING_HUFFMAN);
+    int ok =
+        l6 >= ZXC_HUF_MIN_GAIN_DENSITY && l6 != SIZE_MAX && l7 > 0 && l7 < ZXC_HUF_MIN_GAIN_DENSITY;
+    if (!ok) printf("  [FAIL] least gain: level 6 %zu, level 7 %zu\n", l6, l7);
+
+    if (ok && TEST_HAS_DICT) {
+        /* A 6-bit code for each of the 64 symbols; no block repeats the content. */
+        static const char k_dict[] = "################################";
+        uint8_t code_len[ZXC_HUF_NUM_SYMBOLS] = {0};
+        uint8_t table[ZXC_HUF_TABLE_SIZE];
+        memset(&code_len['0'], 6, 64);
+        zxc_huf_pack_lengths(code_len, table);
+        const int rc = zxc_cctx_set_dict(cctx, k_dict, sizeof(k_dict) - 1, table);
+        const size_t shared =
+            huf_least_gain(cctx, ZXC_LEVEL_DENSITY, ZXC_SECTION_ENCODING_HUFFMAN_DICT);
+        ok = rc == ZXC_OK && shared > 0 && shared < ZXC_HUF_MIN_GAIN_DENSITY;
+        if (!ok) printf("  [FAIL] shared table: rc %d, least gain %zu\n", rc, shared);
+    }
+
+    zxc_free_cctx(cctx);
     if (ok) printf("PASS\n\n");
     return ok;
 }

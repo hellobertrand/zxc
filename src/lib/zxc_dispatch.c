@@ -203,7 +203,7 @@ ZXC_HUF_DECODE_PROTOTYPES(_neon32);
 #if (defined(__x86_64__) || defined(_M_X64)) && !defined(ZXC_ONLY_DEFAULT)
 
 /** @brief Reads CPUID leaf @p leaf, subleaf @p sub into @p regs (EAX,EBX,ECX,EDX). */
-static inline void zxc_cpuid(const uint32_t leaf, const uint32_t sub, uint32_t regs[4]) {
+static ZXC_ALWAYS_INLINE void zxc_cpuid(const uint32_t leaf, const uint32_t sub, uint32_t regs[4]) {
 #if defined(_MSC_VER)
     int r[4];
     __cpuidex(r, (int)leaf, (int)sub);
@@ -217,7 +217,7 @@ static inline void zxc_cpuid(const uint32_t leaf, const uint32_t sub, uint32_t r
 }
 
 /** @brief Reads XCR0 (@c XGETBV with ECX=0). Callers must check OSXSAVE first. */
-static inline uint64_t zxc_xgetbv0(void) {
+static ZXC_ALWAYS_INLINE uint64_t zxc_xgetbv0(void) {
 #if defined(_MSC_VER)
     return _xgetbv(0);
 #else
