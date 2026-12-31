@@ -1811,13 +1811,8 @@ static ZXC_ALWAYS_INLINE uint64_t zxc_seek_block_count(const uint64_t total_deco
  */
 static ZXC_ALWAYS_INLINE uint32_t zxc_checksum(const void* RESTRICT input, const size_t len,
                                                const uint64_t seed, const uint8_t algo) {
-    uint64_t hash;
-    switch (algo) {
-        case ZXC_CHECKSUM_RAPIDHASH:
-        default:  // no other id gets here
-            hash = rapidhash_withSeed(input, len, seed);
-            break;
-    }
+    (void)algo;  // single algorithm for now; extend when adding more
+    const uint64_t hash = rapidhash_withSeed(input, len, seed);
 
     return (uint32_t)(hash ^ (hash >> (sizeof(uint32_t) * CHAR_BIT)));
 }
