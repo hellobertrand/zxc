@@ -1045,6 +1045,23 @@ static inline int zxc_ss_prem_rle_q8(const int level) {
 static inline int zxc_ss_prem_huf_q8(const int level) {
     return (level >= ZXC_LEVEL_DENSITY) ? 4 : (256 >> ZXC_HUF_MARGIN_SHIFT);
 }
+/** @brief Bytes a per-block Huffman table must save at ::ZXC_LEVEL_DENSITY. */
+#define ZXC_HUF_MIN_GAIN_DENSITY 96
+/**
+ * @brief Least gain, in bytes beyond the decode tax, that lets a section carry
+ *        its own Huffman table.
+ *
+ * The decoder builds the PivCo tree before the first symbol: a fixed cost that
+ * a small block does not earn back from a few bytes of size. Level 7 aims at
+ * size and takes any gain. The shared dictionary table is exempt, its tree
+ * being built once at attach.
+ *
+ * @param[in] level Compression level.
+ * @return Minimum gain in bytes.
+ */
+static ZXC_ALWAYS_INLINE size_t zxc_ss_min_gain_huf(const int level) {
+    return (level == ZXC_LEVEL_DENSITY) ? ZXC_HUF_MIN_GAIN_DENSITY : 0;
+}
 /** @} */
 /** @brief Absolute floor (in literals) below which a Huffman candidate is
  *         never evaluated.

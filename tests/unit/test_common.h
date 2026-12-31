@@ -400,6 +400,7 @@ int test_encoder_reused_context(void);
 int test_encoder_reused_context_epoch(void);
 int test_encoder_match_at_source_end(void);
 int test_encoder_nudge_losing_section(void);
+int test_encoder_huf_min_gain(void);
 
 /* Misc */
 int test_error_name(void);

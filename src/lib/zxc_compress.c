@@ -2826,6 +2826,11 @@ static int zxc_spl_parse(zxc_cctx_t* RESTRICT ctx, const uint8_t* RESTRICT src, 
     return ZXC_OK;
 }
 
+/** @brief J of a section of @p n symbols coded in @p size bytes, own Huffman table included. */
+static size_t zxc_spl_huf_j(const size_t size, const size_t n, const int level) {
+    return size + ZXC_SS_TAX(n, zxc_ss_prem_huf_q8(level)) + zxc_ss_min_gain_huf(level);
+}
+
 /**
  * @brief Lower bound on the J of a per-block Huffman candidate, from its
  *        lengths before the nudge: package-merge is bit-optimal under the cap
@@ -2839,8 +2844,8 @@ static size_t zxc_spl_huf_floor_j(const uint32_t* RESTRICT freq, const uint8_t* 
 #pragma loop(no_vector)
 #endif
     for (int k = 0; k < ZXC_HUF_NUM_SYMBOLS; k++) bits += (uint64_t)freq[k] * code_len[k];
-    return (size_t)ZXC_HUF_TABLE_SIZE + (size_t)((bits + CHAR_BIT - 1) / CHAR_BIT) +
-           ZXC_SS_TAX(n, zxc_ss_prem_huf_q8(level));
+    return zxc_spl_huf_j((size_t)ZXC_HUF_TABLE_SIZE + (size_t)((bits + CHAR_BIT - 1) / CHAR_BIT), n,
+                         level);
 }
 
 /**
@@ -3090,9 +3095,9 @@ static int zxc_spl_emit(zxc_cctx_t* RESTRICT ctx, const uint32_t seq_c, const si
                                              ctx->opt_scratch_cap, zxc_huf_enc_max_code_len(level));
             huf_total_size = zxc_huf_calc_size(freq, huf_code_len, 1);
             // Space-speed: the entropy candidate must beat the current winner's
-            // J, paying its own decode tax over the copy path.
+            // J, paying its decode tax and its tree build over the copy path.
             if (huf_total_size != SIZE_MAX) {
-                const size_t huf_j = huf_total_size + ZXC_SS_TAX(lit_c, zxc_ss_prem_huf_q8(level));
+                const size_t huf_j = zxc_spl_huf_j(huf_total_size, lit_c, level);
                 if (huf_j < best_j) {
                     enc_lit = ZXC_SECTION_ENCODING_HUFFMAN;
                     best_j = huf_j;
@@ -3118,9 +3123,9 @@ static int zxc_spl_emit(zxc_cctx_t* RESTRICT ctx, const uint32_t seq_c, const si
         huf_dict_total_size =
             zxc_huf_calc_size_dict(lit_freq, ctx->dict_huf->code_len, &ctx->dict_huf->tree);
         if (huf_dict_total_size != SIZE_MAX) {
-            // Same J rule against the running winner: vs the per-block Huffman
-            // candidate the equal entropy taxes cancel (pure size comparison),
-            // while RAW/RLE baselines keep their decode-tax edge.
+            // Same J rule against the running winner, without the minimum gain:
+            // the shared tree is already built. The entropy taxes cancel against
+            // the per-block candidate; RAW/RLE keep their decode-tax edge.
             const size_t huf_dict_j =
                 huf_dict_total_size + ZXC_SS_TAX(lit_c, zxc_ss_prem_huf_q8(level));
             // Last candidate: no need to keep best_j updated past this point.
@@ -3149,7 +3154,7 @@ static int zxc_spl_emit(zxc_cctx_t* RESTRICT ctx, const uint32_t seq_c, const si
             // Space-speed J comparison (this path is ULTRA-only): the PivCo
             // token section pays the same decode tax as PivCo literals.
             if (tok_huf_size != SIZE_MAX &&
-                tok_huf_size + ZXC_SS_TAX((size_t)seq_c, zxc_ss_prem_huf_q8(level)) < (size_t)seq_c)
+                zxc_spl_huf_j(tok_huf_size, seq_c, level) < (size_t)seq_c)
                 enc_tok = ZXC_SECTION_ENCODING_HUFFMAN;
         }
     }
