@@ -40,7 +40,7 @@
   },
   "dependencies": {
     "node-addon-api": "^8.5.0",
-    "cmake-js": "^8.0.0"
+    "cmake-js": "^9.0.0"
   },
   "devDependencies": {
     "semver": "^7.7.3",
